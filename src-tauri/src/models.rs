@@ -1,25 +1,129 @@
 use serde::{Deserialize, Serialize};
 
-/// 谷歌账号数据实体
+fn default_account_type() -> String {
+    "Google".to_string()
+}
+
+/// 账号数据实体（兼容 Google, ChatGPT, Other 全生态）
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct GoogleAccount {
+pub struct AccountEntity {
     pub id: String,
+
+    #[serde(default = "default_account_type")]
+    pub account_type: String, // "Google" | "ChatGPT" | "Other"
+
+    #[serde(alias = "account")]
     pub account_email: String,
+
+    #[serde(default)]
     pub account_name: String,
+
     pub password: String,
+
+    #[serde(default)]
+    pub password_modified: bool,
+
+    #[serde(default)]
     pub recovery_email: String,
+
+    #[serde(default)]
     pub recovery_phone: String,
+
+    #[serde(default, alias = "secret_key")]
     pub two_factor_secret: String,
+
+    #[serde(default, alias = "initial_secret_key")]
+    pub initial_two_factor_secret: String,
+
+    #[serde(default)]
+    pub twofa_modified: bool,
+
+    #[serde(default)]
+    pub purchase_date: String,
+
+    #[serde(default)]
+    pub deactivated_date: String,
+
+    #[serde(default)]
+    pub reg_year: String,
+
+    #[serde(default)]
+    pub reg_region: String,
+
+    #[serde(default, alias = "note")]
     pub notes: String,
+
+    #[serde(default)]
+    pub fp_config_json: String,
+
+    #[serde(default)]
+    pub proxy_url: String,
+
+    #[serde(default)]
+    pub proxy_node: String,
+
+    #[serde(default)]
+    pub node_locked: bool,
+
+    #[serde(default)]
     pub created_at: i64,
+
+    #[serde(default)]
     pub updated_at: i64,
 }
 
+impl Default for AccountEntity {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            account_type: default_account_type(),
+            account_email: String::new(),
+            account_name: String::new(),
+            password: String::new(),
+            password_modified: false,
+            recovery_email: String::new(),
+            recovery_phone: String::new(),
+            two_factor_secret: String::new(),
+            initial_two_factor_secret: String::new(),
+            twofa_modified: false,
+            purchase_date: String::new(),
+            deactivated_date: String::new(),
+            reg_year: String::new(),
+            reg_region: String::new(),
+            notes: String::new(),
+            fp_config_json: String::new(),
+            proxy_url: String::new(),
+            proxy_node: String::new(),
+            node_locked: false,
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+}
+
+/// 向后兼容的别名，确保原有代码无缝编译
+pub type GoogleAccount = AccountEntity;
+
+fn default_vault_version() -> u32 {
+    2
+}
+
 /// 保险箱内容数据结构（序列化后被 AES-GCM 加密）
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VaultData {
+    #[serde(default = "default_vault_version")]
     pub version: u32,
-    pub accounts: Vec<GoogleAccount>,
+    #[serde(default)]
+    pub accounts: Vec<AccountEntity>,
+}
+
+impl Default for VaultData {
+    fn default() -> Self {
+        Self {
+            version: 2,
+            accounts: Vec::new(),
+        }
+    }
 }
 
 /// 2FA 动态验证码结果

@@ -292,6 +292,7 @@ mod tests {
             notes: "主用工作号".to_string(),
             created_at: 0,
             updated_at: 0,
+            ..Default::default()
         };
         let created = mgr.create_account(new_acc).expect("新建账号应成功");
         assert!(!created.id.is_empty());
@@ -321,5 +322,32 @@ mod tests {
 
         // 清理测试目录
         let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_v1_to_v2_vault_migration_compatibility() {
+        let old_v1_json = r#"{
+            "version": 1,
+            "accounts": [{
+                "id": "old-1",
+                "account_email": "legacy@gmail.com",
+                "account_name": "老号",
+                "password": "old_pass_123",
+                "recovery_email": "rec@gmail.com",
+                "recovery_phone": "+12345",
+                "two_factor_secret": "JBSWY3DPEHPK3PXP",
+                "notes": "legacy notes",
+                "created_at": 1000,
+                "updated_at": 2000
+            }]
+        }"#;
+        let data: VaultData = serde_json::from_str(old_v1_json).expect("Must parse legacy V1");
+        assert_eq!(data.accounts.len(), 1);
+        let acc = &data.accounts[0];
+        assert_eq!(acc.account_type, "Google");
+        assert_eq!(acc.password_modified, false);
+        assert_eq!(acc.twofa_modified, false);
+        assert_eq!(acc.initial_two_factor_secret, "");
+        assert_eq!(acc.node_locked, false);
     }
 }

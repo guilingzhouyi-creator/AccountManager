@@ -97,6 +97,7 @@ fn main() {
                 notes: String::new(),
                 created_at: 0,
                 updated_at: 0,
+                ..Default::default()
             };
             match mgr.create_account(acc) {
                 Ok(created) => println!("账号成功保存至保险箱! ID: {}", created.id),
