@@ -7,17 +7,19 @@ fn default_account_type() -> String {
 /// 账号数据实体（兼容 Google, ChatGPT, Other 全生态）
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AccountEntity {
+    #[serde(default)]
     pub id: String,
 
     #[serde(default = "default_account_type")]
     pub account_type: String, // "Google" | "ChatGPT" | "Other"
 
-    #[serde(alias = "account")]
+    #[serde(default, alias = "account")]
     pub account_email: String,
 
     #[serde(default)]
     pub account_name: String,
 
+    #[serde(default)]
     pub password: String,
 
     #[serde(default)]

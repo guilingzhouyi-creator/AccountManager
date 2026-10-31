@@ -1,24 +1,41 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(all(not(debug_assertions), feature = "desktop"), windows_subsystem = "windows")]
 
 use google_account_manager_core::{get_current_totp, GoogleAccount, VaultManager};
-#[cfg(feature = "desktop")]
-use google_account_manager_core::commands::*;
 use std::env;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 #[cfg(feature = "desktop")]
-use std::sync::Mutex;
+use google_account_manager_core::commands::*;
 
 fn print_usage() {
-    println!("=== Google 账号管理核心引擎 (离线版) ===");
+    println!("=== Google & ChatGPT 账号管理核心引擎 ===");
     println!("用法:");
-    println!("  google-account-manager totp <BASE32_SECRET>");
-    println!("  google-account-manager create <VAULT_PATH> <PASSWORD>");
-    println!("  google-account-manager list <VAULT_PATH> <PASSWORD>");
-    println!("  google-account-manager add <VAULT_PATH> <PASSWORD> <EMAIL> <NAME> <ACC_PASSWORD> <REC_EMAIL> <REC_PHONE> <2FA_SECRET>");
+    println!("  google-account-manager server [port]             启动本地 Web & API 后端服务 (默认端口 28888)");
+    println!("  google-account-manager totp <BASE32_SECRET>      计算并输出当前 6 位 2FA 动态码");
+    println!("  google-account-manager create <PATH> <PASSWORD>  创建全新加密保险箱文件");
+    println!("  google-account-manager list <PATH> <PASSWORD>    查看保险箱中保存的账号");
+    println!("  google-account-manager add <PATH> <PASSWORD> <EMAIL> <NAME> <PWD> [REC_EMAIL] [REC_PHONE] [2FA] [TYPE]");
 }
 
 fn run_cli(args: &[String]) {
     match args[1].as_str() {
+        "server" => {
+            let port = if args.len() > 2 {
+                args[2].parse::<u16>().unwrap_or(28888)
+            } else {
+                28888
+            };
+            let vault = Arc::new(Mutex::new(VaultManager::new()));
+            if let Err(e) = google_account_manager_core::server::start_http_server(vault, port, None) {
+                eprintln!("启动服务失败: {}", e);
+                return;
+            }
+            println!(">>> 本地持久化后端服务已就绪: http://127.0.0.1:{}", port);
+            println!(">>> 正在监听请求，请在浏览器中访问 http://127.0.0.1:{}", port);
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(3600));
+            }
+        }
         "totp" => {
             if args.len() < 3 {
                 eprintln!("错误: 请提供 2FA Base32 密钥");
@@ -110,7 +127,7 @@ fn run_cli(args: &[String]) {
 
 fn main() {
     let args: Vec<String> = env::args().collect();
-    if args.len() > 1 && matches!(args[1].as_str(), "totp" | "create" | "list" | "add") {
+    if args.len() > 1 && matches!(args[1].as_str(), "totp" | "create" | "list" | "add" | "server" | "daemon" | "start" | "help" | "--help" | "-h") {
         run_cli(&args);
         return;
     }
@@ -145,5 +162,12 @@ fn main() {
     }
 
     #[cfg(not(feature = "desktop"))]
-    print_usage();
+    {
+        let server_args = vec![
+            "google-account-manager".to_string(),
+            "server".to_string(),
+            "28888".to_string(),
+        ];
+        run_cli(&server_args);
+    }
 }

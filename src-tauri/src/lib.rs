@@ -4,6 +4,7 @@ pub mod browser;
 pub mod crypto;
 pub mod models;
 pub mod proxy;
+pub mod server;
 pub mod totp;
 pub mod vault;
 
@@ -13,5 +14,6 @@ pub use browser::*;
 pub use crypto::*;
 pub use models::*;
 pub use proxy::*;
+pub use server::*;
 pub use totp::*;
 pub use vault::*;

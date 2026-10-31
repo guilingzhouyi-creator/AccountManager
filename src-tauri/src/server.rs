@@ -1,0 +1,437 @@
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+use crate::models::GoogleAccount;
+use crate::totp::get_current_totp;
+use crate::vault::VaultManager;
+
+pub type SharedVault = Arc<Mutex<VaultManager>>;
+
+pub fn get_default_vault_file_path() -> PathBuf {
+    let home = std::env::var("USERPROFILE")
+        .or_else(|_| std::env::var("HOME"))
+        .unwrap_or_else(|_| ".".into());
+    let dir = PathBuf::from(home).join(".google_account_manager");
+    let _ = std::fs::create_dir_all(&dir);
+    dir.join("accounts.vault")
+}
+
+pub fn start_http_server(vault: SharedVault, port: u16, static_dir: Option<PathBuf>) -> Result<(), String> {
+    let addr = format!("127.0.0.1:{}", port);
+    let listener = TcpListener::bind(&addr).map_err(|e| format!("Failed to bind {}: {}", addr, e))?;
+
+    println!(">>> 本地持久化后端服务已启动: http://{}", addr);
+
+    let dist_dir = static_dir.or_else(find_dist_dir);
+
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            if let Ok(stream) = stream {
+                let v = Arc::clone(&vault);
+                let d = dist_dir.clone();
+                thread::spawn(move || {
+                    handle_client(stream, v, d.as_deref());
+                });
+            }
+        }
+    });
+
+    Ok(())
+}
+
+fn find_dist_dir() -> Option<PathBuf> {
+    let mut candidates = vec![
+        PathBuf::from("dist"),
+        PathBuf::from("google-account-manager/dist"),
+        PathBuf::from("../dist"),
+        PathBuf::from("../../dist"),
+        PathBuf::from(r"c:\CODE_game-development\google-account-manager\dist"),
+    ];
+
+    if let Ok(exe_path) = std::env::current_exe() {
+        if let Some(exe_dir) = exe_path.parent() {
+            candidates.push(exe_dir.join("dist"));
+            candidates.push(exe_dir.join("../dist"));
+            candidates.push(exe_dir.join("../../dist"));
+            candidates.push(exe_dir.join("../../../dist"));
+        }
+    }
+
+    for cand in &candidates {
+        if cand.exists() && cand.join("index.html").exists() {
+            return Some(cand.clone());
+        }
+    }
+    None
+}
+
+fn handle_client(mut stream: TcpStream, vault: SharedVault, dist_dir: Option<&Path>) {
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(5)));
+
+    let mut buf = [0u8; 8192];
+    let n = match stream.read(&mut buf) {
+        Ok(n) if n > 0 => n,
+        _ => return,
+    };
+
+    let req_header = String::from_utf8_lossy(&buf[..n]);
+    let mut lines = req_header.lines();
+    let first_line = match lines.next() {
+        Some(l) => l,
+        None => return,
+    };
+
+    let mut parts = first_line.split_whitespace();
+    let method = parts.next().unwrap_or("GET");
+    let full_path = parts.next().unwrap_or("/");
+
+    let url_path = full_path.split('?').next().unwrap_or("/");
+
+    // Handle OPTIONS preflight for CORS
+    if method == "OPTIONS" {
+        let resp = "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS, PUT, DELETE\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nConnection: close\r\n\r\n";
+        let _ = stream.write_all(resp.as_bytes());
+        return;
+    }
+
+    // Extract body if POST/PUT
+    let mut body = String::new();
+    if let Some(pos) = req_header.find("\r\n\r\n") {
+        let body_start = pos + 4;
+        let mut content_len = 0;
+        for line in lines {
+            if line.to_lowercase().starts_with("content-length:") {
+                if let Some(val) = line.split(':').nth(1) {
+                    content_len = val.trim().parse::<usize>().unwrap_or(0);
+                }
+            }
+        }
+
+        let mut body_bytes = buf[body_start..n].to_vec();
+        while body_bytes.len() < content_len {
+            let mut more = [0u8; 4096];
+            match stream.read(&mut more) {
+                Ok(read_bytes) if read_bytes > 0 => {
+                    body_bytes.extend_from_slice(&more[..read_bytes]);
+                }
+                _ => break,
+            }
+        }
+        body = String::from_utf8_lossy(&body_bytes).to_string();
+    }
+
+    // Route API endpoints
+    if url_path.starts_with("/api/") {
+        handle_api_request(&mut stream, url_path, method, &body, vault);
+        return;
+    }
+
+    // Otherwise serve static files from dist_dir
+    if let Some(dir) = dist_dir {
+        serve_static_file(&mut stream, url_path, dir);
+    } else {
+        send_json_response(&mut stream, 200, &serde_json::json!({
+            "service": "Google & ChatGPT Account Manager Native Backend",
+            "status": "running",
+            "api_prefix": "/api"
+        }));
+    }
+}
+
+fn handle_api_request(
+    stream: &mut TcpStream,
+    path: &str,
+    _method: &str,
+    body: &str,
+    vault: SharedVault,
+) {
+    match path {
+        "/api/get_vault_status" => {
+            let mgr = vault.lock().unwrap();
+            send_json_response(stream, 200, &mgr.get_status());
+        }
+        "/api/get_default_vault_path" => {
+            let p = get_default_vault_file_path();
+            send_json_response(stream, 200, &p.to_string_lossy().to_string());
+        }
+        "/api/create_vault" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let p_str = val.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            let pwd = val.get("password").and_then(|v| v.as_str()).unwrap_or("");
+            let p = if p_str.trim().is_empty() {
+                get_default_vault_file_path()
+            } else {
+                PathBuf::from(p_str.trim())
+            };
+            let mut mgr = vault.lock().unwrap();
+            match mgr.create_vault(&p, pwd) {
+                Ok(()) => send_json_response(stream, 200, &mgr.get_status()),
+                Err(e) => send_error_response(stream, 400, &e.to_string()),
+            }
+        }
+        "/api/unlock_vault" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let p_str = val.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            let pwd = val.get("password").and_then(|v| v.as_str()).unwrap_or("");
+            let p = if p_str.trim().is_empty() {
+                get_default_vault_file_path()
+            } else {
+                PathBuf::from(p_str.trim())
+            };
+            let mut mgr = vault.lock().unwrap();
+            match mgr.unlock_vault(&p, pwd) {
+                Ok(_) => send_json_response(stream, 200, &mgr.get_status()),
+                Err(e) => send_error_response(stream, 400, &e.to_string()),
+            }
+        }
+        "/api/lock_vault" => {
+            let mut mgr = vault.lock().unwrap();
+            mgr.lock_vault();
+            send_json_response(stream, 200, &mgr.get_status());
+        }
+        "/api/list_accounts" => {
+            let mgr = vault.lock().unwrap();
+            match mgr.list_accounts() {
+                Ok(accs) => send_json_response(stream, 200, &accs),
+                Err(e) => send_error_response(stream, 400, &e.to_string()),
+            }
+        }
+        "/api/create_account" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let acc_val = val.get("account").unwrap_or(&val);
+            match serde_json::from_value::<GoogleAccount>(acc_val.clone()) {
+                Ok(acc) => {
+                    let mut mgr = vault.lock().unwrap();
+                    match mgr.create_account(acc) {
+                        Ok(saved) => send_json_response(stream, 200, &saved),
+                        Err(e) => send_error_response(stream, 400, &e.to_string()),
+                    }
+                }
+                Err(e) => send_error_response(stream, 400, &format!("Invalid account data: {}", e)),
+            }
+        }
+        "/api/update_account" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let acc_val = val.get("account").unwrap_or(&val);
+            match serde_json::from_value::<GoogleAccount>(acc_val.clone()) {
+                Ok(acc) => {
+                    let mut mgr = vault.lock().unwrap();
+                    match mgr.update_account(acc) {
+                        Ok(saved) => send_json_response(stream, 200, &saved),
+                        Err(e) => send_error_response(stream, 400, &e.to_string()),
+                    }
+                }
+                Err(e) => send_error_response(stream, 400, &format!("Invalid account data: {}", e)),
+            }
+        }
+        "/api/delete_account" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let id = val.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let mut mgr = vault.lock().unwrap();
+            match mgr.delete_account(id) {
+                Ok(()) => send_json_response(stream, 200, &serde_json::json!({ "ok": true })),
+                Err(e) => send_error_response(stream, 400, &e.to_string()),
+            }
+        }
+        "/api/batch_import_accounts" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let records_val = val.get("records").unwrap_or(&val);
+            match serde_json::from_value::<Vec<GoogleAccount>>(records_val.clone()) {
+                Ok(records) => {
+                    let mut mgr = vault.lock().unwrap();
+                    match mgr.batch_import_accounts(records) {
+                        Ok(count) => send_json_response(stream, 200, &count),
+                        Err(e) => send_error_response(stream, 400, &e.to_string()),
+                    }
+                }
+                Err(e) => send_error_response(stream, 400, &format!("Invalid batch data: {}", e)),
+            }
+        }
+        "/api/export_accounts_text" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let acc_type = val.get("account_type").and_then(|v| v.as_str()).unwrap_or("");
+            let mgr = vault.lock().unwrap();
+            match mgr.export_accounts_text(acc_type) {
+                Ok(text) => send_json_response(stream, 200, &text),
+                Err(e) => send_error_response(stream, 400, &e.to_string()),
+            }
+        }
+        "/api/export_accounts_json" => {
+            let mgr = vault.lock().unwrap();
+            match mgr.export_accounts_json() {
+                Ok(text) => send_json_response(stream, 200, &text),
+                Err(e) => send_error_response(stream, 400, &e.to_string()),
+            }
+        }
+        "/api/import_accounts_json" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let text = val.get("json_content").and_then(|v| v.as_str()).unwrap_or("");
+            let mut mgr = vault.lock().unwrap();
+            match mgr.import_accounts_json(text) {
+                Ok(count) => send_json_response(stream, 200, &count),
+                Err(e) => send_error_response(stream, 400, &e.to_string()),
+            }
+        }
+        "/api/get_totp" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let secret = val.get("secret").and_then(|v| v.as_str()).unwrap_or("");
+            match get_current_totp(secret) {
+                Ok(res) => send_json_response(stream, 200, &res),
+                Err(e) => send_error_response(stream, 400, &e.to_string()),
+            }
+        }
+        "/api/launch_browser" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let acc_val = val.get("account").unwrap_or(&val);
+            match serde_json::from_value::<GoogleAccount>(acc_val.clone()) {
+                Ok(acc) => {
+                    let home = std::env::var("USERPROFILE")
+                        .or_else(|_| std::env::var("HOME"))
+                        .unwrap_or_else(|_| ".".into());
+                    let dir = PathBuf::from(home).join(".google_account_manager");
+                    match crate::browser::launch_account_browser(&acc, &dir) {
+                        Ok(res) => send_json_response(stream, 200, &res),
+                        Err(e) => send_error_response(stream, 400, &e),
+                    }
+                }
+                Err(e) => send_error_response(stream, 400, &format!("Invalid account data: {}", e)),
+            }
+        }
+        "/api/detect_proxy_environment" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let acc_type = val.get("account_type").and_then(|v| v.as_str());
+            let res = crate::proxy::probe_proxy_environment(acc_type);
+            send_json_response(stream, 200, &res);
+        }
+        "/api/switch_clash_node" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let port = val.get("controller_port").and_then(|v| v.as_u64()).unwrap_or(9090) as u16;
+            let secret = val.get("secret").and_then(|v| v.as_str());
+            let group = val.get("group").and_then(|v| v.as_str()).unwrap_or("");
+            let node = val.get("node").and_then(|v| v.as_str()).unwrap_or("");
+            match crate::proxy::execute_switch_clash_node(port, secret, group, node) {
+                Ok(()) => send_json_response(stream, 200, &serde_json::json!({ "ok": true })),
+                Err(e) => send_error_response(stream, 400, &e),
+            }
+        }
+        "/api/bind_account_proxy_node" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let id = val.get("account_id").and_then(|v| v.as_str()).unwrap_or("");
+            let p_url = val.get("proxy_url").and_then(|v| v.as_str()).unwrap_or("");
+            let p_node = val.get("proxy_node").and_then(|v| v.as_str()).unwrap_or("");
+            let locked = val.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
+            let mut mgr = vault.lock().unwrap();
+            match mgr.bind_account_proxy_node(id, p_url, p_node, locked) {
+                Ok(acc) => send_json_response(stream, 200, &acc),
+                Err(e) => send_error_response(stream, 400, &e.to_string()),
+            }
+        }
+        "/api/set_account_node_lock" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let id = val.get("account_id").and_then(|v| v.as_str()).unwrap_or("");
+            let locked = val.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
+            let mut mgr = vault.lock().unwrap();
+            match mgr.set_account_node_lock(id, locked) {
+                Ok(acc) => send_json_response(stream, 200, &acc),
+                Err(e) => send_error_response(stream, 400, &e.to_string()),
+            }
+        }
+        _ => {
+            send_error_response(stream, 404, &format!("API endpoint not found: {}", path));
+        }
+    }
+}
+
+fn serve_static_file(stream: &mut TcpStream, path: &str, dist_dir: &Path) {
+    let clean_path = path.trim_start_matches('/');
+    let file_path = if clean_path.is_empty() {
+        dist_dir.join("index.html")
+    } else {
+        let p = dist_dir.join(clean_path);
+        if p.exists() && p.is_file() {
+            p
+        } else {
+            // SPA fallback
+            dist_dir.join("index.html")
+        }
+    };
+
+    if !file_path.exists() {
+        send_error_response(stream, 404, "File not found");
+        return;
+    }
+
+    let ext = file_path.extension().and_then(|s| s.to_str()).unwrap_or("");
+    let mime = match ext {
+        "html" => "text/html; charset=utf-8",
+        "js" => "application/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "json" => "application/json",
+        "ico" => "image/x-icon",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        "ttf" => "font/ttf",
+        "wasm" => "application/wasm",
+        _ => "application/octet-stream",
+    };
+
+    if let Ok(content) = std::fs::read(&file_path) {
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+            mime,
+            content.len()
+        );
+        let _ = stream.write_all(header.as_bytes());
+        let _ = stream.write_all(&content);
+    } else {
+        send_error_response(stream, 500, "Failed to read file");
+    }
+}
+
+fn send_json_response<T: serde::Serialize>(stream: &mut TcpStream, status: u16, data: &T) {
+    let json_bytes = serde_json::to_vec(data).unwrap_or_else(|_| b"{}".to_vec());
+    let status_text = match status {
+        200 => "OK",
+        201 => "Created",
+        204 => "No Content",
+        _ => "Status",
+    };
+    let header = format!(
+        "HTTP/1.1 {} {}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS, PUT, DELETE\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nConnection: close\r\n\r\n",
+        status,
+        status_text,
+        json_bytes.len()
+    );
+    let _ = stream.write_all(header.as_bytes());
+    let _ = stream.write_all(&json_bytes);
+}
+
+fn send_error_response(stream: &mut TcpStream, status: u16, message: &str) {
+    let err_json = serde_json::json!({ "error": message });
+    let json_bytes = serde_json::to_vec(&err_json).unwrap();
+    let header = format!(
+        "HTTP/1.1 {} Error\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS, PUT, DELETE\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nConnection: close\r\n\r\n",
+        status,
+        json_bytes.len()
+    );
+    let _ = stream.write_all(header.as_bytes());
+    let _ = stream.write_all(&json_bytes);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_default_vault_file_path() {
+        let p = get_default_vault_file_path();
+        assert!(p.to_string_lossy().contains(".google_account_manager"));
+        assert!(p.to_string_lossy().ends_with("accounts.vault"));
+    }
+}
