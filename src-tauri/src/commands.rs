@@ -15,6 +15,17 @@ pub fn get_vault_status(state: State<'_, AppState>) -> Result<VaultStatus, Strin
 }
 
 #[tauri::command]
+pub fn get_default_vault_path() -> Result<String, String> {
+    let home = std::env::var("USERPROFILE")
+        .or_else(|_| std::env::var("HOME"))
+        .unwrap_or_else(|_| ".".into());
+    let dir = PathBuf::from(home).join(".google_account_manager");
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("accounts.vault");
+    Ok(path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
 pub fn create_vault(
     state: State<'_, AppState>,
     path: String,

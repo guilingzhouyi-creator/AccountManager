@@ -84,7 +84,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, onMounted } from 'vue';
 import { api } from '../api';
 
 const emit = defineEmits(['unlocked']);
@@ -97,8 +97,25 @@ const showPassword = ref(false);
 const loading = ref(false);
 const errorMessage = ref('');
 
-const useDefaultPath = () => {
-  vaultPath.value = 'accounts.vault';
+onMounted(async () => {
+  const saved = localStorage.getItem('last_vault_path');
+  if (saved) {
+    vaultPath.value = saved;
+  } else {
+    try {
+      const def = await api.getDefaultVaultPath();
+      if (def) vaultPath.value = def;
+    } catch {}
+  }
+});
+
+const useDefaultPath = async () => {
+  try {
+    const def = await api.getDefaultVaultPath();
+    vaultPath.value = def || 'accounts.vault';
+  } catch {
+    vaultPath.value = 'accounts.vault';
+  }
 };
 
 const handleSubmit = async () => {
@@ -126,11 +143,15 @@ const handleSubmit = async () => {
   loading.value = true;
   try {
     let status;
+    const cleanPath = vaultPath.value.trim();
     if (mode.value === 'unlock') {
-      status = await api.unlockVault(vaultPath.value.trim(), password.value);
+      status = await api.unlockVault(cleanPath, password.value);
     } else {
-      status = await api.createVault(vaultPath.value.trim(), password.value);
+      status = await api.createVault(cleanPath, password.value);
     }
+    try {
+      localStorage.setItem('last_vault_path', cleanPath);
+    } catch {}
     emit('unlocked', status);
   } catch (err) {
     errorMessage.value = String(err);

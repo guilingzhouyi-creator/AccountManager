@@ -17,8 +17,8 @@ async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
   return mockInvoke<T>(cmd, args);
 }
 
-// 开发/纯网页预览环境下的 Mock 实现
-const mockAccounts: GoogleAccount[] = [
+// 默认基础 Mock 账号
+const defaultMockAccounts: GoogleAccount[] = [
   {
     id: '1',
     account_type: 'Google',
@@ -93,12 +93,30 @@ const mockAccounts: GoogleAccount[] = [
   },
 ];
 
+function getMockStorage(): GoogleAccount[] {
+  try {
+    const raw = localStorage.getItem('google_accounts_mock_db');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch {}
+  return [...defaultMockAccounts];
+}
+
+function persistMockStorage(list: GoogleAccount[]) {
+  try {
+    localStorage.setItem('google_accounts_mock_db', JSON.stringify(list));
+  } catch {}
+}
+
+const mockAccounts: GoogleAccount[] = getMockStorage();
 let mockUnlocked = true;
-let mockPath = 'C:\\Vault\\google-accounts.vault';
+let mockPath = localStorage.getItem('last_vault_path') || 'accounts.vault';
 
 async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   console.log(`[Mock Tauri] ${cmd}`, args);
-  await new Promise((r) => setTimeout(r, 60));
+  await new Promise((r) => setTimeout(r, 50));
 
   switch (cmd) {
     case 'get_vault_status':
@@ -107,10 +125,13 @@ async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promi
         vault_path: mockUnlocked ? mockPath : null,
         account_count: mockUnlocked ? mockAccounts.length : 0,
       } as T;
+    case 'get_default_vault_path':
+      return 'accounts.vault' as T;
     case 'create_vault':
     case 'unlock_vault':
       mockUnlocked = true;
       mockPath = (args?.path as string) || mockPath;
+      try { localStorage.setItem('last_vault_path', mockPath); } catch {}
       return {
         is_unlocked: true,
         vault_path: mockPath,
@@ -131,6 +152,7 @@ async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promi
       acc.created_at = Date.now();
       acc.updated_at = Date.now();
       mockAccounts.push(acc);
+      persistMockStorage(mockAccounts);
       return acc as T;
     }
     case 'update_account': {
@@ -139,13 +161,17 @@ async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promi
       if (idx !== -1) {
         acc.updated_at = Date.now();
         mockAccounts[idx] = acc;
+        persistMockStorage(mockAccounts);
       }
       return acc as T;
     }
     case 'delete_account': {
       const id = args?.id as string;
       const idx = mockAccounts.findIndex((a) => a.id === id);
-      if (idx !== -1) mockAccounts.splice(idx, 1);
+      if (idx !== -1) {
+        mockAccounts.splice(idx, 1);
+        persistMockStorage(mockAccounts);
+      }
       return undefined as T;
     }
     case 'batch_import_accounts': {
@@ -156,6 +182,7 @@ async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promi
         r.updated_at = Date.now();
         mockAccounts.push(r);
       }
+      persistMockStorage(mockAccounts);
       return records.length as T;
     }
     case 'export_accounts_text': {
@@ -173,6 +200,7 @@ async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promi
     case 'import_accounts_json': {
       const list = JSON.parse(args?.json_content as string) as GoogleAccount[];
       mockAccounts.push(...list);
+      persistMockStorage(mockAccounts);
       return list.length as T;
     }
     case 'get_totp': {
@@ -230,6 +258,7 @@ async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promi
         acc.proxy_url = proxyUrl;
         acc.proxy_node = proxyNode;
         acc.node_locked = locked;
+        persistMockStorage(mockAccounts);
         return acc as T;
       }
       throw new Error(`未找到账号: ${id}`);
@@ -240,6 +269,7 @@ async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promi
       const acc = mockAccounts.find((a) => a.id === id);
       if (acc) {
         acc.node_locked = locked;
+        persistMockStorage(mockAccounts);
         return acc as T;
       }
       throw new Error(`未找到账号: ${id}`);
@@ -251,6 +281,7 @@ async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promi
 
 export const api = {
   getVaultStatus: () => tauriInvoke<VaultStatus>('get_vault_status'),
+  getDefaultVaultPath: () => tauriInvoke<string>('get_default_vault_path'),
   createVault: (path: string, password: string) =>
     tauriInvoke<VaultStatus>('create_vault', { path, password }),
   unlockVault: (path: string, password: string) =>

@@ -121,6 +121,7 @@ fn main() {
             .manage(Mutex::new(VaultManager::new()))
             .invoke_handler(tauri::generate_handler![
                 get_vault_status,
+                get_default_vault_path,
                 create_vault,
                 unlock_vault,
                 lock_vault,
