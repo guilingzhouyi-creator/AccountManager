@@ -32,6 +32,8 @@ export interface ParsedRecord {
 export interface UsageInfo {
   status: 'active' | 'deactivated';
   statusLabel: string;
+  status_label: string;
+  color: string;
   days: number | null;
   durationText: string;
 }
@@ -99,6 +101,8 @@ export function computeUsageInfo(
     return {
       status: 'deactivated',
       statusLabel: '已停用',
+      status_label: `已停用 · ${durationText}`,
+      color: 'gray',
       days,
       durationText,
     };
@@ -114,6 +118,8 @@ export function computeUsageInfo(
   return {
     status: 'active',
     statusLabel: '使用中',
+    status_label: `使用中 · ${durationText}`,
+    color: 'green',
     days,
     durationText,
   };
@@ -163,7 +169,7 @@ function defaultRecord(): ParsedRecord {
   };
 }
 
-export function parseSingleLine(line: string, defaultYear?: number): ParsedRecord | null {
+export function parseSingleLine(line: string, _defaultYear?: number): ParsedRecord | null {
   line = line.trim();
   if (!line) return null;
 
