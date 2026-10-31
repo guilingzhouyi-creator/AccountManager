@@ -6,6 +6,7 @@ const host = process.env.TAURI_DEV_HOST;
 
 export default defineConfig({
   plugins: [vue()],
+  cacheDir: '.vite_cache',
   clearScreen: false,
   server: {
     port: 5173,

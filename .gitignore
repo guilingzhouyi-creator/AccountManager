@@ -3,3 +3,4 @@ target
 dist
 *.vault
 *.tmp
+.vite_cache
