@@ -1,12 +1,12 @@
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::State;
 
 use crate::models::{GoogleAccount, TotpResult, VaultStatus};
 use crate::totp::get_current_totp;
 use crate::vault::VaultManager;
 
-pub type AppState = Mutex<VaultManager>;
+pub type AppState = Arc<Mutex<VaultManager>>;
 
 #[tauri::command]
 pub fn get_vault_status(state: State<'_, AppState>) -> Result<VaultStatus, String> {

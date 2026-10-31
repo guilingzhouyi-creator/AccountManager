@@ -5,3 +5,4 @@ dist
 *.tmp
 .vite_cache
 *.exe
+*.dll

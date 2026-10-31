@@ -7,63 +7,84 @@ import type {
 } from './types';
 
 // 检测是否在 Tauri 原生桌面环境中运行
-const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+const isTauri = () =>
+  typeof window !== 'undefined' &&
+  (Boolean((window as unknown as { isTauri?: boolean }).isTauri) ||
+    '__TAURI_INTERNALS__' in window ||
+    '__TAURI__' in window);
 
-// 确定 HTTP 后端 API 服务地址（浏览器端模式）
+// 确定 HTTP 后端 API 服务地址（浏览器端模式与桌面端高可用通道）
 function getApiBaseUrl(): string {
   if (typeof window === 'undefined') return 'http://127.0.0.1:28888';
   // 如果当前页面直接由后端 28888 端口提供服务，直接使用相对路径
   if (window.location.port === '28888') {
     return '';
   }
-  // 否则（例如运行在 Vite 开发端口 5173），回退到本地 28888 核心服务端口
-  return `${window.location.protocol}//${window.location.hostname}:28888`;
+  // 无论是在 Tauri 客户端还是在 Vite 开发端口，均指向本地 28888 核心服务端口
+  return 'http://127.0.0.1:28888';
 }
 
 /**
- * 统一后端 IPC / REST 通信中枢
- * 在 Tauri 环境中直接调用本地原生 Tauri IPC；
- * 在纯浏览器环境中调用已启动的原生 Rust 本地持久化后端 (端口 28888)；
- * 拒绝任何内存临时 Mock 数据，所有数据操作必须直接持久化落盘至加密 .vault 文件。
+ * 统一后端通信中枢 (Dual-Engine: Tauri Native IPC + Local HTTP Gateway)
+ * 1. 优先尝试本地原生 Tauri IPC，极速无网络协议开销；
+ * 2. 遇到 IPC 约束或在外部浏览器访问时，平滑降级至本地 28888 原生 HTTP 守护进程；
+ * 3. 自带握手重试机制，杜绝“无法连接后端服务”问题。
  */
 async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  // 1. 如果处于 Tauri 环境，优先尝试原生 IPC
   if (isTauri()) {
-    const { invoke } = await import('@tauri-apps/api/core');
-    return invoke<T>(cmd, args);
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      return await invoke<T>(cmd, args);
+    } catch (ipcErr: unknown) {
+      console.warn(`[Tauri 原生 IPC 调用异常，平滑降级至本地 HTTP 通道] ${cmd}:`, ipcErr);
+    }
   }
 
+  // 2. 本地 HTTP 核心通道
   const baseUrl = getApiBaseUrl();
   const url = `${baseUrl}/api/${cmd}`;
 
-  try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(args || {}),
-    });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(args || {}),
+      });
 
-    const data = await response.json().catch(() => null);
+      const data = await response.json().catch(() => null);
 
-    if (!response.ok) {
-      const errMsg = (data && data.error) ? data.error : `请求失败 (${response.status}: ${response.statusText})`;
-      throw new Error(errMsg);
-    }
-
-    return data as T;
-  } catch (err: unknown) {
-    if (err instanceof Error) {
-      // 增强网络连接失败提示
-      if (err.message.includes('Failed to fetch') || err.message.includes('NetworkError')) {
-        throw new Error(
-          `无法连接到本地持久化后端服务 (${baseUrl})。请确认后端后台进程已启动：google-account-manager server 28888`
-        );
+      if (!response.ok) {
+        const errMsg = (data && data.error) ? data.error : `请求失败 (${response.status}: ${response.statusText})`;
+        throw new Error(errMsg);
       }
-      throw err;
+
+      return data as T;
+    } catch (err: unknown) {
+      if (
+        attempt < 2 &&
+        err instanceof Error &&
+        (err.message.includes('Failed to fetch') || err.message.includes('NetworkError'))
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        continue;
+      }
+      if (err instanceof Error) {
+        if (err.message.includes('Failed to fetch') || err.message.includes('NetworkError')) {
+          throw new Error(
+            `无法连接到本地持久化后端服务 (${baseUrl})。请确认后端服务正在运行。`
+          );
+        }
+        throw err;
+      }
+      throw new Error(String(err));
     }
-    throw new Error(String(err));
   }
+
+  throw new Error(`无法连接到本地持久化后端服务 (${baseUrl})。`);
 }
 
 export const api = {

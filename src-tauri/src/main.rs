@@ -7,6 +7,62 @@ use std::sync::{Arc, Mutex};
 #[cfg(feature = "desktop")]
 use google_account_manager_core::commands::*;
 
+#[cfg(all(target_os = "windows", feature = "desktop"))]
+struct SingleInstanceMutex(isize);
+
+#[cfg(all(target_os = "windows", feature = "desktop"))]
+impl SingleInstanceMutex {
+    fn acquire(name: &str) -> Option<Self> {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+        let wide_name: Vec<u16> = OsStr::new(name).encode_wide().chain(Some(0)).collect();
+        unsafe {
+            extern "system" {
+                fn CreateMutexW(lp_attrs: usize, b_initial_owner: i32, lp_name: *const u16) -> isize;
+                fn GetLastError() -> u32;
+                fn CloseHandle(h_object: isize) -> i32;
+            }
+            let handle = CreateMutexW(0, 1, wide_name.as_ptr());
+            if handle == 0 {
+                return None;
+            }
+            const ERROR_ALREADY_EXISTS: u32 = 183;
+            if GetLastError() == ERROR_ALREADY_EXISTS {
+                CloseHandle(handle);
+                return None;
+            }
+            Some(Self(handle))
+        }
+    }
+}
+
+#[cfg(all(target_os = "windows", feature = "desktop"))]
+impl Drop for SingleInstanceMutex {
+    fn drop(&mut self) {
+        unsafe {
+            extern "system" {
+                fn CloseHandle(h_object: isize) -> i32;
+            }
+            CloseHandle(self.0);
+        }
+    }
+}
+
+#[cfg(all(target_os = "windows", feature = "desktop"))]
+fn show_message_dialog(title: &str, message: &str, is_error: bool) {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    let wide_title: Vec<u16> = OsStr::new(title).encode_wide().chain(Some(0)).collect();
+    let wide_msg: Vec<u16> = OsStr::new(message).encode_wide().chain(Some(0)).collect();
+    let icon_flag = if is_error { 0x10 /* MB_ICONERROR */ } else { 0x40 /* MB_ICONINFORMATION */ };
+    unsafe {
+        extern "system" {
+            fn MessageBoxW(hwnd: isize, text: *const u16, caption: *const u16, u_type: u32) -> i32;
+        }
+        MessageBoxW(0, wide_msg.as_ptr(), wide_title.as_ptr(), icon_flag);
+    }
+}
+
 fn print_usage() {
     println!("=== Google & ChatGPT 账号管理核心引擎 ===");
     println!("用法:");
@@ -127,6 +183,8 @@ fn run_cli(args: &[String]) {
 
 fn main() {
     let args: Vec<String> = env::args().collect();
+    eprintln!("[INFO] 启动程序，参数: {:?}", args);
+
     if args.len() > 1 && matches!(args[1].as_str(), "totp" | "create" | "list" | "add" | "server" | "daemon" | "start" | "help" | "--help" | "-h") {
         run_cli(&args);
         return;
@@ -134,8 +192,44 @@ fn main() {
 
     #[cfg(feature = "desktop")]
     {
-        tauri::Builder::default()
-            .manage(Mutex::new(VaultManager::new()))
+        // 1. 单实例互斥体检测：防止多开导致 WebView2 目录冲突与闪退 (0x800700AA)
+        #[cfg(target_os = "windows")]
+        let _instance_guard = match SingleInstanceMutex::acquire("Global\\GoogleAccountManager_SingleInstance_Mutex_2026") {
+            Some(guard) => guard,
+            None => {
+                show_message_dialog(
+                    "Google 账号管理保险箱",
+                    "程序已经在运行中，请检查任务栏或切换至已打开的窗口。",
+                    false,
+                );
+                return;
+            }
+        };
+
+        // 2. 隔离并配置专属 WebView2 用户数据目录，避免跨 exe 冲突
+        let local_app_data = std::env::var("LOCALAPPDATA")
+            .or_else(|_| std::env::var("USERPROFILE"))
+            .unwrap_or_else(|_| ".".into());
+        let webview_dir = std::path::PathBuf::from(local_app_data)
+            .join(".google_account_manager")
+            .join("webview2_app");
+        let _ = std::fs::create_dir_all(&webview_dir);
+
+        // 设置当前进程独占的 WebView2 数据目录环境变量
+        unsafe {
+            std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &webview_dir);
+        }
+
+        // 3. 同时启动本地 HTTP 守护服务（端口 28888），与桌面端共享同一个 VaultManager
+        let shared_vault = Arc::new(Mutex::new(VaultManager::new()));
+        let s_vault = Arc::clone(&shared_vault);
+        if let Err(e) = google_account_manager_core::server::start_http_server(s_vault, 28888, None) {
+            eprintln!("[WARN] 本地端口 28888 启动提示: {}", e);
+        }
+
+        eprintln!("[INFO] 正在启动桌面窗口图形界面 (Tauri)...");
+        if let Err(e) = tauri::Builder::default()
+            .manage(shared_vault)
             .invoke_handler(tauri::generate_handler![
                 get_vault_status,
                 get_default_vault_path,
@@ -157,8 +251,14 @@ fn main() {
                 bind_account_proxy_node,
                 set_account_node_lock,
             ])
-            .run(tauri::generate_context!())
-            .expect("error while running tauri application");
+            .run(tauri::generate_context!()) {
+            let err_msg = format!("桌面程序启动遇到异常:\n{}\n\n若提示资源在使用中，请检查任务管理器中是否有残留的 WebView2 或 GoogleAccountManager 进程。", e);
+            eprintln!("[ERROR] {}", err_msg);
+            let _ = std::fs::write("crash.log", &err_msg);
+            #[cfg(target_os = "windows")]
+            show_message_dialog("Google 账号管理保险箱 - 启动失败", &err_msg, true);
+            std::process::exit(1);
+        }
     }
 
     #[cfg(not(feature = "desktop"))]
