@@ -132,6 +132,10 @@ fn main() {
                 export_accounts_json,
                 import_accounts_json,
                 launch_browser,
+                detect_proxy_environment,
+                switch_clash_node,
+                bind_account_proxy_node,
+                set_account_node_lock,
             ])
             .run(tauri::generate_context!())
             .expect("error while running tauri application");

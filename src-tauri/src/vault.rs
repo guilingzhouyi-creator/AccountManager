@@ -37,6 +37,9 @@ pub enum VaultError {
 
     #[error("未找到目标账号 (ID: {0})")]
     AccountNotFound(String),
+
+    #[error("账号已锁定代理节点，如需更换请先解除锁定")]
+    NodeLocked,
 }
 
 /// 内存中的保险箱管理上下文
@@ -196,6 +199,58 @@ impl VaultManager {
 
         self.persist()?;
         Ok(())
+    }
+
+    /// 绑定或切换账号代理节点 (若已锁定且节点不同，禁止更改)
+    pub fn bind_account_proxy_node(
+        &mut self,
+        account_id: &str,
+        proxy_url: &str,
+        proxy_node: &str,
+        lock: bool,
+    ) -> Result<GoogleAccount, VaultError> {
+        let data = self.data.as_mut().ok_or(VaultError::NotUnlocked)?;
+        let index = data
+            .accounts
+            .iter()
+            .position(|a| a.id == account_id)
+            .ok_or_else(|| VaultError::AccountNotFound(account_id.to_string()))?;
+
+        let acc = &mut data.accounts[index];
+        if acc.node_locked && acc.proxy_node != proxy_node && !acc.proxy_node.is_empty() {
+            return Err(VaultError::NodeLocked);
+        }
+
+        acc.proxy_url = proxy_url.to_string();
+        acc.proxy_node = proxy_node.to_string();
+        acc.node_locked = lock;
+        acc.updated_at = current_timestamp();
+
+        let updated = acc.clone();
+        self.persist()?;
+        Ok(updated)
+    }
+
+    /// 设置账号节点锁定状态
+    pub fn set_account_node_lock(
+        &mut self,
+        account_id: &str,
+        locked: bool,
+    ) -> Result<GoogleAccount, VaultError> {
+        let data = self.data.as_mut().ok_or(VaultError::NotUnlocked)?;
+        let index = data
+            .accounts
+            .iter()
+            .position(|a| a.id == account_id)
+            .ok_or_else(|| VaultError::AccountNotFound(account_id.to_string()))?;
+
+        let acc = &mut data.accounts[index];
+        acc.node_locked = locked;
+        acc.updated_at = current_timestamp();
+
+        let updated = acc.clone();
+        self.persist()?;
+        Ok(updated)
     }
 
     /// 导出为未加密 JSON（用于用户本地离线备份）
@@ -394,5 +449,59 @@ mod tests {
         assert_eq!(acc.twofa_modified, false);
         assert_eq!(acc.initial_two_factor_secret, "");
         assert_eq!(acc.node_locked, false);
+    }
+
+    #[test]
+    fn test_account_node_lock_policy() {
+        let temp_dir = std::env::temp_dir().join(format!("test_vault_lock_{}", Uuid::new_v4()));
+        fs::create_dir_all(&temp_dir).unwrap();
+        let vault_file = temp_dir.join("test.vault");
+        let password = "master_password_test";
+
+        let mut mgr = VaultManager::new();
+        mgr.create_vault(&vault_file, password).unwrap();
+
+        let acc = GoogleAccount {
+            id: String::new(),
+            account_email: "lock@gmail.com".to_string(),
+            password: "pwd".to_string(),
+            ..Default::default()
+        };
+        let created = mgr.create_account(acc).unwrap();
+
+        // 1. 绑定并锁定节点
+        let locked_acc = mgr.bind_account_proxy_node(
+            &created.id,
+            "http://127.0.0.1:7890",
+            "🇸🇬 Singapore | 01",
+            true,
+        ).unwrap();
+        assert_eq!(locked_acc.proxy_node, "🇸🇬 Singapore | 01");
+        assert!(locked_acc.node_locked);
+
+        // 2. 尝试在锁定状态下切换至 US 节点 -> 必须被拒绝
+        let change_attempt = mgr.bind_account_proxy_node(
+            &created.id,
+            "http://127.0.0.1:7890",
+            "🇺🇸 United States | 01",
+            true,
+        );
+        assert!(matches!(change_attempt, Err(VaultError::NodeLocked)));
+
+        // 3. 解除锁定
+        let unlocked = mgr.set_account_node_lock(&created.id, false).unwrap();
+        assert!(!unlocked.node_locked);
+
+        // 4. 再次切换 -> 成功
+        let changed = mgr.bind_account_proxy_node(
+            &created.id,
+            "http://127.0.0.1:7890",
+            "🇺🇸 United States | 01",
+            true,
+        ).unwrap();
+        assert_eq!(changed.proxy_node, "🇺🇸 United States | 01");
+        assert!(changed.node_locked);
+
+        let _ = fs::remove_dir_all(&temp_dir);
     }
 }

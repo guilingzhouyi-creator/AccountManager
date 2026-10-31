@@ -132,3 +132,42 @@ pub fn launch_browser(
     };
     crate::browser::launch_account_browser(&account, &dir)
 }
+
+#[tauri::command]
+pub fn detect_proxy_environment(account_type: Option<String>) -> Result<crate::proxy::ProxyEnvironment, String> {
+    Ok(crate::proxy::probe_proxy_environment(account_type.as_deref()))
+}
+
+#[tauri::command]
+pub fn switch_clash_node(
+    controller_port: u16,
+    secret: Option<String>,
+    group: String,
+    node: String,
+) -> Result<(), String> {
+    crate::proxy::execute_switch_clash_node(controller_port, secret.as_deref(), &group, &node)
+}
+
+#[tauri::command]
+pub fn bind_account_proxy_node(
+    state: State<'_, AppState>,
+    account_id: String,
+    proxy_url: String,
+    proxy_node: String,
+    locked: bool,
+) -> Result<GoogleAccount, String> {
+    let mut mgr = state.lock().map_err(|e| e.to_string())?;
+    mgr.bind_account_proxy_node(&account_id, &proxy_url, &proxy_node, locked)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn set_account_node_lock(
+    state: State<'_, AppState>,
+    account_id: String,
+    locked: bool,
+) -> Result<GoogleAccount, String> {
+    let mut mgr = state.lock().map_err(|e| e.to_string())?;
+    mgr.set_account_node_lock(&account_id, locked)
+        .map_err(|e| e.to_string())
+}
