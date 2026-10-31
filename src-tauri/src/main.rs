@@ -59,6 +59,7 @@ fn run_cli(args: &[String]) {
                     for acc in accounts {
                         println!("----------------------------------------");
                         println!("ID: {}", acc.id);
+                        println!("类型: {}", acc.account_type);
                         println!("邮箱: {}", acc.account_email);
                         println!("名称: {}", acc.account_name);
                         println!("密码: {}", acc.password);
@@ -86,6 +87,7 @@ fn run_cli(args: &[String]) {
             }
             let acc = GoogleAccount {
                 id: String::new(),
+                account_type: if args.len() > 10 { args[10].clone() } else { "Google".to_string() },
                 account_email: args[4].clone(),
                 account_name: args[5].clone(),
                 password: args[6].clone(),
