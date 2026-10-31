@@ -115,3 +115,20 @@ pub fn import_accounts_json(
     mgr.import_accounts_json(&json_content)
         .map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub fn launch_browser(
+    account: GoogleAccount,
+    data_dir: Option<String>,
+) -> Result<crate::browser::LaunchResult, String> {
+    let dir = match data_dir {
+        Some(d) if !d.trim().is_empty() => PathBuf::from(d),
+        _ => {
+            let home = std::env::var("USERPROFILE")
+                .or_else(|_| std::env::var("HOME"))
+                .unwrap_or_else(|_| ".".into());
+            PathBuf::from(home).join(".google_account_manager")
+        }
+    };
+    crate::browser::launch_account_browser(&account, &dir)
+}

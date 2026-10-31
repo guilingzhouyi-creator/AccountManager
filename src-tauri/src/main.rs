@@ -131,6 +131,7 @@ fn main() {
                 export_accounts_text,
                 export_accounts_json,
                 import_accounts_json,
+                launch_browser,
             ])
             .run(tauri::generate_context!())
             .expect("error while running tauri application");
