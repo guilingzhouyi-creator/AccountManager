@@ -1,8 +1,12 @@
-use google_account_manager_core::{
-    get_current_totp, GoogleAccount, VaultManager,
-};
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use google_account_manager_core::{get_current_totp, GoogleAccount, VaultManager};
+#[cfg(feature = "desktop")]
+use google_account_manager_core::commands::*;
 use std::env;
 use std::path::Path;
+#[cfg(feature = "desktop")]
+use std::sync::Mutex;
 
 fn print_usage() {
     println!("=== Google 账号管理核心引擎 (离线版) ===");
@@ -13,13 +17,7 @@ fn print_usage() {
     println!("  google-account-manager add <VAULT_PATH> <PASSWORD> <EMAIL> <NAME> <ACC_PASSWORD> <REC_EMAIL> <REC_PHONE> <2FA_SECRET>");
 }
 
-fn main() {
-    let args: Vec<String> = env::args().collect();
-    if args.len() < 2 {
-        print_usage();
-        return;
-    }
-
+fn run_cli(args: &[String]) {
     match args[1].as_str() {
         "totp" => {
             if args.len() < 3 {
@@ -106,4 +104,38 @@ fn main() {
         }
         _ => print_usage(),
     }
+}
+
+fn main() {
+    let args: Vec<String> = env::args().collect();
+    if args.len() > 1 && matches!(args[1].as_str(), "totp" | "create" | "list" | "add") {
+        run_cli(&args);
+        return;
+    }
+
+    #[cfg(feature = "desktop")]
+    {
+        tauri::Builder::default()
+            .manage(Mutex::new(VaultManager::new()))
+            .invoke_handler(tauri::generate_handler![
+                get_vault_status,
+                create_vault,
+                unlock_vault,
+                lock_vault,
+                list_accounts,
+                create_account,
+                update_account,
+                delete_account,
+                batch_import_accounts,
+                get_totp,
+                export_accounts_text,
+                export_accounts_json,
+                import_accounts_json,
+            ])
+            .run(tauri::generate_context!())
+            .expect("error while running tauri application");
+    }
+
+    #[cfg(not(feature = "desktop"))]
+    print_usage();
 }

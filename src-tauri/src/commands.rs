@@ -3,8 +3,8 @@ use std::sync::Mutex;
 use tauri::State;
 
 use crate::models::{GoogleAccount, TotpResult, VaultStatus};
-use crate::totp::{get_current_totp, TotpError};
-use crate::vault::{VaultError, VaultManager};
+use crate::totp::get_current_totp;
+use crate::vault::VaultManager;
 
 pub type AppState = Mutex<VaultManager>;
 
@@ -80,6 +80,24 @@ pub fn delete_account(state: State<'_, AppState>, id: String) -> Result<(), Stri
 #[tauri::command]
 pub fn get_totp(secret: String) -> Result<TotpResult, String> {
     get_current_totp(&secret).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn batch_import_accounts(
+    state: State<'_, AppState>,
+    records: Vec<GoogleAccount>,
+) -> Result<usize, String> {
+    let mut mgr = state.lock().map_err(|e| e.to_string())?;
+    mgr.batch_import_accounts(records).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn export_accounts_text(
+    state: State<'_, AppState>,
+    account_type: String,
+) -> Result<String, String> {
+    let mgr = state.lock().map_err(|e| e.to_string())?;
+    mgr.export_accounts_text(&account_type).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

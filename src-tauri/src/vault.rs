@@ -207,11 +207,19 @@ impl VaultManager {
     /// 从 JSON 批量导入账号
     pub fn import_accounts_json(&mut self, json_str: &str) -> Result<usize, VaultError> {
         let imported: Vec<GoogleAccount> = serde_json::from_str(json_str)?;
+        self.batch_import_accounts(imported)
+    }
+
+    /// 批量导入账号实体
+    pub fn batch_import_accounts(&mut self, records: Vec<GoogleAccount>) -> Result<usize, VaultError> {
         let data = self.data.as_mut().ok_or(VaultError::NotUnlocked)?;
         let now = current_timestamp();
-
         let mut count = 0;
-        for mut acc in imported {
+
+        for mut acc in records {
+            if acc.account_email.trim().is_empty() {
+                continue;
+            }
             if acc.id.is_empty() {
                 acc.id = Uuid::new_v4().to_string();
             }
@@ -225,6 +233,43 @@ impl VaultManager {
 
         self.persist()?;
         Ok(count)
+    }
+
+    /// 导出为 ---- 分隔的标准文本格式
+    pub fn export_accounts_text(&self, account_type: &str) -> Result<String, VaultError> {
+        let data = self.data.as_ref().ok_or(VaultError::NotUnlocked)?;
+        let mut lines = Vec::new();
+
+        for acc in data.accounts.iter().rev() {
+            if !account_type.is_empty() && account_type != "All" && acc.account_type != account_type {
+                continue;
+            }
+            if acc.account_type == "Google" || !acc.recovery_email.is_empty() || !acc.reg_year.is_empty() || !acc.reg_region.is_empty() {
+                let mut parts = vec![
+                    acc.account_email.clone(),
+                    acc.password.clone(),
+                    acc.recovery_email.clone(),
+                    acc.two_factor_secret.clone(),
+                    acc.reg_year.clone(),
+                    acc.reg_region.clone(),
+                ];
+                while let Some(last) = parts.last() {
+                    if last.is_empty() {
+                        parts.pop();
+                    } else {
+                        break;
+                    }
+                }
+                lines.push(parts.join("----"));
+            } else {
+                let mut parts = vec![acc.account_email.clone(), acc.password.clone()];
+                if !acc.two_factor_secret.is_empty() {
+                    parts.push(acc.two_factor_secret.clone());
+                }
+                lines.push(parts.join("----"));
+            }
+        }
+        Ok(lines.join("\n"))
     }
 }
 
