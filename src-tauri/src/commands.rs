@@ -1,0 +1,99 @@
+use std::path::PathBuf;
+use std::sync::Mutex;
+use tauri::State;
+
+use crate::models::{GoogleAccount, TotpResult, VaultStatus};
+use crate::totp::{get_current_totp, TotpError};
+use crate::vault::{VaultError, VaultManager};
+
+pub type AppState = Mutex<VaultManager>;
+
+#[tauri::command]
+pub fn get_vault_status(state: State<'_, AppState>) -> Result<VaultStatus, String> {
+    let mgr = state.lock().map_err(|e| e.to_string())?;
+    Ok(mgr.get_status())
+}
+
+#[tauri::command]
+pub fn create_vault(
+    state: State<'_, AppState>,
+    path: String,
+    password: String,
+) -> Result<VaultStatus, String> {
+    let mut mgr = state.lock().map_err(|e| e.to_string())?;
+    let path_buf = PathBuf::from(&path);
+    mgr.create_vault(&path_buf, &password)
+        .map_err(|e| e.to_string())?;
+    Ok(mgr.get_status())
+}
+
+#[tauri::command]
+pub fn unlock_vault(
+    state: State<'_, AppState>,
+    path: String,
+    password: String,
+) -> Result<VaultStatus, String> {
+    let mut mgr = state.lock().map_err(|e| e.to_string())?;
+    let path_buf = PathBuf::from(&path);
+    mgr.unlock_vault(&path_buf, &password)
+        .map_err(|e| e.to_string())?;
+    Ok(mgr.get_status())
+}
+
+#[tauri::command]
+pub fn lock_vault(state: State<'_, AppState>) -> Result<VaultStatus, String> {
+    let mut mgr = state.lock().map_err(|e| e.to_string())?;
+    mgr.lock_vault();
+    Ok(mgr.get_status())
+}
+
+#[tauri::command]
+pub fn list_accounts(state: State<'_, AppState>) -> Result<Vec<GoogleAccount>, String> {
+    let mgr = state.lock().map_err(|e| e.to_string())?;
+    mgr.list_accounts().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn create_account(
+    state: State<'_, AppState>,
+    account: GoogleAccount,
+) -> Result<GoogleAccount, String> {
+    let mut mgr = state.lock().map_err(|e| e.to_string())?;
+    mgr.create_account(account).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn update_account(
+    state: State<'_, AppState>,
+    account: GoogleAccount,
+) -> Result<GoogleAccount, String> {
+    let mut mgr = state.lock().map_err(|e| e.to_string())?;
+    mgr.update_account(account).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn delete_account(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let mut mgr = state.lock().map_err(|e| e.to_string())?;
+    mgr.delete_account(&id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_totp(secret: String) -> Result<TotpResult, String> {
+    get_current_totp(&secret).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn export_accounts_json(state: State<'_, AppState>) -> Result<String, String> {
+    let mgr = state.lock().map_err(|e| e.to_string())?;
+    mgr.export_accounts_json().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn import_accounts_json(
+    state: State<'_, AppState>,
+    json_content: String,
+) -> Result<usize, String> {
+    let mut mgr = state.lock().map_err(|e| e.to_string())?;
+    mgr.import_accounts_json(&json_content)
+        .map_err(|e| e.to_string())
+}

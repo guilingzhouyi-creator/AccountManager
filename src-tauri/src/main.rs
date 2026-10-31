@@ -1,0 +1,108 @@
+use google_account_manager_core::{
+    get_current_totp, GoogleAccount, VaultManager,
+};
+use std::env;
+use std::path::Path;
+
+fn print_usage() {
+    println!("=== Google 账号管理核心引擎 (离线版) ===");
+    println!("用法:");
+    println!("  google-account-manager totp <BASE32_SECRET>");
+    println!("  google-account-manager create <VAULT_PATH> <PASSWORD>");
+    println!("  google-account-manager list <VAULT_PATH> <PASSWORD>");
+    println!("  google-account-manager add <VAULT_PATH> <PASSWORD> <EMAIL> <NAME> <ACC_PASSWORD> <REC_EMAIL> <REC_PHONE> <2FA_SECRET>");
+}
+
+fn main() {
+    let args: Vec<String> = env::args().collect();
+    if args.len() < 2 {
+        print_usage();
+        return;
+    }
+
+    match args[1].as_str() {
+        "totp" => {
+            if args.len() < 3 {
+                eprintln!("错误: 请提供 2FA Base32 密钥");
+                return;
+            }
+            match get_current_totp(&args[2]) {
+                Ok(res) => {
+                    println!("2FA 动态口令: {}", res.code);
+                    println!("剩余有效秒数: {}s", res.remaining_seconds);
+                }
+                Err(e) => eprintln!("计算失败: {}", e),
+            }
+        }
+        "create" => {
+            if args.len() < 4 {
+                eprintln!("错误: 请提供 <VAULT_PATH> 和 <PASSWORD>");
+                return;
+            }
+            let mut mgr = VaultManager::new();
+            match mgr.create_vault(Path::new(&args[2]), &args[3]) {
+                Ok(_) => println!("成功创建并初始化加密保险箱: {}", args[2]),
+                Err(e) => eprintln!("创建失败: {}", e),
+            }
+        }
+        "list" => {
+            if args.len() < 4 {
+                eprintln!("错误: 请提供 <VAULT_PATH> 和 <PASSWORD>");
+                return;
+            }
+            let mut mgr = VaultManager::new();
+            if let Err(e) = mgr.unlock_vault(Path::new(&args[2]), &args[3]) {
+                eprintln!("解锁失败: {}", e);
+                return;
+            }
+            match mgr.list_accounts() {
+                Ok(accounts) => {
+                    println!("保险箱中共有 {} 个账号:", accounts.len());
+                    for acc in accounts {
+                        println!("----------------------------------------");
+                        println!("ID: {}", acc.id);
+                        println!("邮箱: {}", acc.account_email);
+                        println!("名称: {}", acc.account_name);
+                        println!("密码: {}", acc.password);
+                        println!("辅助邮箱: {}", acc.recovery_email);
+                        println!("辅助电话: {}", acc.recovery_phone);
+                        if !acc.two_factor_secret.is_empty() {
+                            if let Ok(totp) = get_current_totp(&acc.two_factor_secret) {
+                                println!("2FA 动态码: {} ({}s)", totp.code, totp.remaining_seconds);
+                            }
+                        }
+                    }
+                }
+                Err(e) => eprintln!("读取账号失败: {}", e),
+            }
+        }
+        "add" => {
+            if args.len() < 10 {
+                eprintln!("错误: 参数不足，请查阅用法");
+                return;
+            }
+            let mut mgr = VaultManager::new();
+            if let Err(e) = mgr.unlock_vault(Path::new(&args[2]), &args[3]) {
+                eprintln!("解锁失败: {}", e);
+                return;
+            }
+            let acc = GoogleAccount {
+                id: String::new(),
+                account_email: args[4].clone(),
+                account_name: args[5].clone(),
+                password: args[6].clone(),
+                recovery_email: args[7].clone(),
+                recovery_phone: args[8].clone(),
+                two_factor_secret: args[9].clone(),
+                notes: String::new(),
+                created_at: 0,
+                updated_at: 0,
+            };
+            match mgr.create_account(acc) {
+                Ok(created) => println!("账号成功保存至保险箱! ID: {}", created.id),
+                Err(e) => eprintln!("添加失败: {}", e),
+            }
+        }
+        _ => print_usage(),
+    }
+}

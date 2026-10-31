@@ -1,0 +1,325 @@
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+use thiserror::Error;
+use uuid::Uuid;
+use zeroize::Zeroize;
+
+use crate::crypto::{decrypt_vault, encrypt_vault, CryptoError};
+use crate::models::{GoogleAccount, VaultData, VaultStatus};
+
+#[derive(Error, Debug)]
+pub enum VaultError {
+    #[error("保险箱尚未解锁")]
+    NotUnlocked,
+
+    #[error("保险箱已解锁，请勿重复解锁")]
+    AlreadyUnlocked,
+
+    #[error("主密码不能为空")]
+    EmptyPassword,
+
+    #[error("指定路径已存在保险箱文件: {0}")]
+    FileAlreadyExists(String),
+
+    #[error("指定保险箱文件不存在: {0}")]
+    FileNotFound(String),
+
+    #[error("文件 I/O 错误: {0}")]
+    Io(#[from] std::io::Error),
+
+    #[error("密码学错误: {0}")]
+    Crypto(#[from] CryptoError),
+
+    #[error("JSON 序列化/反序列化错误: {0}")]
+    Serialization(#[from] serde_json::Error),
+
+    #[error("未找到目标账号 (ID: {0})")]
+    AccountNotFound(String),
+}
+
+/// 内存中的保险箱管理上下文
+#[derive(Default)]
+pub struct VaultManager {
+    vault_path: Option<PathBuf>,
+    master_password: Option<String>,
+    data: Option<VaultData>,
+}
+
+fn current_timestamp() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+impl VaultManager {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// 获取当前保险箱状态摘要
+    pub fn get_status(&self) -> VaultStatus {
+        VaultStatus {
+            is_unlocked: self.data.is_some() && self.master_password.is_some(),
+            vault_path: self.vault_path.as_ref().map(|p| p.to_string_lossy().to_string()),
+            account_count: self.data.as_ref().map(|d| d.accounts.len()).unwrap_or(0),
+        }
+    }
+
+    /// 创建并初始化一个全新加密 Vault 文件
+    pub fn create_vault(&mut self, path: &Path, password: &str) -> Result<(), VaultError> {
+        if password.trim().is_empty() {
+            return Err(VaultError::EmptyPassword);
+        }
+        if path.exists() {
+            return Err(VaultError::FileAlreadyExists(path.to_string_lossy().to_string()));
+        }
+
+        let initial_data = VaultData {
+            version: 1,
+            accounts: Vec::new(),
+        };
+
+        // 序列化与加密
+        let json_bytes = serde_json::to_vec(&initial_data)?;
+        let encrypted_bytes = encrypt_vault(password, &json_bytes)?;
+
+        // 崩溃安全原子写入
+        atomic_write_file(path, &encrypted_bytes)?;
+
+        // 挂载到内存解锁状态
+        self.vault_path = Some(path.to_path_buf());
+        self.master_password = Some(password.to_string());
+        self.data = Some(initial_data);
+
+        Ok(())
+    }
+
+    /// 解锁现有 Vault 文件
+    pub fn unlock_vault(&mut self, path: &Path, password: &str) -> Result<usize, VaultError> {
+        if password.trim().is_empty() {
+            return Err(VaultError::EmptyPassword);
+        }
+        if !path.exists() {
+            return Err(VaultError::FileNotFound(path.to_string_lossy().to_string()));
+        }
+
+        let file_bytes = fs::read(path)?;
+        let decrypted_bytes = decrypt_vault(password, &file_bytes)?;
+        let data: VaultData = serde_json::from_slice(&decrypted_bytes)?;
+
+        let count = data.accounts.len();
+        self.vault_path = Some(path.to_path_buf());
+        self.master_password = Some(password.to_string());
+        self.data = Some(data);
+
+        Ok(count)
+    }
+
+    /// 锁定保险箱，立即擦除内存中密码与账号明文
+    pub fn lock_vault(&mut self) {
+        if let Some(mut pwd) = self.master_password.take() {
+            pwd.zeroize();
+        }
+        self.data = None;
+        self.vault_path = None;
+    }
+
+    /// 将当前内存中的 VaultData 持久化落盘（加密 + 原子写）
+    fn persist(&self) -> Result<(), VaultError> {
+        let path = self.vault_path.as_ref().ok_or(VaultError::NotUnlocked)?;
+        let password = self.master_password.as_ref().ok_or(VaultError::NotUnlocked)?;
+        let data = self.data.as_ref().ok_or(VaultError::NotUnlocked)?;
+
+        let json_bytes = serde_json::to_vec(data)?;
+        let encrypted_bytes = encrypt_vault(password, &json_bytes)?;
+        atomic_write_file(path, &encrypted_bytes)?;
+
+        Ok(())
+    }
+
+    // ================= CRUD 操作 =================
+
+    /// 列出所有账号
+    pub fn list_accounts(&self) -> Result<Vec<GoogleAccount>, VaultError> {
+        let data = self.data.as_ref().ok_or(VaultError::NotUnlocked)?;
+        Ok(data.accounts.clone())
+    }
+
+    /// 新建账号
+    pub fn create_account(&mut self, mut account: GoogleAccount) -> Result<GoogleAccount, VaultError> {
+        let data = self.data.as_mut().ok_or(VaultError::NotUnlocked)?;
+        let now = current_timestamp();
+
+        if account.id.is_empty() {
+            account.id = Uuid::new_v4().to_string();
+        }
+        account.created_at = now;
+        account.updated_at = now;
+
+        data.accounts.push(account.clone());
+        self.persist()?;
+
+        Ok(account)
+    }
+
+    /// 更新账号
+    pub fn update_account(&mut self, updated: GoogleAccount) -> Result<GoogleAccount, VaultError> {
+        let data = self.data.as_mut().ok_or(VaultError::NotUnlocked)?;
+        let now = current_timestamp();
+
+        let index = data
+            .accounts
+            .iter()
+            .position(|a| a.id == updated.id)
+            .ok_or_else(|| VaultError::AccountNotFound(updated.id.clone()))?;
+
+        let mut acc = updated;
+        acc.updated_at = now;
+        data.accounts[index] = acc.clone();
+        self.persist()?;
+
+        Ok(acc)
+    }
+
+    /// 删除账号
+    pub fn delete_account(&mut self, id: &str) -> Result<(), VaultError> {
+        let data = self.data.as_mut().ok_or(VaultError::NotUnlocked)?;
+        let initial_len = data.accounts.len();
+        data.accounts.retain(|a| a.id != id);
+
+        if data.accounts.len() == initial_len {
+            return Err(VaultError::AccountNotFound(id.to_string()));
+        }
+
+        self.persist()?;
+        Ok(())
+    }
+
+    /// 导出为未加密 JSON（用于用户本地离线备份）
+    pub fn export_accounts_json(&self) -> Result<String, VaultError> {
+        let data = self.data.as_ref().ok_or(VaultError::NotUnlocked)?;
+        Ok(serde_json::to_string_pretty(&data.accounts)?)
+    }
+
+    /// 从 JSON 批量导入账号
+    pub fn import_accounts_json(&mut self, json_str: &str) -> Result<usize, VaultError> {
+        let imported: Vec<GoogleAccount> = serde_json::from_str(json_str)?;
+        let data = self.data.as_mut().ok_or(VaultError::NotUnlocked)?;
+        let now = current_timestamp();
+
+        let mut count = 0;
+        for mut acc in imported {
+            if acc.id.is_empty() {
+                acc.id = Uuid::new_v4().to_string();
+            }
+            if acc.created_at == 0 {
+                acc.created_at = now;
+            }
+            acc.updated_at = now;
+            data.accounts.push(acc);
+            count += 1;
+        }
+
+        self.persist()?;
+        Ok(count)
+    }
+}
+
+/// 崩溃安全原子写入：先写临时文件后原子重命名
+fn atomic_write_file(target_path: &Path, content: &[u8]) -> Result<(), std::io::Error> {
+    if let Some(parent) = target_path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)
+                .map_err(|e| std::io::Error::new(e.kind(), format!("create_dir_all failed on {:?}: {}", parent, e)))?;
+        }
+    }
+
+    let tmp_path = target_path.with_extension(format!(
+        "tmp_{}",
+        Uuid::new_v4().to_string().replace('-', "")
+    ));
+
+    {
+        let mut file = File::create(&tmp_path)
+            .map_err(|e| std::io::Error::new(e.kind(), format!("File::create failed on {:?}: {}", tmp_path, e)))?;
+        file.write_all(content)?;
+        file.sync_all()?;
+    }
+
+    // Windows 平台安全替换
+    if target_path.exists() {
+        let _ = fs::remove_file(target_path);
+    }
+
+    fs::rename(&tmp_path, target_path)
+        .map_err(|e| std::io::Error::new(e.kind(), format!("fs::rename failed from {:?} to {:?}: {}", tmp_path, target_path, e)))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_vault_lifecycle_crud() {
+        let temp_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join("tmp_test")
+            .join(format!("gac_test_{}", Uuid::new_v4()));
+        let vault_file = temp_dir.join("test.vault");
+        let password = "MySecureMasterKey!2026";
+
+        let mut mgr = VaultManager::new();
+        assert!(!mgr.get_status().is_unlocked);
+
+        // 1. 创建 Vault
+        mgr.create_vault(&vault_file, password).expect("创建应成功");
+        assert!(mgr.get_status().is_unlocked);
+        assert_eq!(mgr.get_status().account_count, 0);
+
+        // 2. 新增账号 (Create)
+        let new_acc = GoogleAccount {
+            id: String::new(),
+            account_email: "alice@gmail.com".to_string(),
+            account_name: "Alice Main".to_string(),
+            password: "AlicePassword123".to_string(),
+            recovery_email: "alice_rec@outlook.com".to_string(),
+            recovery_phone: "+1234567890".to_string(),
+            two_factor_secret: "JBSWY3DPEHPK3PXP".to_string(),
+            notes: "主用工作号".to_string(),
+            created_at: 0,
+            updated_at: 0,
+        };
+        let created = mgr.create_account(new_acc).expect("新建账号应成功");
+        assert!(!created.id.is_empty());
+        assert_eq!(mgr.list_accounts().unwrap().len(), 1);
+
+        // 3. 更新账号 (Update)
+        let mut updated_acc = created.clone();
+        updated_acc.account_name = "Alice Pro".to_string();
+        let saved_updated = mgr.update_account(updated_acc).expect("更新账号应成功");
+        assert_eq!(saved_updated.account_name, "Alice Pro");
+
+        // 4. 锁定 (Lock)
+        mgr.lock_vault();
+        assert!(!mgr.get_status().is_unlocked);
+
+        // 5. 重新解锁 (Unlock)
+        let mut mgr2 = VaultManager::new();
+        let count = mgr2.unlock_vault(&vault_file, password).expect("解锁应成功");
+        assert_eq!(count, 1);
+        let list = mgr2.list_accounts().unwrap();
+        assert_eq!(list[0].account_name, "Alice Pro");
+        assert_eq!(list[0].account_email, "alice@gmail.com");
+
+        // 6. 删除账号 (Delete)
+        mgr2.delete_account(&created.id).expect("删除应成功");
+        assert_eq!(mgr2.list_accounts().unwrap().len(), 0);
+
+        // 清理测试目录
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+}
