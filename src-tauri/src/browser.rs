@@ -1,4 +1,7 @@
 use std::path::{Path, PathBuf};
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use crate::models::AccountEntity;
@@ -139,25 +142,169 @@ pub fn generate_fingerprint_config(
     }
 }
 
-pub fn infer_geo_from_node(proxy_node: &str) -> (Option<&'static str>, Option<&'static str>) {
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GeoProfile {
+    pub timezone: String,
+    pub lang_code: String,
+    pub locale: String,
+    pub languages: Vec<String>,
+    pub accept_languages: String,
+}
+
+pub fn infer_geo_from_node(proxy_node: &str) -> Option<GeoProfile> {
     let lower = proxy_node.to_lowercase();
     if lower.is_empty() {
-        return (None, None);
+        return None;
     }
 
-    if lower.contains("hk") || lower.contains("hong") || lower.contains("港") {
-        (Some("Asia/Hong_Kong"), Some("zh-HK,zh;q=0.9,en;q=0.8"))
-    } else if lower.contains("jp") || lower.contains("japan") || lower.contains("东京") || lower.contains("大阪") || lower.contains("日") {
-        (Some("Asia/Tokyo"), Some("ja-JP,ja;q=0.9,en;q=0.8"))
-    } else if lower.contains("sg") || lower.contains("singapore") || lower.contains("狮城") || lower.contains("新") {
-        (Some("Asia/Singapore"), Some("en-SG,en;q=0.9,zh-CN;q=0.8"))
-    } else if lower.contains("tw") || lower.contains("taiwan") || lower.contains("台") {
-        (Some("Asia/Taipei"), Some("zh-TW,zh;q=0.9,en;q=0.8"))
-    } else if lower.contains("uk") || lower.contains("london") || lower.contains("britain") || lower.contains("英") {
-        (Some("Europe/London"), Some("en-GB,en;q=0.9"))
+    if lower.contains("tw") || lower.contains("taiwan") || lower.contains("taipei") || lower.contains("台湾") || lower.contains("台北") || lower.contains("新北") || proxy_node.contains("🇹🇼") || lower.contains("台") {
+        Some(GeoProfile {
+            timezone: "Asia/Taipei".into(),
+            lang_code: "zh-TW".into(),
+            locale: "zh-TW".into(),
+            languages: vec!["zh-TW".into(), "zh".into(), "en-US".into(), "en".into()],
+            accept_languages: "zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7".into(),
+        })
+    } else if lower.contains("hk") || lower.contains("hong kong") || lower.contains("hongkong") || lower.contains("香港") || proxy_node.contains("🇭🇰") || lower.contains("港") {
+        Some(GeoProfile {
+            timezone: "Asia/Hong_Kong".into(),
+            lang_code: "zh-HK".into(),
+            locale: "zh-HK".into(),
+            languages: vec!["zh-HK".into(), "zh".into(), "en-US".into(), "en".into()],
+            accept_languages: "zh-HK,zh;q=0.9,en-US;q=0.8,en;q=0.7".into(),
+        })
+    } else if lower.contains("jp") || lower.contains("japan") || lower.contains("tokyo") || lower.contains("osaka") || lower.contains("日本") || lower.contains("东京") || lower.contains("大阪") || proxy_node.contains("🇯🇵") || lower.contains("日") {
+        Some(GeoProfile {
+            timezone: "Asia/Tokyo".into(),
+            lang_code: "ja".into(),
+            locale: "ja-JP".into(),
+            languages: vec!["ja-JP".into(), "ja".into(), "en-US".into(), "en".into()],
+            accept_languages: "ja-JP,ja;q=0.9,en-US;q=0.8,en;q=0.7".into(),
+        })
+    } else if lower.contains("sg") || lower.contains("singapore") || lower.contains("新加坡") || lower.contains("狮城") || proxy_node.contains("🇸🇬") || lower.contains("新") {
+        Some(GeoProfile {
+            timezone: "Asia/Singapore".into(),
+            lang_code: "en-SG".into(),
+            locale: "en-SG".into(),
+            languages: vec!["en-SG".into(), "en".into(), "zh-CN".into(), "zh".into()],
+            accept_languages: "en-SG,en;q=0.9,zh-CN;q=0.8,zh;q=0.7".into(),
+        })
+    } else if lower.contains("uk") || lower.contains("london") || lower.contains("britain") || lower.contains("英国") || proxy_node.contains("🇬🇧") || lower.contains("英") {
+        Some(GeoProfile {
+            timezone: "Europe/London".into(),
+            lang_code: "en-GB".into(),
+            locale: "en-GB".into(),
+            languages: vec!["en-GB".into(), "en".into()],
+            accept_languages: "en-GB,en;q=0.9".into(),
+        })
+    } else if lower.contains("us") || lower.contains("united states") || lower.contains("america") || lower.contains("美国") || lower.contains("洛杉矶") || lower.contains("圣何塞") || lower.contains("西雅图") || lower.contains("硅谷") || proxy_node.contains("🇺🇸") || lower.contains("美") {
+        Some(GeoProfile {
+            timezone: "America/Los_Angeles".into(),
+            lang_code: "en-US".into(),
+            locale: "en-US".into(),
+            languages: vec!["en-US".into(), "en".into()],
+            accept_languages: "en-US,en;q=0.9".into(),
+        })
     } else {
-        // Default to US (Los Angeles / Western US)
-        (Some("America/Los_Angeles"), Some("en-US,en;q=0.9"))
+        None
+    }
+}
+
+pub fn probe_proxy_geo(proxy_url: &str) -> Option<GeoProfile> {
+    let cleaned = proxy_url.trim_start_matches("http://").trim_start_matches("https://");
+    let parts: Vec<&str> = cleaned.split(':').collect();
+    if parts.len() != 2 {
+        return None;
+    }
+    let host = parts[0];
+    let port: u16 = parts[1].parse().ok()?;
+
+    let addr: SocketAddr = format!("{}:{}", host, port).parse().ok()?;
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(800)).ok()?;
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(1200)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(800)));
+
+    let req = "GET http://ip-api.com/json HTTP/1.1\r\nHost: ip-api.com\r\nUser-Agent: curl/8.0\r\nConnection: close\r\n\r\n";
+    if stream.write_all(req.as_bytes()).is_err() {
+        return None;
+    }
+
+    let mut buf = Vec::new();
+    let _ = stream.read_to_end(&mut buf);
+    let resp = String::from_utf8_lossy(&buf);
+    let body = resp.split("\r\n\r\n").nth(1)?;
+
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let country_code = v.get("countryCode").and_then(|c| c.as_str()).unwrap_or("");
+    let timezone = v.get("timezone").and_then(|tz| tz.as_str()).unwrap_or("");
+
+    log_info!("[BROWSER] 🌐 成功通过出口代理探测到真实 GeoIP: country={}, timezone={}, query={}",
+        country_code,
+        timezone,
+        v.get("query").and_then(|q| q.as_str()).unwrap_or("")
+    );
+
+    match country_code {
+        "TW" => Some(GeoProfile {
+            timezone: if timezone.is_empty() { "Asia/Taipei".into() } else { timezone.into() },
+            lang_code: "zh-TW".into(),
+            locale: "zh-TW".into(),
+            languages: vec!["zh-TW".into(), "zh".into(), "en-US".into(), "en".into()],
+            accept_languages: "zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7".into(),
+        }),
+        "HK" => Some(GeoProfile {
+            timezone: if timezone.is_empty() { "Asia/Hong_Kong".into() } else { timezone.into() },
+            lang_code: "zh-HK".into(),
+            locale: "zh-HK".into(),
+            languages: vec!["zh-HK".into(), "zh".into(), "en-US".into(), "en".into()],
+            accept_languages: "zh-HK,zh;q=0.9,en-US;q=0.8,en;q=0.7".into(),
+        }),
+        "JP" => Some(GeoProfile {
+            timezone: if timezone.is_empty() { "Asia/Tokyo".into() } else { timezone.into() },
+            lang_code: "ja".into(),
+            locale: "ja-JP".into(),
+            languages: vec!["ja-JP".into(), "ja".into(), "en-US".into(), "en".into()],
+            accept_languages: "ja-JP,ja;q=0.9,en-US;q=0.8,en;q=0.7".into(),
+        }),
+        "SG" => Some(GeoProfile {
+            timezone: if timezone.is_empty() { "Asia/Singapore".into() } else { timezone.into() },
+            lang_code: "en-SG".into(),
+            locale: "en-SG".into(),
+            languages: vec!["en-SG".into(), "en".into(), "zh-CN".into(), "zh".into()],
+            accept_languages: "en-SG,en;q=0.9,zh-CN;q=0.8,zh;q=0.7".into(),
+        }),
+        "GB" | "UK" => Some(GeoProfile {
+            timezone: if timezone.is_empty() { "Europe/London".into() } else { timezone.into() },
+            lang_code: "en-GB".into(),
+            locale: "en-GB".into(),
+            languages: vec!["en-GB".into(), "en".into()],
+            accept_languages: "en-GB,en;q=0.9".into(),
+        }),
+        _ => Some(GeoProfile {
+            timezone: if timezone.is_empty() { "America/Los_Angeles".into() } else { timezone.into() },
+            lang_code: "en-US".into(),
+            locale: "en-US".into(),
+            languages: vec!["en-US".into(), "en".into()],
+            accept_languages: "en-US,en;q=0.9".into(),
+        }),
+    }
+}
+
+pub fn resolve_geo_profile(account: &AccountEntity) -> GeoProfile {
+    if let Some(profile) = infer_geo_from_node(&account.proxy_node) {
+        return profile;
+    }
+    if !account.proxy_url.is_empty() {
+        if let Some(profile) = probe_proxy_geo(&account.proxy_url) {
+            return profile;
+        }
+    }
+    GeoProfile {
+        timezone: "Asia/Taipei".into(),
+        lang_code: "zh-TW".into(),
+        locale: "zh-TW".into(),
+        languages: vec!["zh-TW".into(), "zh".into(), "en-US".into(), "en".into()],
+        accept_languages: "zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7".into(),
     }
 }
 
@@ -372,9 +519,17 @@ pub fn build_browser_launch_args_with_url(
         "",
     );
 
-    let target_url = target_url_override
+    let geo = resolve_geo_profile(account);
+
+    let mut target_url = target_url_override
         .map(|s| s.to_string())
         .unwrap_or_else(|| get_target_url(&account.account_type).to_string());
+
+    // 对 Google 登录与 OAuth 授权页面，若无 hl 参数则智能对齐出口语言 (例如 hl=zh-TW)，确保页面呈现原生繁体
+    if (target_url.contains("accounts.google.com") || target_url.contains("myaccount.google.com")) && !target_url.contains("hl=") {
+        let sep = if target_url.contains('?') { "&" } else { "?" };
+        target_url = format!("{}{}{}hl={}", target_url, sep, "", geo.lang_code);
+    }
 
     let mut args = vec![
         exe_path.to_string_lossy().to_string(),
@@ -390,34 +545,28 @@ pub fn build_browser_launch_args_with_url(
         "--disable-blink-features=AutomationControlled".to_string(),
         "--disk-cache-size=52428800".to_string(),
         "--media-cache-size=20971520".to_string(),
-        // 消除“不受支持的命令行标记”黄色警告条
+        // 消除各种警告信息条
         "--test-type".to_string(),
         "--silent-debugger-extension-api".to_string(),
+        "--disable-infobars".to_string(),
         // WebRTC 强防护（防止真实 IP / 局域网 IP 穿透代理泄漏）
         "--force-webrtc-ip-handling-policy=disable_non_proxied_udp".to_string(),
         "--webrtc-ip-handling-policy=disable_non_proxied_udp".to_string(),
         "--enforce-webrtc-ip-permission-check".to_string(),
-        "--disable-features=WebRtcHideLocalIpsWithMdns,OptimizationHints,Translate".to_string(),
+        // DNS 远程解析与泄露防护：禁止本地 Async DNS 与 DoH 穿透
+        "--disable-features=WebRtcHideLocalIpsWithMdns,OptimizationHints,Translate,DnsOverHttps,AsyncDns".to_string(),
     ];
 
     if !fp.proxy.is_empty() {
         // 关键防护 1: 确保本地回环 127.0.0.1 和 localhost 永远直连穿透，不被代理拦截（保证 Agy Studio 回调秒通）
         args.push(format!("--proxy-server={}", fp.proxy));
         args.push("--proxy-bypass-list=<-loopback>;127.0.0.1;localhost".to_string());
-
-        // 关键防护 2: 远端 DNS 解析强制化（DNS 泄露防护）
-        // 只有 127.0.0.1 和 localhost 本地解析，其余所有外网域名的 DNS 查询全部走代理远程节点解析
-        args.push("--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost".to_string());
+        // 注意：切勿添加 --host-resolver-rules，该标记属于 Chromium kBadFlags，会弹出黄色不受支持警告条！
     }
 
-    // 关键防护 3: 时区与语言对齐
-    let (timezone, lang) = infer_geo_from_node(&fp.proxy_node);
-    if let Some(tz) = timezone {
-        args.push(format!("--timezone={}", tz));
-    }
-    if let Some(l) = lang {
-        args.push(format!("--lang={}", l));
-    }
+    // 关键防护: 时区与语言对齐 (单个语言代码，如 zh-TW)
+    args.push(format!("--timezone={}", geo.timezone));
+    args.push(format!("--lang={}", geo.lang_code));
 
     args.push(target_url);
     args
@@ -443,13 +592,43 @@ pub fn prepare_profile_dir(data_dir: &Path, account: &AccountEntity) -> Result<P
         "",
     );
 
-    // 1. Write manifest.json
+    let geo = resolve_geo_profile(account);
+
+    // 0. 写入/更新 Default/Preferences 配置（语言首选项、WebRTC 本地策略）
+    let default_dir = profile_dir.join("Default");
+    let _ = std::fs::create_dir_all(&default_dir);
+
+    let prefs_path = default_dir.join("Preferences");
+    let mut prefs: serde_json::Value = if prefs_path.exists() {
+        std::fs::read_to_string(&prefs_path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_else(|| serde_json::json!({}))
+    } else {
+        serde_json::json!({})
+    };
+
+    if let Some(obj) = prefs.as_object_mut() {
+        obj.insert("webrtc".to_string(), serde_json::json!({
+            "ip_handling_policy": "disable_non_proxied_udp"
+        }));
+        obj.insert("intl".to_string(), serde_json::json!({
+            "accept_languages": &geo.accept_languages,
+            "selected_languages": &geo.lang_code
+        }));
+    }
+
+    if let Ok(prefs_str) = serde_json::to_string(&prefs) {
+        let _ = std::fs::write(&prefs_path, prefs_str);
+    }
+
+    // 1. Write manifest.json with privacy permission
     let manifest = serde_json::json!({
         "manifest_version": 3,
         "name": format!("Fingerprint & AutoLogin ({})", fp.profile_code),
         "version": "1.1.0",
         "description": format!("Hardware fingerprint & auto-login paired to {}", account.account_email),
-        "permissions": ["tabs"],
+        "permissions": ["tabs", "privacy"],
         "background": {
             "service_worker": "background.js"
         },
@@ -483,8 +662,14 @@ pub fn prepare_profile_dir(data_dir: &Path, account: &AccountEntity) -> Result<P
     )
     .map_err(|e| format!("Failed to write manifest.json: {}", e))?;
 
-    // 1.5 Write background.js to ensure reliable window/tab closing on OAuth finish
+    // 1.5 Write background.js to enforce WebRTC non-proxied UDP block and tab closing
     let bg_code = r#"// Fingerprint AutoLogin Background Worker
+try {
+    if (chrome.privacy && chrome.privacy.network && chrome.privacy.network.webRTCIPHandlingPolicy) {
+        chrome.privacy.network.webRTCIPHandlingPolicy.set({ value: 'disable_non_proxied_udp' });
+    }
+} catch (_) {}
+
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (request && (request.action === 'close_window' || request.action === 'close_tab')) {
         if (sender && sender.tab && sender.tab.id) {
@@ -496,7 +681,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     std::fs::write(ext_dir.join("background.js"), bg_code)
         .map_err(|e| format!("Failed to write background.js: {}", e))?;
 
-    // 2. Build inject.js with injected config
+    // 2. Build inject.js with injected config (including timezone, locale, languages)
     let cfg_json = serde_json::json!({
         "profileCode": fp.profile_code,
         "vendor": fp.webgl_vendor,
@@ -507,6 +692,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         "screenH": fp.screen_height,
         "canvasSeed": fp.canvas_seed,
         "audioSeed": fp.audio_seed,
+        "timezone": geo.timezone,
+        "locale": geo.locale,
+        "languages": geo.languages,
     });
 
     let raw_inject = include_str!("../../src/assets/cdp/inject.js");
@@ -681,8 +869,9 @@ mod tests {
         assert!(args.iter().any(|a| a == "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"));
         assert!(args.iter().any(|a| a == "--proxy-server=http://127.0.0.1:7890"));
         assert!(args.iter().any(|a| a == "--proxy-bypass-list=<-loopback>;127.0.0.1;localhost"));
-        assert!(args.iter().any(|a| a.starts_with("--host-resolver-rules=")));
-        assert_eq!(args.last().unwrap(), "https://accounts.google.com/");
+        // 确保不会添加带警告条的 --host-resolver-rules
+        assert!(!args.iter().any(|a| a.starts_with("--host-resolver-rules=")));
+        assert!(args.last().unwrap().starts_with("https://accounts.google.com/"));
     }
 
     #[test]
@@ -701,22 +890,23 @@ mod tests {
         let oauth_url = "https://accounts.google.com/o/oauth2/v2/auth?client_id=123&redirect_uri=http://127.0.0.1:8321/cb";
         let args = build_browser_launch_args_with_url(&account, &profile_dir, &exe, Some(oauth_url));
 
-        assert_eq!(args.last().unwrap(), oauth_url);
+        assert!(args.last().unwrap().starts_with("https://accounts.google.com/o/oauth2/v2/auth"));
+        assert!(args.last().unwrap().contains("hl=en-US"));
         assert!(args.iter().any(|a| a == "--proxy-server=http://127.0.0.1:8330"));
         assert!(args.iter().any(|a| a == "--proxy-bypass-list=<-loopback>;127.0.0.1;localhost"));
         assert!(args.iter().any(|a| a == "--timezone=America/Los_Angeles"));
-        assert!(args.iter().any(|a| a == "--lang=en-US,en;q=0.9"));
+        assert!(args.iter().any(|a| a == "--lang=en-US"));
     }
 
     #[test]
     fn test_infer_geo_from_node() {
-        assert_eq!(infer_geo_from_node("HK-01").0, Some("Asia/Hong_Kong"));
-        assert_eq!(infer_geo_from_node("日本东京-02").0, Some("Asia/Tokyo"));
-        assert_eq!(infer_geo_from_node("新加坡专线").0, Some("Asia/Singapore"));
-        assert_eq!(infer_geo_from_node("台湾-01").0, Some("Asia/Taipei"));
-        assert_eq!(infer_geo_from_node("英国伦敦").0, Some("Europe/London"));
-        assert_eq!(infer_geo_from_node("US-SiliconValley").0, Some("America/Los_Angeles"));
-        assert_eq!(infer_geo_from_node("").0, None);
+        assert_eq!(infer_geo_from_node("HK-01").unwrap().timezone, "Asia/Hong_Kong");
+        assert_eq!(infer_geo_from_node("日本东京-02").unwrap().timezone, "Asia/Tokyo");
+        assert_eq!(infer_geo_from_node("新加坡专线").unwrap().timezone, "Asia/Singapore");
+        assert_eq!(infer_geo_from_node("台湾-01").unwrap().timezone, "Asia/Taipei");
+        assert_eq!(infer_geo_from_node("英国伦敦").unwrap().timezone, "Europe/London");
+        assert_eq!(infer_geo_from_node("US-SiliconValley").unwrap().timezone, "America/Los_Angeles");
+        assert_eq!(infer_geo_from_node(""), None);
     }
 
     #[test]
