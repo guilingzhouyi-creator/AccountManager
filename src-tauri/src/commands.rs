@@ -214,3 +214,23 @@ pub fn set_account_node_lock(
     mgr.set_account_node_lock(&account_id, locked)
         .map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub fn register_url_shim() -> Result<String, String> {
+    crate::shim::register_shim_protocol()
+}
+
+#[tauri::command]
+pub fn unregister_url_shim() -> Result<String, String> {
+    crate::shim::unregister_shim_protocol()
+}
+
+#[tauri::command]
+pub fn check_agy_status() -> Result<serde_json::Value, String> {
+    let is_running = crate::shim::is_process_running_windows("Antigravity Studio.exe");
+    Ok(serde_json::json!({
+        "agy_running": is_running,
+        "backend_port": 28888,
+        "has_pending_oauth": crate::server::get_pending_oauth_url().is_some()
+    }))
+}

@@ -24,6 +24,32 @@
           </div>
         </div>
 
+        <!-- Agy Studio 联动状态药丸 -->
+        <div class="agy-status-pill" :class="{ 'is-running': agyRunning }" @click="showAgyMenu = !showAgyMenu" title="点击管理 Agy Studio 联动分发器">
+          <span class="pulse-indicator"></span>
+          <span class="agy-text">Agy Studio: {{ agyRunning ? '运行中' : '静默监听' }}</span>
+          <span class="chevron">▾</span>
+
+          <!-- Agy Studio 控制下拉菜单 -->
+          <div v-if="showAgyMenu" class="agy-dropdown" @click.stop>
+            <div class="dropdown-header">
+              <span class="dd-title">Agy Studio 联动设置</span>
+              <span class="dd-status">{{ agyRunning ? '🟢 进程活跃' : '⚪ 待命中' }}</span>
+            </div>
+            <p class="dd-desc">
+              当 Agy Studio 发起 Google OAuth 时，由系统分发器自动拦截并唤醒本软件分配独立指纹与出口 IP。
+            </p>
+            <div class="dd-actions">
+              <button class="dd-btn primary" @click="handleRegisterShim(); showAgyMenu = false">
+                ⚙️ 注册 Windows 分发器
+              </button>
+              <button class="dd-btn" @click="handleUnregisterShim(); showAgyMenu = false">
+                注销分发器
+              </button>
+            </div>
+          </div>
+        </div>
+
         <!-- 搜索栏 -->
         <div class="search-bar">
           <span class="search-icon">🔍</span>
@@ -262,6 +288,40 @@ const pendingOAuthUrl = ref<string | null>(null);
 let oauthPollTimer: number | null = null;
 const selectedAccount = ref<GoogleAccount | null>(null);
 const proxyTargetAccount = ref<GoogleAccount | null>(null);
+
+const agyRunning = ref(false);
+const showAgyMenu = ref(false);
+let agyStatusTimer: number | null = null;
+
+async function refreshAgyStatus() {
+  try {
+    const res = await api.checkAgyStatus();
+    agyRunning.value = Boolean(res.agy_running);
+    if (res.has_pending_oauth && !pendingOAuthUrl.value) {
+      checkPendingOAuth();
+    }
+  } catch {}
+}
+
+async function handleRegisterShim() {
+  try {
+    const res = await api.registerUrlShim();
+    const msg = typeof res === 'string' ? res : ((res as { message?: string }).message || '已成功激活 Windows 分发器');
+    showToast(msg);
+  } catch (err: unknown) {
+    showToast(`注册失败: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+async function handleUnregisterShim() {
+  try {
+    const res = await api.unregisterUrlShim();
+    const msg = typeof res === 'string' ? res : ((res as { message?: string }).message || '已注销 Windows 分发器');
+    showToast(msg);
+  } catch (err: unknown) {
+    showToast(`注销失败: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
 
 const toastMessage = ref('');
 let toastTimer: number | null = null;
@@ -535,6 +595,29 @@ onMounted(() => {
   checkPendingOAuth();
   oauthPollTimer = window.setInterval(checkPendingOAuth, 1500);
 
+  refreshAgyStatus();
+  agyStatusTimer = window.setInterval(refreshAgyStatus, 3000);
+
+  // 监听 Tauri 原生跨进程唤醒与认证完成事件
+  if (typeof window !== 'undefined' && ('__TAURI_INTERNALS__' in window || '__TAURI__' in window)) {
+    import('@tauri-apps/api/event').then(({ listen }) => {
+      listen<string>('oauth-request', (event) => {
+        if (event.payload) {
+          pendingOAuthUrl.value = event.payload;
+          if (vaultStatus.is_unlocked) {
+            showOAuthModal.value = true;
+          }
+        }
+      });
+      listen<{ profile: string }>('oauth-finished', () => {
+        showOAuthModal.value = false;
+        pendingOAuthUrl.value = null;
+        showToast('🎉 Agy Studio OAuth 认证成功完成！指纹沙箱已平稳退出');
+        loadAccounts();
+      });
+    }).catch(() => {});
+  }
+
   countdownTimer = window.setInterval(() => {
     const now = Math.floor(Date.now() / 1000);
     globalCountdown.value = 30 - (now % 30);
@@ -545,6 +628,7 @@ onUnmounted(() => {
   if (countdownTimer !== null) clearInterval(countdownTimer);
   if (toastTimer !== null) clearTimeout(toastTimer);
   if (oauthPollTimer !== null) clearInterval(oauthPollTimer);
+  if (agyStatusTimer !== null) clearInterval(agyStatusTimer);
 });
 </script>
 
@@ -608,6 +692,108 @@ onUnmounted(() => {
   border-radius: 50%;
   background: #10b981;
   box-shadow: 0 0 8px #10b981;
+}
+
+/* Agy Studio 联动状态药丸 */
+.agy-status-pill {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 20px;
+  font-size: 0.72rem;
+  color: #94a3b8;
+  cursor: pointer;
+  user-select: none;
+  transition: all 0.2s ease;
+}
+.agy-status-pill:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: #38bdf8;
+}
+.agy-status-pill.is-running {
+  border-color: rgba(16, 185, 129, 0.4);
+  background: rgba(16, 185, 129, 0.08);
+  color: #34d399;
+}
+.agy-status-pill .pulse-indicator {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #64748b;
+}
+.agy-status-pill.is-running .pulse-indicator {
+  background: #10b981;
+  box-shadow: 0 0 6px #10b981;
+}
+.agy-status-pill .chevron {
+  font-size: 0.65rem;
+  opacity: 0.7;
+}
+
+.agy-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  width: 290px;
+  background: #181825;
+  border: 1px solid #313244;
+  border-radius: 12px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.6);
+  padding: 14px;
+  z-index: 1000;
+  cursor: default;
+}
+.dropdown-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.dd-title {
+  font-weight: 700;
+  font-size: 0.8rem;
+  color: #cdd6f4;
+}
+.dd-status {
+  font-size: 0.7rem;
+  color: #a6adc8;
+}
+.dd-desc {
+  font-size: 0.7rem;
+  line-height: 1.4;
+  color: #a6adc8;
+  margin: 0 0 10px;
+}
+.dd-actions {
+  display: flex;
+  gap: 8px;
+}
+.dd-btn {
+  flex: 1;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid #45475a;
+  background: #313244;
+  color: #cdd6f4;
+  font-size: 0.7rem;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.dd-btn:hover {
+  background: #45475a;
+}
+.dd-btn.primary {
+  background: #38bdf8;
+  border-color: #38bdf8;
+  color: #0f172a;
+  font-weight: 600;
+}
+.dd-btn.primary:hover {
+  background: #0284c7;
 }
 
 /* 搜索栏 */

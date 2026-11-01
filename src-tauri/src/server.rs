@@ -39,6 +39,30 @@ pub fn clear_pending_oauth_url() {
     }
 }
 
+#[cfg(feature = "desktop")]
+static TAURI_APP: OnceLock<tauri::AppHandle> = OnceLock::new();
+
+#[cfg(feature = "desktop")]
+pub fn set_tauri_app(app: tauri::AppHandle) {
+    let _ = TAURI_APP.set(app);
+}
+
+pub fn notify_oauth_request(url: &str) {
+    set_pending_oauth_url(url.to_string());
+    #[cfg(feature = "desktop")]
+    {
+        if let Some(app) = TAURI_APP.get() {
+            use tauri::{Emitter, Manager};
+            let _ = app.emit("oauth-request", url);
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }
+    }
+}
+
 pub fn get_default_vault_file_path() -> PathBuf {
     let home = std::env::var("USERPROFILE")
         .or_else(|_| std::env::var("HOME"))
@@ -341,7 +365,7 @@ fn handle_api_request(
         "/api/oauth_request" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             if let Some(url) = val.get("url").and_then(|v| v.as_str()) {
-                set_pending_oauth_url(url.to_string());
+                notify_oauth_request(url);
                 send_json_response(stream, 200, &serde_json::json!({ "ok": true, "url": url }));
             } else {
                 send_error_response(stream, 400, "Missing 'url' in request body");
@@ -356,7 +380,34 @@ fn handle_api_request(
             let profile = val.get("profile").and_then(|v| v.as_str()).unwrap_or("unknown");
             log_info!("[OAUTH] 指纹浏览器完成 Agy Studio 认证, profile={}", profile);
             clear_pending_oauth_url();
+            #[cfg(feature = "desktop")]
+            {
+                if let Some(app) = TAURI_APP.get() {
+                    use tauri::Emitter;
+                    let _ = app.emit("oauth-finished", serde_json::json!({ "profile": profile }));
+                }
+            }
             send_json_response(stream, 200, &serde_json::json!({ "ok": true, "profile": profile }));
+        }
+        "/api/check_agy_status" => {
+            let is_running = crate::shim::is_process_running_windows("Antigravity Studio.exe");
+            send_json_response(stream, 200, &serde_json::json!({
+                "agy_running": is_running,
+                "backend_port": 28888,
+                "has_pending_oauth": crate::server::get_pending_oauth_url().is_some()
+            }));
+        }
+        "/api/register_url_shim" => {
+            match crate::shim::register_shim_protocol() {
+                Ok(msg) => send_json_response(stream, 200, &serde_json::json!({ "ok": true, "message": msg })),
+                Err(e) => send_error_response(stream, 500, &e),
+            }
+        }
+        "/api/unregister_url_shim" => {
+            match crate::shim::unregister_shim_protocol() {
+                Ok(msg) => send_json_response(stream, 200, &serde_json::json!({ "ok": true, "message": msg })),
+                Err(e) => send_error_response(stream, 500, &e),
+            }
         }
         "/api/log" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();

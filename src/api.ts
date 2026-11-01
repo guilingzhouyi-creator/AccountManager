@@ -150,4 +150,8 @@ export const api = {
       account_id: accountId,
       locked,
     }),
+  checkAgyStatus: () =>
+    tauriInvoke<{ agy_running: boolean; backend_port: number; has_pending_oauth: boolean }>('check_agy_status'),
+  registerUrlShim: () => tauriInvoke<{ ok: boolean; message: string } | string>('register_url_shim'),
+  unregisterUrlShim: () => tauriInvoke<{ ok: boolean; message: string } | string>('unregister_url_shim'),
 };

@@ -103,97 +103,19 @@ fn run_shim(args: &[String]) {
         } else {
             log_info!("[SHIM] 账号管理器当前未处于运行状态 ({:?})，正在级联唤醒主程序...", client_res.err());
             if let Ok(exe) = std::env::current_exe() {
-                log_info!("[SHIM] 唤起主程序: {} --oauth-url", exe.display());
-                let _ = std::process::Command::new(exe)
-                    .arg("--oauth-url")
-                    .arg(&url)
-                    .spawn();
+                let exe_str = exe.to_string_lossy().to_lowercase();
+                if !exe_str.contains("target\\debug\\deps") && !exe_str.contains("target/debug/deps") {
+                    log_info!("[SHIM] 唤起主程序: {} --oauth-url", exe.display());
+                    let _ = std::process::Command::new(exe)
+                        .arg("--oauth-url")
+                        .arg(&url)
+                        .spawn();
+                }
             }
         }
     } else {
         log_debug!("[SHIM] 常规上网 URL，毫秒级原生直传浏览器: {}", url);
         passthrough_to_real_browser(&url);
-    }
-}
-
-fn register_shim_protocol() {
-    #[cfg(target_os = "windows")]
-    {
-        if let Ok(exe_path) = std::env::current_exe() {
-            let exe_str = exe_path.to_string_lossy().to_string();
-            let cmd = format!(
-                r#"reg add "HKCU\Software\Classes\GoogleAccountManager.Url\shell\open\command" /ve /t REG_SZ /d "\"{}\" shim \"%%1\"" /f"#,
-                exe_str
-            );
-            let _ = std::process::Command::new("cmd").args(&["/C", &cmd]).output();
-            println!("已成功注册 Google 账号管理器 URL 协议分发器: {}", exe_str);
-        }
-    }
-}
-
-#[cfg(all(target_os = "windows", feature = "desktop"))]
-fn is_process_running_windows(target_name: &str) -> bool {
-    use std::mem::size_of;
-    #[repr(C)]
-    struct PROCESSENTRY32W {
-        dw_size: u32,
-        cnt_usage: u32,
-        th32_process_id: u32,
-        th32_default_heap_id: usize,
-        th32_module_id: u32,
-        cnt_threads: u32,
-        th32_parent_process_id: u32,
-        pc_pri_class_base: i32,
-        dw_flags: u32,
-        sz_exe_file: [u16; 260],
-    }
-
-    unsafe {
-        extern "system" {
-            fn CreateToolhelp32Snapshot(dwFlags: u32, th32ProcessID: u32) -> isize;
-            fn Process32FirstW(hSnapshot: isize, lppe: *mut PROCESSENTRY32W) -> i32;
-            fn Process32NextW(hSnapshot: isize, lppe: *mut PROCESSENTRY32W) -> i32;
-            fn CloseHandle(hObject: isize) -> i32;
-        }
-
-        const TH32CS_SNAPPROCESS: u32 = 0x00000002;
-        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if snap == -1 || snap == 0 {
-            return false;
-        }
-
-        let mut entry = PROCESSENTRY32W {
-            dw_size: size_of::<PROCESSENTRY32W>() as u32,
-            cnt_usage: 0,
-            th32_process_id: 0,
-            th32_default_heap_id: 0,
-            th32_module_id: 0,
-            cnt_threads: 0,
-            th32_parent_process_id: 0,
-            pc_pri_class_base: 0,
-            dw_flags: 0,
-            sz_exe_file: [0; 260],
-        };
-
-        let target_lower = target_name.to_lowercase();
-        let mut found = false;
-
-        if Process32FirstW(snap, &mut entry) != 0 {
-            loop {
-                let len = entry.sz_exe_file.iter().position(|&c| c == 0).unwrap_or(entry.sz_exe_file.len());
-                let exe_name = String::from_utf16_lossy(&entry.sz_exe_file[..len]).to_lowercase();
-                if exe_name == target_lower {
-                    found = true;
-                    break;
-                }
-                if Process32NextW(snap, &mut entry) == 0 {
-                    break;
-                }
-            }
-        }
-
-        CloseHandle(snap);
-        found
     }
 }
 
@@ -203,10 +125,7 @@ fn start_agy_process_watcher() {
         let mut last_state = false;
         loop {
             std::thread::sleep(std::time::Duration::from_secs(3));
-            #[cfg(all(target_os = "windows", feature = "desktop"))]
-            let is_running = is_process_running_windows("Antigravity Studio.exe");
-            #[cfg(not(all(target_os = "windows", feature = "desktop")))]
-            let is_running = false;
+            let is_running = google_account_manager_core::shim::is_process_running_windows("Antigravity Studio.exe");
 
             if is_running != last_state {
                 last_state = is_running;
@@ -405,7 +324,17 @@ fn main() {
     }
 
     if args.len() > 1 && args[1] == "register-shim" {
-        register_shim_protocol();
+        log_info!("[MAIN] 收到 register-shim 指令，正在调用协议注册逻辑...");
+        match google_account_manager_core::shim::register_shim_protocol() {
+            Ok(msg) => {
+                log_info!("[MAIN] register-shim 成功: {}", msg);
+                println!("{}", msg);
+            }
+            Err(e) => {
+                log_error!("[MAIN] register-shim 失败: {}", e);
+                eprintln!("注册失败: {}", e);
+            }
+        }
         return;
     }
 
@@ -461,6 +390,10 @@ fn main() {
 
         log_info!("[INFO] 正在启动桌面窗口图形界面 (Tauri)...");
         if let Err(e) = tauri::Builder::default()
+            .setup(|app| {
+                google_account_manager_core::server::set_tauri_app(app.handle().clone());
+                Ok(())
+            })
             .manage(shared_vault)
             .invoke_handler(tauri::generate_handler![
                 get_vault_status,
@@ -486,6 +419,9 @@ fn main() {
                 clear_pending_oauth,
                 submit_oauth_request,
                 log_from_frontend,
+                register_url_shim,
+                unregister_url_shim,
+                check_agy_status,
             ])
             .run(tauri::generate_context!()) {
             let err_msg = format!("桌面程序启动遇到异常:\n{}\n\n若提示资源在使用中，请检查任务管理器中是否有残留的 WebView2 或 GoogleAccountManager 进程。", e);

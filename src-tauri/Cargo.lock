@@ -1240,6 +1240,7 @@ dependencies = [
  "tauri-build",
  "thiserror 1.0.69",
  "uuid",
+ "winreg",
  "zeroize",
 ]
 

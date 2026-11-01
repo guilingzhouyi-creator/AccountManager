@@ -25,6 +25,9 @@ zeroize = { version = "1.8", features = ["derive"] }
 uuid = { version = "1.10", features = ["v4", "serde"] }
 thiserror = "1.0"
 
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+
 [features]
 default = ["desktop"]
 desktop = ["dep:tauri", "dep:tauri-build"]

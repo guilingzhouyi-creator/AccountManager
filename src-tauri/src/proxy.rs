@@ -375,6 +375,21 @@ pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment 
     }
 }
 
+pub fn auto_allocate_proxy(account_type: Option<&str>) -> (String, String) {
+    let env = probe_proxy_environment(account_type);
+    let proxy_url = if let Some(p) = env.ports.first() {
+        p.url.clone()
+    } else {
+        "http://127.0.0.1:8329".to_string()
+    };
+    let proxy_node = if let Some(node) = env.nodes.first() {
+        node.name.clone()
+    } else {
+        "自动分配海外专线节点".to_string()
+    };
+    (proxy_url, proxy_node)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

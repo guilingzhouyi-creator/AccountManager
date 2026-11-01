@@ -1,4 +1,5 @@
 pub mod logger;
+pub mod shim;
 #[cfg(feature = "desktop")]
 pub mod commands;
 pub mod browser;
@@ -10,6 +11,7 @@ pub mod totp;
 pub mod vault;
 
 pub use logger::*;
+pub use shim::*;
 #[cfg(feature = "desktop")]
 pub use commands::*;
 pub use browser::*;

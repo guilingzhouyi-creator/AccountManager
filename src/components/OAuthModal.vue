@@ -53,7 +53,7 @@
                   🌐 代理端口: {{ acc.proxy_url }}
                 </span>
                 <span v-else class="proxy-badge no-proxy">
-                  ⚡ 未分配出口 (将自动分配独立端口与海外稳定节点)
+                  ⚡ 智能分配: {{ defaultAllocatedNode || '海外稳定专线节点 (8329)' }}
                 </span>
               </div>
             </div>
@@ -61,6 +61,42 @@
 
           <div v-if="eligibleAccounts.length === 0" class="empty-hint">
             保险箱中暂无 Google 账号，请先在主界面添加账号。
+          </div>
+        </div>
+
+        <!-- 出口节点调整与 GeoIP 对齐预览 -->
+        <div v-if="selectedAccount" class="node-control-card">
+          <div class="node-control-header">
+            <span class="ctrl-title">🌐 出口 IP 节点调配与 GeoIP 对齐</span>
+            <span class="proxy-source mono">{{ currentProxyUrl }}</span>
+          </div>
+
+          <div class="node-select-row">
+            <label class="ctrl-label">出口节点:</label>
+            <select v-model="activeNode" class="node-dropdown" :disabled="selectedAccount.node_locked">
+              <option v-if="activeNode && !availableNodes.some(n => n.name === activeNode)" :value="activeNode">
+                {{ activeNode }} (当前绑定)
+              </option>
+              <option v-for="node in availableNodes" :key="node.name" :value="node.name">
+                [{{ node.region }}] {{ node.name }}
+              </option>
+            </select>
+            <span v-if="selectedAccount.node_locked" class="node-lock-hint" title="如需修改请在主看板解除节点锁">🔒 已锁定</span>
+          </div>
+
+          <div class="geo-preview">
+            <div class="geo-item">
+              <span class="geo-label">匹配时区:</span>
+              <span class="geo-val mono">{{ geoInfo.timezone }}</span>
+            </div>
+            <div class="geo-item">
+              <span class="geo-label">匹配语言:</span>
+              <span class="geo-val mono">{{ geoInfo.lang }}</span>
+            </div>
+            <div class="geo-item">
+              <span class="geo-label">回环穿透:</span>
+              <span class="geo-val green">127.0.0.1 直连</span>
+            </div>
           </div>
         </div>
 
@@ -106,8 +142,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue';
-import type { GoogleAccount } from '../types';
+import { ref, computed, onMounted, watch } from 'vue';
+import type { GoogleAccount, ProxyNode } from '../types';
+import { api } from '../api';
 
 const props = defineProps<{
   oauthUrl: string;
@@ -121,6 +158,10 @@ const emit = defineEmits<{
 
 const selectedAccountId = ref<string>('');
 const isLaunching = ref(false);
+const availableNodes = ref<ProxyNode[]>([]);
+const defaultAllocatedUrl = ref('http://127.0.0.1:8329');
+const defaultAllocatedNode = ref('US-Auto 海外专线节点');
+const activeNode = ref<string>('');
 
 const eligibleAccounts = computed(() => {
   return props.accounts.filter(
@@ -128,11 +169,72 @@ const eligibleAccounts = computed(() => {
   );
 });
 
-// Auto-select first account or first account with proxy
+const selectedAccount = computed(() => {
+  return eligibleAccounts.value.find((a) => a.id === selectedAccountId.value) || null;
+});
+
+const currentProxyUrl = computed(() => {
+  if (selectedAccount.value?.proxy_url) {
+    return selectedAccount.value.proxy_url;
+  }
+  return defaultAllocatedUrl.value;
+});
+
+// Calculate GeoIP preview from active node
+const geoInfo = computed(() => {
+  const n = (activeNode.value || '').toLowerCase();
+  if (n.includes('hk') || n.includes('hong') || n.includes('港')) {
+    return { timezone: 'Asia/Hong_Kong', lang: 'zh-HK,zh;q=0.9,en;q=0.8' };
+  } else if (n.includes('jp') || n.includes('japan') || n.includes('东京') || n.includes('大阪') || n.includes('日')) {
+    return { timezone: 'Asia/Tokyo', lang: 'ja-JP,ja;q=0.9,en;q=0.8' };
+  } else if (n.includes('sg') || n.includes('singapore') || n.includes('狮城') || n.includes('新')) {
+    return { timezone: 'Asia/Singapore', lang: 'en-SG,en;q=0.9,zh-CN;q=0.8' };
+  } else if (n.includes('tw') || n.includes('taiwan') || n.includes('台')) {
+    return { timezone: 'Asia/Taipei', lang: 'zh-TW,zh;q=0.9,en;q=0.8' };
+  } else if (n.includes('uk') || n.includes('london') || n.includes('britain') || n.includes('英')) {
+    return { timezone: 'Europe/London', lang: 'en-GB,en;q=0.9' };
+  }
+  return { timezone: 'America/Los_Angeles (US)', lang: 'en-US,en;q=0.9' };
+});
+
+// Auto-select initial account
 if (eligibleAccounts.value.length > 0) {
   const withProxy = eligibleAccounts.value.find((a) => a.proxy_url || a.proxy_node);
   selectedAccountId.value = withProxy ? withProxy.id : eligibleAccounts.value[0].id;
 }
+
+watch(selectedAccount, (acc) => {
+  if (acc) {
+    if (acc.proxy_node) {
+      activeNode.value = acc.proxy_node;
+    } else {
+      activeNode.value = defaultAllocatedNode.value;
+    }
+  }
+}, { immediate: true });
+
+onMounted(async () => {
+  try {
+    const env = await api.detectProxyEnvironment('Google');
+    if (env.nodes && env.nodes.length > 0) {
+      availableNodes.value = env.nodes;
+      const overseas = env.nodes.find((n) => n.region !== 'CN' && n.region !== '直连' && n.region !== 'DIRECT');
+      if (overseas) {
+        defaultAllocatedNode.value = overseas.name;
+      } else {
+        defaultAllocatedNode.value = env.nodes[0].name;
+      }
+    }
+    if (env.ports && env.ports.length > 0) {
+      defaultAllocatedUrl.value = env.ports[0].url;
+    }
+    if (selectedAccount.value && !selectedAccount.value.proxy_node) {
+      activeNode.value = defaultAllocatedNode.value;
+    }
+  } catch (e) {
+    console.warn('探测代理环境失败', e);
+  }
+});
 
 function selectAccount(acc: GoogleAccount) {
   selectedAccountId.value = acc.id;
@@ -154,12 +256,32 @@ function handleClose() {
   emit('close');
 }
 
-function confirmLaunch() {
-  const acc = eligibleAccounts.value.find((a) => a.id === selectedAccountId.value);
+async function confirmLaunch() {
+  const acc = selectedAccount.value;
   if (!acc) return;
 
   isLaunching.value = true;
-  emit('launch', acc, props.oauthUrl);
+
+  // Build effective account with assigned proxy and node
+  const effectiveAcc: GoogleAccount = {
+    ...acc,
+    proxy_url: acc.proxy_url || defaultAllocatedUrl.value,
+    proxy_node: activeNode.value || acc.proxy_node || defaultAllocatedNode.value,
+  };
+
+  // If node or proxy was updated, persist it to vault
+  if (!acc.proxy_url || acc.proxy_node !== effectiveAcc.proxy_node) {
+    try {
+      await api.bindAccountProxyNode(
+        effectiveAcc.id,
+        effectiveAcc.proxy_url,
+        effectiveAcc.proxy_node,
+        effectiveAcc.node_locked
+      );
+    } catch (_) {}
+  }
+
+  emit('launch', effectiveAcc, props.oauthUrl);
 }
 </script>
 
@@ -176,7 +298,7 @@ function confirmLaunch() {
 }
 
 .modal-card {
-  width: 560px;
+  width: 580px;
   max-width: 95vw;
   background: #181825;
   border: 1px solid rgba(137, 180, 250, 0.25);
@@ -233,7 +355,7 @@ function confirmLaunch() {
   padding: 20px 24px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 
 .oauth-info-card {
@@ -272,7 +394,7 @@ function confirmLaunch() {
 }
 
 .accounts-scroll {
-  max-height: 220px;
+  max-height: 180px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -284,7 +406,7 @@ function confirmLaunch() {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 14px;
+  padding: 10px 14px;
   background: #1e1e2e;
   border: 1px solid #313244;
   border-radius: 10px;
@@ -327,7 +449,7 @@ function confirmLaunch() {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 
 .acc-main-row {
@@ -337,7 +459,7 @@ function confirmLaunch() {
 }
 
 .acc-email {
-  font-size: 14px;
+  font-size: 13px;
   color: #cdd6f4;
 }
 
@@ -348,21 +470,22 @@ function confirmLaunch() {
 
 .badge-locked {
   font-size: 11px;
+  padding: 1px 6px;
   background: rgba(249, 226, 175, 0.15);
   color: #f9e2af;
-  padding: 1px 6px;
   border-radius: 4px;
 }
 
 .acc-proxy-row {
   display: flex;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
 }
 
 .proxy-badge {
   font-size: 11px;
-  padding: 2px 8px;
   border-radius: 4px;
+  padding: 1px 6px;
 }
 
 .proxy-badge.has-proxy {
@@ -371,15 +494,100 @@ function confirmLaunch() {
 }
 
 .proxy-badge.no-proxy {
-  background: rgba(147, 153, 178, 0.12);
-  color: #9399b2;
+  background: rgba(203, 166, 247, 0.12);
+  color: #cba6f7;
+}
+
+.node-control-card {
+  background: #11111b;
+  border: 1px solid #313244;
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.node-control-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.ctrl-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #89b4fa;
+}
+
+.proxy-source {
+  font-size: 11px;
+  color: #6c7086;
+}
+
+.node-select-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ctrl-label {
+  font-size: 12px;
+  color: #a6adc8;
+  white-space: nowrap;
+}
+
+.node-dropdown {
+  flex: 1;
+  background: #1e1e2e;
+  border: 1px solid #45475a;
+  color: #cdd6f4;
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  outline: none;
+}
+
+.node-lock-hint {
+  font-size: 11px;
+  color: #f9e2af;
+  white-space: nowrap;
+}
+
+.geo-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: rgba(255, 255, 255, 0.03);
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.geo-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.geo-label {
+  color: #6c7086;
+}
+
+.geo-val {
+  color: #a6adc8;
+}
+
+.geo-val.green {
+  color: #a6e3a1;
+  font-weight: 600;
 }
 
 .empty-hint {
+  padding: 24px;
   text-align: center;
   color: #6c7086;
   font-size: 13px;
-  padding: 20px 0;
 }
 
 .security-grid {
@@ -389,12 +597,12 @@ function confirmLaunch() {
   background: #11111b;
   border: 1px solid #313244;
   border-radius: 10px;
-  padding: 10px 12px;
+  padding: 12px;
 }
 
 .sec-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
 }
 
@@ -411,54 +619,65 @@ function confirmLaunch() {
 .sec-desc {
   font-size: 10px;
   color: #6c7086;
+  margin-top: 2px;
 }
 
 .modal-footer {
   padding: 16px 24px;
   border-top: 1px solid #313244;
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 12px;
+  background: #181825;
 }
 
 .btn-cancel {
-  padding: 9px 18px;
-  border-radius: 8px;
+  padding: 8px 18px;
   background: #313244;
   color: #cdd6f4;
   border: none;
+  border-radius: 8px;
   font-size: 13px;
   cursor: pointer;
+  transition: all 0.15s ease;
 }
 .btn-cancel:hover {
   background: #45475a;
 }
 
 .btn-launch {
-  padding: 9px 22px;
-  border-radius: 8px;
-  background: #89b4fa;
+  padding: 8px 22px;
+  background: linear-gradient(135deg, #89b4fa, #b4befe);
   color: #11111b;
-  font-weight: 600;
-  font-size: 13px;
   border: none;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  box-shadow: 0 4px 15px rgba(137, 180, 250, 0.3);
   transition: all 0.15s ease;
 }
 .btn-launch:hover:not(:disabled) {
-  background: #b4befe;
   transform: translateY(-1px);
+  box-shadow: 0 6px 20px rgba(137, 180, 250, 0.45);
 }
 .btn-launch:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
+.loading-spin {
+  display: inline-block;
+  animation: spin 1s infinite linear;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 </style>
-

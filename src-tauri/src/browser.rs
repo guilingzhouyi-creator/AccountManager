@@ -324,6 +324,10 @@ pub fn prepare_profile_dir(data_dir: &Path, account: &AccountEntity) -> Result<P
         "name": format!("Fingerprint & AutoLogin ({})", fp.profile_code),
         "version": "1.1.0",
         "description": format!("Hardware fingerprint & auto-login paired to {}", account.account_email),
+        "permissions": ["tabs"],
+        "background": {
+            "service_worker": "background.js"
+        },
         "content_scripts": [
             {
                 "matches": ["<all_urls>"],
@@ -353,6 +357,19 @@ pub fn prepare_profile_dir(data_dir: &Path, account: &AccountEntity) -> Result<P
         serde_json::to_string_pretty(&manifest).unwrap(),
     )
     .map_err(|e| format!("Failed to write manifest.json: {}", e))?;
+
+    // 1.5 Write background.js to ensure reliable window/tab closing on OAuth finish
+    let bg_code = r#"// Fingerprint AutoLogin Background Worker
+chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+    if (request && (request.action === 'close_window' || request.action === 'close_tab')) {
+        if (sender && sender.tab && sender.tab.id) {
+            chrome.tabs.remove(sender.tab.id);
+        }
+    }
+});
+"#;
+    std::fs::write(ext_dir.join("background.js"), bg_code)
+        .map_err(|e| format!("Failed to write background.js: {}", e))?;
 
     // 2. Build inject.js with injected config
     let cfg_json = serde_json::json!({
@@ -411,12 +428,26 @@ pub fn launch_account_browser_with_url(
     data_dir: &Path,
     target_url_override: Option<&str>,
 ) -> Result<LaunchResult, String> {
+    let mut effective_acc = account.clone();
+    if effective_acc.proxy_url.trim().is_empty() {
+        let (alloc_url, alloc_node) = crate::proxy::auto_allocate_proxy(Some(&effective_acc.account_type));
+        effective_acc.proxy_url = alloc_url;
+        if effective_acc.proxy_node.trim().is_empty() {
+            effective_acc.proxy_node = alloc_node;
+        }
+        log_info!(
+            "[BROWSER] 账号未绑定代理，自动分配出口: url={}, node={}",
+            effective_acc.proxy_url,
+            effective_acc.proxy_node
+        );
+    }
+
     log_info!(
         "[BROWSER] 准备启动账号独立指纹浏览器: email={}, id={}, proxy={}, node={}, override_url={:?}",
-        account.account_email,
-        account.id,
-        account.proxy_url,
-        account.proxy_node,
+        effective_acc.account_email,
+        effective_acc.id,
+        effective_acc.proxy_url,
+        effective_acc.proxy_node,
         target_url_override
     );
 
@@ -427,21 +458,21 @@ pub fn launch_account_browser_with_url(
             msg
         })?;
 
-    let profile_dir = prepare_profile_dir(data_dir, account)?;
-    let args = build_browser_launch_args_with_url(account, &profile_dir, &exe, target_url_override);
+    let profile_dir = prepare_profile_dir(data_dir, &effective_acc)?;
+    let args = build_browser_launch_args_with_url(&effective_acc, &profile_dir, &exe, target_url_override);
 
     let fp = generate_fingerprint_config(
-        &account.id,
-        &account.account_email,
-        if account.proxy_url.is_empty() { None } else { Some(&account.proxy_url) },
-        if account.proxy_node.is_empty() { None } else { Some(&account.proxy_node) },
-        account.node_locked,
+        &effective_acc.id,
+        &effective_acc.account_email,
+        if effective_acc.proxy_url.is_empty() { None } else { Some(&effective_acc.proxy_url) },
+        if effective_acc.proxy_node.is_empty() { None } else { Some(&effective_acc.proxy_node) },
+        effective_acc.node_locked,
         "",
     );
 
     let target_url = target_url_override
         .map(|s| s.to_string())
-        .unwrap_or_else(|| get_target_url(&account.account_type).to_string());
+        .unwrap_or_else(|| get_target_url(&effective_acc.account_type).to_string());
 
     log_info!(
         "[BROWSER] 启动参数已生成: exe={}, profile_code={}, target_url={}",
@@ -582,6 +613,7 @@ mod tests {
         assert!(ext_dir.join("manifest.json").exists());
         assert!(ext_dir.join("inject.js").exists());
         assert!(ext_dir.join("autologin.js").exists());
+        assert!(ext_dir.join("background.js").exists());
 
         let manifest_content = std::fs::read_to_string(ext_dir.join("manifest.json")).unwrap();
         assert!(manifest_content.contains("manifest_version"));
