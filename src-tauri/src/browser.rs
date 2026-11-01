@@ -478,11 +478,17 @@ pub fn sync_browser_password_vault(profile_dir: &Path, exe_path: &Path) {
                 }
             }
 
-            // 3. 拷贝 Login Data For Account
-            let src_login_acc = src_data.join("Default").join("Login Data For Account");
+            // 3. 清理并阻断 Login Data For Account
+            // 注意：切勿拷贝 Login Data For Account！
+            // 该文件属于微软账户 (MSA) 云端同步密码库，一旦拷贝到未登录微软账户的独立沙箱中，
+            // Edge 就会强行尝试连网验证 Microsoft Password Manager 云服务，导致弹出 "Can't reach Microsoft Password Manager" 报错！
             let dst_login_acc = default_dir.join("Login Data For Account");
-            if src_login_acc.exists() {
-                let _ = std::fs::copy(&src_login_acc, &dst_login_acc);
+            if dst_login_acc.exists() {
+                let _ = std::fs::remove_file(&dst_login_acc);
+            }
+            let dst_login_acc_journal = default_dir.join("Login Data For Account-journal");
+            if dst_login_acc_journal.exists() {
+                let _ = std::fs::remove_file(&dst_login_acc_journal);
             }
 
             // 4. 拷贝 Web Data (表单辅助、通行密钥 Passkey 元数据)
