@@ -189,6 +189,9 @@
   function setNativeInputValue(input, val) {
     if (!input || val === undefined || val === null) return false;
     input.focus();
+    try {
+      input.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true, data: val }));
+    } catch (_) {}
     const proto = window.HTMLInputElement ? window.HTMLInputElement.prototype : null;
     const setter = proto ? Object.getOwnPropertyDescriptor(proto, 'value')?.set : null;
     if (setter) {
@@ -196,7 +199,11 @@
     } else {
       input.value = val;
     }
-    input.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
+    try {
+      input.dispatchEvent(new InputEvent('input', { bubbles: true, cancelable: true, data: val }));
+    } catch (_) {
+      input.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
+    }
     input.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }));
     return true;
   }
@@ -264,6 +271,8 @@
         return b;
       }
     }
+    const v3Next = document.querySelector('#identifierNext, #passwordNext, button[jsname="LgbsSe"]');
+    if (isVisible(v3Next)) return v3Next;
     return null;
   }
 
@@ -273,6 +282,7 @@
       'input[name="totpPin"]',
       'input[type="tel"][name="code"]',
       'input[type="tel"]',
+      'input[autocomplete="one-time-code"]',
     ]);
     const secret = getActiveTotpSecret();
     if (totpInput && secret) {
@@ -291,6 +301,7 @@
     const recInput = findFirstVisible([
       'input#knowledge-preregistered-email-response',
       'input[name="knowledgePreregisteredEmailResponse"]',
+      'input[type="email"]',
     ]);
     if (recInput && AUTH.recoveryEmail) {
       if (force || canRunStep('google_rec', 4500)) {
@@ -320,6 +331,11 @@
     const pwdInput = findFirstVisible([
       'input[type="password"][name="Passwd"]',
       'input[type="password"][name="password"]',
+      'input[type="password"]',
+      'input[name="Passwd"]',
+      'input[autocomplete="current-password"]',
+      'input[aria-label*="密码"]',
+      'input[aria-label*="Password"]',
       '#password input[type="password"]',
     ]);
     if (pwdInput && AUTH.password) {
@@ -336,7 +352,13 @@
 
     const emailInput = findFirstVisible([
       'input#identifierId',
+      'input[name="identifier"]',
       'input[type="email"][name="identifier"]',
+      'input[type="email"]',
+      'input[autocomplete="username"]',
+      'input[aria-label*="邮箱"]',
+      'input[aria-label*="Email"]',
+      'input[type="text"][name="identifier"]',
     ]);
     if (emailInput && AUTH.account) {
       if (force || canRunStep('google_email', 4500)) {

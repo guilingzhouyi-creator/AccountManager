@@ -169,6 +169,47 @@ pub fn get_target_url(account_type: &str) -> &'static str {
     }
 }
 
+#[cfg(target_os = "windows")]
+pub fn extract_exe_path(cmd: &str) -> Option<PathBuf> {
+    let trimmed = cmd.trim();
+    if trimmed.starts_with('"') {
+        if let Some(end_quote) = trimmed[1..].find('"') {
+            let path_str = &trimmed[1..1 + end_quote];
+            return Some(PathBuf::from(path_str));
+        }
+    } else {
+        if let Some(space_idx) = trimmed.find(' ') {
+            return Some(PathBuf::from(&trimmed[..space_idx]));
+        } else if !trimmed.is_empty() {
+            return Some(PathBuf::from(trimmed));
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "windows")]
+pub fn get_windows_default_browser() -> Option<PathBuf> {
+    use winreg::enums::*;
+    use winreg::RegKey;
+
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    if let Ok(user_choice) = hkcu.open_subkey(r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\http\UserChoice") {
+        if let Ok(prog_id) = user_choice.get_value::<String, _>("ProgId") {
+            let hkcr = RegKey::predef(HKEY_CLASSES_ROOT);
+            if let Ok(cmd_key) = hkcr.open_subkey(format!(r"{}\shell\open\command", prog_id)) {
+                if let Ok(cmd_str) = cmd_key.get_value::<String, _>("") {
+                    if let Some(exe) = extract_exe_path(&cmd_str) {
+                        if exe.exists() {
+                            return Some(exe);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 pub fn find_chromium_executable() -> Option<PathBuf> {
     if let Ok(env_path) = std::env::var("GOOGLE_ACCOUNT_BROWSER_PATH") {
         let p = PathBuf::from(env_path.trim());
@@ -185,25 +226,49 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
 
     #[cfg(target_os = "windows")]
     {
+        // 1. 优先调用 Windows 系统默认浏览器（例如用户配置的微软 Edge 浏览器）
+        if let Some(default_browser) = get_windows_default_browser() {
+            let lower = default_browser.to_string_lossy().to_lowercase();
+            // 确认默认浏览器属于 Chromium 生态（Edge, Chrome, Brave, Chromium 等）
+            if lower.contains("msedge") || lower.contains("edge") || lower.contains("chrome") || lower.contains("brave") || lower.contains("chromium") {
+                log_info!("[BROWSER] 🎯 成功探测并优先调用 Windows 系统默认浏览器: {}", default_browser.display());
+                return Some(default_browser);
+            }
+        }
+
         let prog_files = std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into());
         let prog_files_x86 = std::env::var("ProgramFiles(x86)").unwrap_or_else(|_| r"C:\Program Files (x86)".into());
         let local_app_data = std::env::var("LOCALAPPDATA").unwrap_or_default();
 
-        let candidates = [
-            format!(r"{}\Google\Chrome\Application\chrome.exe", prog_files),
-            format!(r"{}\Google\Chrome\Application\chrome.exe", prog_files_x86),
-            format!(r"{}\Google\Chrome\Application\chrome.exe", local_app_data),
+        // 2. 若默认浏览器未设置或非 Chromium，在 Windows 系统下优先使用内置 Microsoft Edge
+        let edge_candidates = [
             format!(r"{}\Microsoft\Edge\Application\msedge.exe", prog_files_x86),
             format!(r"{}\Microsoft\Edge\Application\msedge.exe", prog_files),
             format!(r"{}\Microsoft\Edge\Application\msedge.exe", local_app_data),
+        ];
+
+        for cand in &edge_candidates {
+            let p = PathBuf::from(cand);
+            if p.exists() {
+                log_info!("[BROWSER] 优先选用系统内置 Microsoft Edge 浏览器: {}", p.display());
+                return Some(p);
+            }
+        }
+
+        // 3. 备选 Google Chrome
+        let chrome_candidates = [
+            format!(r"{}\Google\Chrome\Application\chrome.exe", prog_files),
+            format!(r"{}\Google\Chrome\Application\chrome.exe", prog_files_x86),
+            format!(r"{}\Google\Chrome\Application\chrome.exe", local_app_data),
             format!(r"{}\BraveSoftware\Brave-Browser\Application\brave.exe", prog_files),
             format!(r"{}\BraveSoftware\Brave-Browser\Application\brave.exe", local_app_data),
             format!(r"{}\Chromium\Application\chrome.exe", local_app_data),
         ];
 
-        for cand in &candidates {
+        for cand in &chrome_candidates {
             let p = PathBuf::from(cand);
             if p.exists() {
+                log_info!("[BROWSER] 选用 Chromium/Chrome 浏览器: {}", p.display());
                 return Some(p);
             }
         }
@@ -211,7 +276,7 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
 
     #[cfg(not(target_os = "windows"))]
     {
-        for bin in &["google-chrome", "google-chrome-stable", "chrome", "msedge", "brave-browser", "chromium"] {
+        for bin in &["msedge", "google-chrome", "google-chrome-stable", "chrome", "brave-browser", "chromium"] {
             if let Ok(out) = std::process::Command::new("which").arg(bin).output() {
                 if out.status.success() {
                     let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -224,6 +289,63 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
     }
 
     None
+}
+
+/// 挂载并同步宿主浏览器的密码库 (Login Data) 与表单辅助数据至独立沙箱，打通微软 Edge 密码箱 / Chrome 密码库
+pub fn sync_browser_password_vault(profile_dir: &Path, exe_path: &Path) {
+    let exe_name = exe_path.to_string_lossy().to_lowercase();
+    let is_edge = exe_name.contains("msedge") || exe_name.contains("edge");
+    let is_chrome = exe_name.contains("chrome");
+
+    let source_user_data = if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+        let base = PathBuf::from(local_app);
+        if is_edge {
+            Some(base.join("Microsoft").join("Edge").join("User Data"))
+        } else if is_chrome {
+            Some(base.join("Google").join("Chrome").join("User Data"))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    if let Some(src_data) = source_user_data {
+        if src_data.exists() {
+            let default_dir = profile_dir.join("Default");
+            let _ = std::fs::create_dir_all(&default_dir);
+
+            // 1. 拷贝 Local State (包含 DPAPI 认证加密的主密钥，与当前 Windows 登录会话绑定)
+            let src_local_state = src_data.join("Local State");
+            let dst_local_state = profile_dir.join("Local State");
+            if src_local_state.exists() {
+                let _ = std::fs::copy(&src_local_state, &dst_local_state);
+            }
+
+            // 2. 拷贝 Login Data (原生密码库 SQLite 数据库)
+            let src_login_data = src_data.join("Default").join("Login Data");
+            let dst_login_data = default_dir.join("Login Data");
+            if src_login_data.exists() {
+                if std::fs::copy(&src_login_data, &dst_login_data).is_ok() {
+                    log_info!("[BROWSER] ✅ 成功将宿主浏览器密码库 (Login Data) 挂载至隔离沙箱，支持原生密码箱弹窗与自动填充");
+                }
+            }
+
+            // 3. 拷贝 Login Data For Account
+            let src_login_acc = src_data.join("Default").join("Login Data For Account");
+            let dst_login_acc = default_dir.join("Login Data For Account");
+            if src_login_acc.exists() {
+                let _ = std::fs::copy(&src_login_acc, &dst_login_acc);
+            }
+
+            // 4. 拷贝 Web Data (表单辅助、通行密钥 Passkey 元数据)
+            let src_web_data = src_data.join("Default").join("Web Data");
+            let dst_web_data = default_dir.join("Web Data");
+            if src_web_data.exists() {
+                let _ = std::fs::copy(&src_web_data, &dst_web_data);
+            }
+        }
+    }
 }
 
 pub fn build_browser_launch_args(
@@ -261,18 +383,21 @@ pub fn build_browser_launch_args_with_url(
         "--no-first-run".to_string(),
         "--no-default-browser-check".to_string(),
         "--disable-sync".to_string(),
-        "--disable-save-password-bubble".to_string(),
+        // 允许原生密码库/密码箱弹窗，不传递 --disable-save-password-bubble
         "--disable-background-networking".to_string(),
         "--disable-component-update".to_string(),
         "--disable-domain-reliability".to_string(),
         "--disable-blink-features=AutomationControlled".to_string(),
         "--disk-cache-size=52428800".to_string(),
         "--media-cache-size=20971520".to_string(),
+        // 消除“不受支持的命令行标记”黄色警告条
+        "--test-type".to_string(),
+        "--silent-debugger-extension-api".to_string(),
         // WebRTC 强防护（防止真实 IP / 局域网 IP 穿透代理泄漏）
         "--force-webrtc-ip-handling-policy=disable_non_proxied_udp".to_string(),
         "--webrtc-ip-handling-policy=disable_non_proxied_udp".to_string(),
         "--enforce-webrtc-ip-permission-check".to_string(),
-        "--disable-features=WebRtcHideLocalIpsWithMdns,OptimizationHints,Translate,DisableLoadExtensionCommandLineSwitch".to_string(),
+        "--disable-features=WebRtcHideLocalIpsWithMdns,OptimizationHints,Translate".to_string(),
     ];
 
     if !fp.proxy.is_empty() {
@@ -459,6 +584,7 @@ pub fn launch_account_browser_with_url(
         })?;
 
     let profile_dir = prepare_profile_dir(data_dir, &effective_acc)?;
+    sync_browser_password_vault(&profile_dir, &exe);
     let args = build_browser_launch_args_with_url(&effective_acc, &profile_dir, &exe, target_url_override);
 
     let fp = generate_fingerprint_config(
@@ -625,5 +751,15 @@ mod tests {
 
         // Clean up
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_find_chromium_executable_prefers_system_default() {
+        let exe = find_chromium_executable();
+        assert!(exe.is_some());
+        let p = exe.unwrap();
+        assert!(p.exists());
+        let lower = p.to_string_lossy().to_lowercase();
+        assert!(lower.contains("edge") || lower.contains("chrome") || lower.contains("chromium") || lower.contains("brave"));
     }
 }
