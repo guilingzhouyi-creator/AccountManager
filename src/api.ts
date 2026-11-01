@@ -109,8 +109,21 @@ export const api = {
   importAccountsJson: (jsonContent: string) =>
     tauriInvoke<number>('import_accounts_json', { json_content: jsonContent }),
   getTotp: (secret: string) => tauriInvoke<TotpResult>('get_totp', { secret }),
-  launchBrowser: (account: GoogleAccount, dataDir?: string) =>
-    tauriInvoke<LaunchResult>('launch_browser', { account, data_dir: dataDir }),
+  launchBrowser: (account: GoogleAccount, dataDir?: string, targetUrl?: string) =>
+    tauriInvoke<LaunchResult>('launch_browser', { account, data_dir: dataDir, target_url: targetUrl }),
+  getPendingOAuth: async (): Promise<string | null> => {
+    try {
+      const res = await tauriInvoke<any>('get_pending_oauth');
+      if (typeof res === 'string') return res;
+      if (res && typeof res.url === 'string') return res.url;
+      return null;
+    } catch {
+      return null;
+    }
+  },
+  clearPendingOAuth: () => tauriInvoke<void>('clear_pending_oauth'),
+  logFromFrontend: (level: string, message: string, context?: string) =>
+    tauriInvoke<void>('log_from_frontend', { level, message, context }).catch(() => {}),
   detectProxyEnvironment: (accountType?: string) =>
     tauriInvoke<ProxyEnvironment>('detect_proxy_environment', { account_type: accountType }),
   switchClashNode: (controllerPort: number, secret: string | null, group: string, node: string) =>

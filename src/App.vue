@@ -1,7 +1,11 @@
 <template>
   <div class="app-container">
     <!-- 未解锁时显示解锁/创建界面 -->
-    <VaultUnlock v-if="!vaultStatus.is_unlocked" @unlocked="handleUnlocked" />
+    <VaultUnlock
+      v-if="!vaultStatus.is_unlocked"
+      :has-pending-oauth="Boolean(pendingOAuthUrl)"
+      @unlocked="handleUnlocked"
+    />
 
     <!-- 解锁后主工作区 -->
     <div v-else class="workspace-layout">
@@ -208,6 +212,15 @@
       @refresh="loadAccounts"
     />
 
+    <!-- 弹窗: Agy Studio OAuth 认证接管 -->
+    <OAuthModal
+      v-if="showOAuthModal && pendingOAuthUrl"
+      :oauth-url="pendingOAuthUrl"
+      :accounts="accounts"
+      @close="handleCloseOAuthModal"
+      @launch="handleLaunchOAuthFromModal"
+    />
+
     <!-- Toast 浮动提示 -->
     <transition name="fade">
       <div v-if="toastMessage" class="toast">
@@ -227,6 +240,7 @@ import AccountTable from './components/AccountTable.vue';
 import AccountModal from './components/AccountModal.vue';
 import ProxyNodeModal from './components/ProxyNodeModal.vue';
 import ExportImportModal from './components/ExportImportModal.vue';
+import OAuthModal from './components/OAuthModal.vue';
 
 const vaultStatus = reactive<VaultStatus>({
   is_unlocked: false,
@@ -243,6 +257,9 @@ const viewMode = ref<ViewMode>('compact');
 const showAccountModal = ref(false);
 const showExportModal = ref(false);
 const showProxyModal = ref(false);
+const showOAuthModal = ref(false);
+const pendingOAuthUrl = ref<string | null>(null);
+let oauthPollTimer: number | null = null;
 const selectedAccount = ref<GoogleAccount | null>(null);
 const proxyTargetAccount = ref<GoogleAccount | null>(null);
 
@@ -349,6 +366,43 @@ function handleUnlocked(status: VaultStatus) {
   Object.assign(vaultStatus, status);
   loadAccounts();
   showToast('保险箱已成功解锁');
+  checkPendingOAuth();
+}
+
+async function checkPendingOAuth() {
+  try {
+    const url = await api.getPendingOAuth();
+    if (url) {
+      if (pendingOAuthUrl.value !== url) {
+        pendingOAuthUrl.value = url;
+        api.logFromFrontend('info', '前端捕获到待处理的 OAuth 认证请求: ' + url, 'App');
+      }
+      if (vaultStatus.is_unlocked && !showOAuthModal.value) {
+        showOAuthModal.value = true;
+      }
+    }
+  } catch {}
+}
+
+function handleCloseOAuthModal() {
+  showOAuthModal.value = false;
+  api.clearPendingOAuth();
+  pendingOAuthUrl.value = null;
+}
+
+async function handleLaunchOAuthFromModal(account: GoogleAccount, url: string) {
+  try {
+    api.logFromFrontend('info', `以独立指纹沙箱启动 OAuth 授权: ${account.account_email}`, 'App');
+    await api.launchBrowser(account, undefined, url);
+    showToast(`🚀 已为 [${account.account_email}] 启动独立指纹沙箱，请在浏览器中核对并点击授权同意`);
+    showOAuthModal.value = false;
+    api.clearPendingOAuth();
+    pendingOAuthUrl.value = null;
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    showToast(`启动失败: ${msg}`);
+    api.logFromFrontend('error', `启动 OAuth 浏览器失败: ${msg}`, 'App');
+  }
 }
 
 async function handleLock() {
@@ -478,6 +532,8 @@ onMounted(() => {
   }
 
   checkStatus();
+  checkPendingOAuth();
+  oauthPollTimer = window.setInterval(checkPendingOAuth, 1500);
 
   countdownTimer = window.setInterval(() => {
     const now = Math.floor(Date.now() / 1000);
@@ -488,6 +544,7 @@ onMounted(() => {
 onUnmounted(() => {
   if (countdownTimer !== null) clearInterval(countdownTimer);
   if (toastTimer !== null) clearTimeout(toastTimer);
+  if (oauthPollTimer !== null) clearInterval(oauthPollTimer);
 });
 </script>
 

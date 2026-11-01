@@ -5,6 +5,7 @@ use tauri::State;
 use crate::models::{GoogleAccount, TotpResult, VaultStatus};
 use crate::totp::get_current_totp;
 use crate::vault::VaultManager;
+use crate::{log_debug, log_error, log_info, log_warn};
 
 pub type AppState = Arc<Mutex<VaultManager>>;
 
@@ -131,6 +132,7 @@ pub fn import_accounts_json(
 pub fn launch_browser(
     account: GoogleAccount,
     data_dir: Option<String>,
+    target_url: Option<String>,
 ) -> Result<crate::browser::LaunchResult, String> {
     let dir = match data_dir {
         Some(d) if !d.trim().is_empty() => PathBuf::from(d),
@@ -141,7 +143,37 @@ pub fn launch_browser(
             PathBuf::from(home).join(".google_account_manager")
         }
     };
-    crate::browser::launch_account_browser(&account, &dir)
+    crate::browser::launch_account_browser_with_url(&account, &dir, target_url.as_deref())
+}
+
+#[tauri::command]
+pub fn get_pending_oauth() -> Result<Option<String>, String> {
+    Ok(crate::server::get_pending_oauth_url())
+}
+
+#[tauri::command]
+pub fn clear_pending_oauth() -> Result<(), String> {
+    crate::server::clear_pending_oauth_url();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn submit_oauth_request(url: String) -> Result<(), String> {
+    crate::server::set_pending_oauth_url(url);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn log_from_frontend(level: String, message: String, context: Option<String>) -> Result<(), String> {
+    let ctx = context.unwrap_or_else(|| "frontend".to_string());
+    let full_msg = format!("[{}] {}", ctx, message);
+    match level.to_lowercase().as_str() {
+        "error" => log_error!("[FE] {}", full_msg),
+        "warn" => log_warn!("[FE] {}", full_msg),
+        "debug" => log_debug!("[FE] {}", full_msg),
+        _ => log_info!("[FE] {}", full_msg),
+    }
+    Ok(())
 }
 
 #[tauri::command]

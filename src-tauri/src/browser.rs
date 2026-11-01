@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use crate::models::AccountEntity;
+use crate::{log_debug, log_error, log_info};
 
 pub const GPU_PROFILES: [(&str, &str, &str); 12] = [
     ("Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11 vs_5_0 ps_5_0, D3D11)", "RTX 4070"),
@@ -138,6 +139,28 @@ pub fn generate_fingerprint_config(
     }
 }
 
+pub fn infer_geo_from_node(proxy_node: &str) -> (Option<&'static str>, Option<&'static str>) {
+    let lower = proxy_node.to_lowercase();
+    if lower.is_empty() {
+        return (None, None);
+    }
+
+    if lower.contains("hk") || lower.contains("hong") || lower.contains("港") {
+        (Some("Asia/Hong_Kong"), Some("zh-HK,zh;q=0.9,en;q=0.8"))
+    } else if lower.contains("jp") || lower.contains("japan") || lower.contains("东京") || lower.contains("大阪") || lower.contains("日") {
+        (Some("Asia/Tokyo"), Some("ja-JP,ja;q=0.9,en;q=0.8"))
+    } else if lower.contains("sg") || lower.contains("singapore") || lower.contains("狮城") || lower.contains("新") {
+        (Some("Asia/Singapore"), Some("en-SG,en;q=0.9,zh-CN;q=0.8"))
+    } else if lower.contains("tw") || lower.contains("taiwan") || lower.contains("台") {
+        (Some("Asia/Taipei"), Some("zh-TW,zh;q=0.9,en;q=0.8"))
+    } else if lower.contains("uk") || lower.contains("london") || lower.contains("britain") || lower.contains("英") {
+        (Some("Europe/London"), Some("en-GB,en;q=0.9"))
+    } else {
+        // Default to US (Los Angeles / Western US)
+        (Some("America/Los_Angeles"), Some("en-US,en;q=0.9"))
+    }
+}
+
 pub fn get_target_url(account_type: &str) -> &'static str {
     if account_type.eq_ignore_ascii_case("google") {
         "https://accounts.google.com/"
@@ -208,6 +231,15 @@ pub fn build_browser_launch_args(
     profile_dir: &Path,
     exe_path: &Path,
 ) -> Vec<String> {
+    build_browser_launch_args_with_url(account, profile_dir, exe_path, None)
+}
+
+pub fn build_browser_launch_args_with_url(
+    account: &AccountEntity,
+    profile_dir: &Path,
+    exe_path: &Path,
+    target_url_override: Option<&str>,
+) -> Vec<String> {
     let ext_dir = profile_dir.join("fp_ext");
     let fp = generate_fingerprint_config(
         &account.id,
@@ -218,7 +250,9 @@ pub fn build_browser_launch_args(
         "",
     );
 
-    let target_url = get_target_url(&account.account_type);
+    let target_url = target_url_override
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| get_target_url(&account.account_type).to_string());
 
     let mut args = vec![
         exe_path.to_string_lossy().to_string(),
@@ -234,15 +268,33 @@ pub fn build_browser_launch_args(
         "--disable-blink-features=AutomationControlled".to_string(),
         "--disk-cache-size=52428800".to_string(),
         "--media-cache-size=20971520".to_string(),
+        // WebRTC 强防护（防止真实 IP / 局域网 IP 穿透代理泄漏）
         "--force-webrtc-ip-handling-policy=disable_non_proxied_udp".to_string(),
+        "--webrtc-ip-handling-policy=disable_non_proxied_udp".to_string(),
+        "--enforce-webrtc-ip-permission-check".to_string(),
         "--disable-features=WebRtcHideLocalIpsWithMdns,OptimizationHints,Translate,DisableLoadExtensionCommandLineSwitch".to_string(),
     ];
 
     if !fp.proxy.is_empty() {
+        // 关键防护 1: 确保本地回环 127.0.0.1 和 localhost 永远直连穿透，不被代理拦截（保证 Agy Studio 回调秒通）
         args.push(format!("--proxy-server={}", fp.proxy));
+        args.push("--proxy-bypass-list=<-loopback>;127.0.0.1;localhost".to_string());
+
+        // 关键防护 2: 远端 DNS 解析强制化（DNS 泄露防护）
+        // 只有 127.0.0.1 和 localhost 本地解析，其余所有外网域名的 DNS 查询全部走代理远程节点解析
+        args.push("--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost".to_string());
     }
 
-    args.push(target_url.to_string());
+    // 关键防护 3: 时区与语言对齐
+    let (timezone, lang) = infer_geo_from_node(&fp.proxy_node);
+    if let Some(tz) = timezone {
+        args.push(format!("--timezone={}", tz));
+    }
+    if let Some(l) = lang {
+        args.push(format!("--lang={}", l));
+    }
+
+    args.push(target_url);
     args
 }
 
@@ -285,7 +337,9 @@ pub fn prepare_profile_dir(data_dir: &Path, account: &AccountEntity) -> Result<P
                     "https://chatgpt.com/*",
                     "https://*.openai.com/*",
                     "https://accounts.google.com/*",
-                    "https://myaccount.google.com/*"
+                    "https://myaccount.google.com/*",
+                    "http://127.0.0.1/*",
+                    "http://localhost/*"
                 ],
                 "js": ["autologin.js"],
                 "run_at": "document_idle",
@@ -349,11 +403,32 @@ pub fn prepare_profile_dir(data_dir: &Path, account: &AccountEntity) -> Result<P
 }
 
 pub fn launch_account_browser(account: &AccountEntity, data_dir: &Path) -> Result<LaunchResult, String> {
+    launch_account_browser_with_url(account, data_dir, None)
+}
+
+pub fn launch_account_browser_with_url(
+    account: &AccountEntity,
+    data_dir: &Path,
+    target_url_override: Option<&str>,
+) -> Result<LaunchResult, String> {
+    log_info!(
+        "[BROWSER] 准备启动账号独立指纹浏览器: email={}, id={}, proxy={}, node={}, override_url={:?}",
+        account.account_email,
+        account.id,
+        account.proxy_url,
+        account.proxy_node,
+        target_url_override
+    );
+
     let exe = find_chromium_executable()
-        .ok_or_else(|| "未检测到已安装的 Chrome 或 Edge 浏览器，请先安装或配置路径".to_string())?;
+        .ok_or_else(|| {
+            let msg = "未检测到已安装的 Chrome 或 Edge 浏览器，请先安装或配置路径".to_string();
+            log_error!("[BROWSER] {}", msg);
+            msg
+        })?;
 
     let profile_dir = prepare_profile_dir(data_dir, account)?;
-    let args = build_browser_launch_args(account, &profile_dir, &exe);
+    let args = build_browser_launch_args_with_url(account, &profile_dir, &exe, target_url_override);
 
     let fp = generate_fingerprint_config(
         &account.id,
@@ -364,22 +439,43 @@ pub fn launch_account_browser(account: &AccountEntity, data_dir: &Path) -> Resul
         "",
     );
 
-    let target_url = get_target_url(&account.account_type).to_string();
+    let target_url = target_url_override
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| get_target_url(&account.account_type).to_string());
+
+    log_info!(
+        "[BROWSER] 启动参数已生成: exe={}, profile_code={}, target_url={}",
+        exe.display(),
+        fp.profile_code,
+        target_url
+    );
+    log_debug!("[BROWSER] 完整命令行参数: {:?}", args);
 
     let mut cmd = std::process::Command::new(&exe);
     cmd.args(&args[1..]);
     cmd.current_dir(&profile_dir);
 
     match cmd.spawn() {
-        Ok(_) => Ok(LaunchResult {
-            ok: true,
-            profile_dir: profile_dir.to_string_lossy().to_string(),
-            browser_path: exe.to_string_lossy().to_string(),
-            profile_code: fp.profile_code,
-            target_url,
-            error: None,
-        }),
-        Err(e) => Err(format!("Failed to spawn browser process: {}", e)),
+        Ok(child) => {
+            log_info!(
+                "[BROWSER] 指纹浏览器进程成功创建, PID={}, profile_dir={}",
+                child.id(),
+                profile_dir.display()
+            );
+            Ok(LaunchResult {
+                ok: true,
+                profile_dir: profile_dir.to_string_lossy().to_string(),
+                browser_path: exe.to_string_lossy().to_string(),
+                profile_code: fp.profile_code,
+                target_url,
+                error: None,
+            })
+        }
+        Err(e) => {
+            let msg = format!("Failed to spawn browser process: {}", e);
+            log_error!("[BROWSER] {}", msg);
+            Err(msg)
+        }
     }
 }
 
@@ -427,7 +523,43 @@ mod tests {
         assert!(args.iter().any(|a| a == "--disable-blink-features=AutomationControlled"));
         assert!(args.iter().any(|a| a == "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"));
         assert!(args.iter().any(|a| a == "--proxy-server=http://127.0.0.1:7890"));
+        assert!(args.iter().any(|a| a == "--proxy-bypass-list=<-loopback>;127.0.0.1;localhost"));
+        assert!(args.iter().any(|a| a.starts_with("--host-resolver-rules=")));
         assert_eq!(args.last().unwrap(), "https://accounts.google.com/");
+    }
+
+    #[test]
+    fn test_build_launch_args_with_oauth_and_geo() {
+        let account = AccountEntity {
+            id: "43".into(),
+            account_email: "oauth_test@gmail.com".into(),
+            account_type: "Google".into(),
+            proxy_url: "http://127.0.0.1:8330".into(),
+            proxy_node: "🇺🇸 洛杉矶专线-01".into(),
+            ..Default::default()
+        };
+
+        let profile_dir = PathBuf::from("C:\\temp\\acc_43");
+        let exe = PathBuf::from("C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe");
+        let oauth_url = "https://accounts.google.com/o/oauth2/v2/auth?client_id=123&redirect_uri=http://127.0.0.1:8321/cb";
+        let args = build_browser_launch_args_with_url(&account, &profile_dir, &exe, Some(oauth_url));
+
+        assert_eq!(args.last().unwrap(), oauth_url);
+        assert!(args.iter().any(|a| a == "--proxy-server=http://127.0.0.1:8330"));
+        assert!(args.iter().any(|a| a == "--proxy-bypass-list=<-loopback>;127.0.0.1;localhost"));
+        assert!(args.iter().any(|a| a == "--timezone=America/Los_Angeles"));
+        assert!(args.iter().any(|a| a == "--lang=en-US,en;q=0.9"));
+    }
+
+    #[test]
+    fn test_infer_geo_from_node() {
+        assert_eq!(infer_geo_from_node("HK-01").0, Some("Asia/Hong_Kong"));
+        assert_eq!(infer_geo_from_node("日本东京-02").0, Some("Asia/Tokyo"));
+        assert_eq!(infer_geo_from_node("新加坡专线").0, Some("Asia/Singapore"));
+        assert_eq!(infer_geo_from_node("台湾-01").0, Some("Asia/Taipei"));
+        assert_eq!(infer_geo_from_node("英国伦敦").0, Some("Europe/London"));
+        assert_eq!(infer_geo_from_node("US-SiliconValley").0, Some("America/Los_Angeles"));
+        assert_eq!(infer_geo_from_node("").0, None);
     }
 
     #[test]

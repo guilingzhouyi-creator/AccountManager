@@ -714,7 +714,85 @@
     setInterval(render, 1000);
   }
 
+  function checkOAuthCallbackPage() {
+    const isLoopback = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
+    if (!isLoopback) return false;
+
+    const hasCode = location.search.includes('code=') || location.search.includes('state=');
+    const hasSuccessText = document.body && (
+      document.body.innerText.includes('Authentication') ||
+      document.body.innerText.includes('Success') ||
+      document.body.innerText.includes('Close') ||
+      document.body.innerText.includes('成功') ||
+      document.body.innerText.includes('关闭')
+    );
+
+    if (hasCode || hasSuccessText || location.pathname.includes('callback') || location.pathname.includes('oauth')) {
+      if (document.getElementById('kv-oauth-success-banner')) return true;
+
+      const banner = document.createElement('div');
+      banner.id = 'kv-oauth-success-banner';
+      banner.style.cssText = `
+        position: fixed;
+        top: 24px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 2147483647;
+        background: linear-gradient(135deg, #181825, #1e1e2e);
+        color: #cdd6f4;
+        padding: 20px 28px;
+        border-radius: 16px;
+        box-shadow: 0 12px 40px rgba(0,0,0,0.6), 0 0 0 1px rgba(137, 180, 250, 0.4);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        min-width: 380px;
+      `;
+
+      banner.innerHTML = `
+        <div style="font-size: 32px; line-height: 1;">🎉</div>
+        <div style="flex: 1;">
+          <div style="font-weight: 700; color: #89b4fa; font-size: 16px; margin-bottom: 4px;">
+            Agy Studio 认证授权成功！
+          </div>
+          <div style="color: #a6adc8; font-size: 13px; line-height: 1.4;">
+            已成功将凭据交接至 Agy Studio，指纹沙箱将在 <b id="kv-countdown-num" style="color: #f9e2af; font-size: 16px; font-weight: bold;">3</b> 秒后安全关闭...
+          </div>
+        </div>
+      `;
+
+      try { document.body.appendChild(banner); } catch (_) {}
+
+      let remain = 3;
+      const timer = setInterval(() => {
+        remain--;
+        const numEl = document.getElementById('kv-countdown-num');
+        if (numEl) numEl.textContent = String(remain);
+        if (remain <= 0) {
+          clearInterval(timer);
+          try {
+            fetch('http://127.0.0.1:28888/api/browser_oauth_finished', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ profile: AUTH.profileCode || 'FP' })
+            }).catch(() => {});
+          } catch (_) {}
+          setTimeout(() => {
+            window.close();
+          }, 300);
+        }
+      }, 1000);
+
+      return true;
+    }
+    return false;
+  }
+
   function init() {
+    if (checkOAuthCallbackPage()) {
+      return;
+    }
     window.__kv_ensure_mounted = () => {
       try { mountCapsule(); } catch (_) {}
       try { runAutoLoginTick(false); } catch (_) {}

@@ -1,11 +1,224 @@
+#![allow(dead_code)]
+#![allow(unused_imports)]
 #![cfg_attr(all(not(debug_assertions), feature = "desktop"), windows_subsystem = "windows")]
 
-use google_account_manager_core::{get_current_totp, GoogleAccount, VaultManager};
+use google_account_manager_core::{
+    get_current_totp, init_logger, log_debug, log_error, log_info, log_warn,
+    server::{clear_pending_oauth_url, get_pending_oauth_url, set_pending_oauth_url},
+    GoogleAccount, VaultManager,
+};
 use std::env;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 #[cfg(feature = "desktop")]
 use google_account_manager_core::commands::*;
+
+pub fn is_agy_oauth(url: &str) -> bool {
+    let lower = url.to_lowercase();
+    lower.contains("accounts.google.com/o/oauth2") &&
+    (lower.contains("redirect_uri=http%3a%2f%2f127.0.0.1") ||
+     lower.contains("redirect_uri=http://127.0.0.1") ||
+     lower.contains("redirect_uri=http%3a%2f%2flocalhost") ||
+     lower.contains("redirect_uri=http://localhost"))
+}
+
+fn post_local_http(port: u16, path: &str, body: &str) -> Result<String, String> {
+    use std::io::{Read, Write};
+    use std::net::{SocketAddr, TcpStream};
+    use std::time::Duration;
+    let addr: SocketAddr = format!("127.0.0.1:{}", port)
+        .parse()
+        .map_err(|e| format!("Invalid addr: {}", e))?;
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(500))
+        .map_err(|e| format!("Connect failed: {}", e))?;
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(1500)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(1500)));
+    let req = format!(
+        "POST {} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        path, port, body.len(), body
+    );
+    stream.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
+    let mut buf = Vec::new();
+    let _ = stream.read_to_end(&mut buf);
+    Ok(String::from_utf8_lossy(&buf).to_string())
+}
+
+#[cfg(all(target_os = "windows", feature = "desktop"))]
+fn bring_main_window_to_front() {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    unsafe {
+        extern "system" {
+            fn FindWindowW(lpClassName: *const u16, lpWindowName: *const u16) -> isize;
+            fn SetForegroundWindow(hWnd: isize) -> i32;
+            fn ShowWindow(hWnd: isize, nCmdShow: i32) -> i32;
+        }
+        let title: Vec<u16> = OsStr::new("Google 账号管理保险箱").encode_wide().chain(Some(0)).collect();
+        let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
+        if hwnd != 0 {
+            ShowWindow(hwnd, 9 /* SW_RESTORE */);
+            SetForegroundWindow(hwnd);
+        }
+    }
+}
+
+fn passthrough_to_real_browser(url: &str) {
+    #[cfg(target_os = "windows")]
+    {
+        // Try msedge first to pass exact raw URL safely
+        if std::process::Command::new("msedge").arg(url).spawn().is_err() {
+            // Fallback to system default browser via cmd start
+            let _ = std::process::Command::new("cmd")
+                .args(&["/C", "start", "", url])
+                .spawn();
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    }
+}
+
+fn run_shim(args: &[String]) {
+    let url = if args.len() > 2 {
+        args[2].trim().to_string()
+    } else {
+        String::new()
+    };
+
+    if url.is_empty() {
+        return;
+    }
+
+    log_info!("[SHIM] URL 分发器接收到调用: {}", url);
+
+    if is_agy_oauth(&url) {
+        log_info!("[SHIM] 🎯 精准捕获到 Agy Studio OAuth 认证请求: {}", url);
+        let post_data = serde_json::json!({ "url": url }).to_string();
+        let client_res = post_local_http(28888, "/api/oauth_request", &post_data);
+        if client_res.is_ok() {
+            log_info!("[SHIM] ✅ 成功将 OAuth 请求投递至已运行的账号管理器");
+            #[cfg(all(target_os = "windows", feature = "desktop"))]
+            bring_main_window_to_front();
+        } else {
+            log_info!("[SHIM] 账号管理器当前未处于运行状态 ({:?})，正在级联唤醒主程序...", client_res.err());
+            if let Ok(exe) = std::env::current_exe() {
+                log_info!("[SHIM] 唤起主程序: {} --oauth-url", exe.display());
+                let _ = std::process::Command::new(exe)
+                    .arg("--oauth-url")
+                    .arg(&url)
+                    .spawn();
+            }
+        }
+    } else {
+        log_debug!("[SHIM] 常规上网 URL，毫秒级原生直传浏览器: {}", url);
+        passthrough_to_real_browser(&url);
+    }
+}
+
+fn register_shim_protocol() {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(exe_path) = std::env::current_exe() {
+            let exe_str = exe_path.to_string_lossy().to_string();
+            let cmd = format!(
+                r#"reg add "HKCU\Software\Classes\GoogleAccountManager.Url\shell\open\command" /ve /t REG_SZ /d "\"{}\" shim \"%%1\"" /f"#,
+                exe_str
+            );
+            let _ = std::process::Command::new("cmd").args(&["/C", &cmd]).output();
+            println!("已成功注册 Google 账号管理器 URL 协议分发器: {}", exe_str);
+        }
+    }
+}
+
+#[cfg(all(target_os = "windows", feature = "desktop"))]
+fn is_process_running_windows(target_name: &str) -> bool {
+    use std::mem::size_of;
+    #[repr(C)]
+    struct PROCESSENTRY32W {
+        dw_size: u32,
+        cnt_usage: u32,
+        th32_process_id: u32,
+        th32_default_heap_id: usize,
+        th32_module_id: u32,
+        cnt_threads: u32,
+        th32_parent_process_id: u32,
+        pc_pri_class_base: i32,
+        dw_flags: u32,
+        sz_exe_file: [u16; 260],
+    }
+
+    unsafe {
+        extern "system" {
+            fn CreateToolhelp32Snapshot(dwFlags: u32, th32ProcessID: u32) -> isize;
+            fn Process32FirstW(hSnapshot: isize, lppe: *mut PROCESSENTRY32W) -> i32;
+            fn Process32NextW(hSnapshot: isize, lppe: *mut PROCESSENTRY32W) -> i32;
+            fn CloseHandle(hObject: isize) -> i32;
+        }
+
+        const TH32CS_SNAPPROCESS: u32 = 0x00000002;
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == -1 || snap == 0 {
+            return false;
+        }
+
+        let mut entry = PROCESSENTRY32W {
+            dw_size: size_of::<PROCESSENTRY32W>() as u32,
+            cnt_usage: 0,
+            th32_process_id: 0,
+            th32_default_heap_id: 0,
+            th32_module_id: 0,
+            cnt_threads: 0,
+            th32_parent_process_id: 0,
+            pc_pri_class_base: 0,
+            dw_flags: 0,
+            sz_exe_file: [0; 260],
+        };
+
+        let target_lower = target_name.to_lowercase();
+        let mut found = false;
+
+        if Process32FirstW(snap, &mut entry) != 0 {
+            loop {
+                let len = entry.sz_exe_file.iter().position(|&c| c == 0).unwrap_or(entry.sz_exe_file.len());
+                let exe_name = String::from_utf16_lossy(&entry.sz_exe_file[..len]).to_lowercase();
+                if exe_name == target_lower {
+                    found = true;
+                    break;
+                }
+                if Process32NextW(snap, &mut entry) == 0 {
+                    break;
+                }
+            }
+        }
+
+        CloseHandle(snap);
+        found
+    }
+}
+
+fn start_agy_process_watcher() {
+    std::thread::spawn(|| {
+        log_info!("[WATCHER] Agy Studio 进程状态监控看门狗线程已就绪");
+        let mut last_state = false;
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            #[cfg(all(target_os = "windows", feature = "desktop"))]
+            let is_running = is_process_running_windows("Antigravity Studio.exe");
+            #[cfg(not(all(target_os = "windows", feature = "desktop")))]
+            let is_running = false;
+
+            if is_running != last_state {
+                last_state = is_running;
+                if is_running {
+                    log_info!("[WATCHER] 🟢 检测到 Agy Studio 正在运行中 (Antigravity Studio.exe) - OAuth 监听套件已就绪");
+                } else {
+                    log_info!("[WATCHER] ⚪ Agy Studio 已退出运行 - OAuth 监听套件进入静默待命状态");
+                }
+            }
+        }
+    });
+}
 
 #[cfg(all(target_os = "windows", feature = "desktop"))]
 struct SingleInstanceMutex(isize);
@@ -182,8 +395,24 @@ fn run_cli(args: &[String]) {
 }
 
 fn main() {
+    init_logger(None);
     let args: Vec<String> = env::args().collect();
-    eprintln!("[INFO] 启动程序，参数: {:?}", args);
+    log_info!("[MAIN] 程序启动，命令行参数: {:?}", args);
+
+    if args.len() > 1 && args[1] == "shim" {
+        run_shim(&args);
+        return;
+    }
+
+    if args.len() > 1 && args[1] == "register-shim" {
+        register_shim_protocol();
+        return;
+    }
+
+    if args.len() > 2 && args[1] == "--oauth-url" {
+        log_info!("[MAIN] 携带 OAuth 认证参数启动 GUI: {}", args[2]);
+        set_pending_oauth_url(args[2].clone());
+    }
 
     if args.len() > 1 && matches!(args[1].as_str(), "totp" | "create" | "list" | "add" | "server" | "daemon" | "start" | "help" | "--help" | "-h") {
         run_cli(&args);
@@ -224,10 +453,13 @@ fn main() {
         let shared_vault = Arc::new(Mutex::new(VaultManager::new()));
         let s_vault = Arc::clone(&shared_vault);
         if let Err(e) = google_account_manager_core::server::start_http_server(s_vault, 28888, None) {
-            eprintln!("[WARN] 本地端口 28888 启动提示: {}", e);
+            log_warn!("[WARN] 本地端口 28888 启动提示: {}", e);
         }
 
-        eprintln!("[INFO] 正在启动桌面窗口图形界面 (Tauri)...");
+        // 4. 启动 Agy Studio 进程状态监控看门狗
+        start_agy_process_watcher();
+
+        log_info!("[INFO] 正在启动桌面窗口图形界面 (Tauri)...");
         if let Err(e) = tauri::Builder::default()
             .manage(shared_vault)
             .invoke_handler(tauri::generate_handler![
@@ -250,10 +482,14 @@ fn main() {
                 switch_clash_node,
                 bind_account_proxy_node,
                 set_account_node_lock,
+                get_pending_oauth,
+                clear_pending_oauth,
+                submit_oauth_request,
+                log_from_frontend,
             ])
             .run(tauri::generate_context!()) {
             let err_msg = format!("桌面程序启动遇到异常:\n{}\n\n若提示资源在使用中，请检查任务管理器中是否有残留的 WebView2 或 GoogleAccountManager 进程。", e);
-            eprintln!("[ERROR] {}", err_msg);
+            log_error!("[ERROR] {}", err_msg);
             let _ = std::fs::write("crash.log", &err_msg);
             #[cfg(target_os = "windows")]
             show_message_dialog("Google 账号管理保险箱 - 启动失败", &err_msg, true);
@@ -269,5 +505,44 @@ fn main() {
             "28888".to_string(),
         ];
         run_cli(&server_args);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_is_agy_oauth() {
+        let valid_oauth_1 = "https://accounts.google.com/o/oauth2/v2/auth?client_id=1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com&redirect_uri=http%3A%2F%2F127.0.0.1%3A8321%2Foauthcallback&response_type=code";
+        assert!(is_agy_oauth(valid_oauth_1));
+
+        let valid_oauth_2 = "https://accounts.google.com/o/oauth2/auth?client_id=abc&redirect_uri=http://localhost:54321/cb&response_type=code";
+        assert!(is_agy_oauth(valid_oauth_2));
+
+        let invalid_1 = "https://www.bilibili.com/";
+        assert!(!is_agy_oauth(invalid_1));
+
+        let invalid_2 = "https://accounts.google.com/signin/v2/identifier";
+        assert!(!is_agy_oauth(invalid_2));
+
+        let invalid_3 = "https://github.com/login/oauth/authorize?client_id=xyz";
+        assert!(!is_agy_oauth(invalid_3));
+    }
+
+    #[test]
+    fn test_post_local_http_closed_port() {
+        let res = post_local_http(59999, "/api/test", "{}");
+        assert!(res.is_err());
+    }
+
+    #[test]
+    fn test_shim_routing() {
+        let args = vec![
+            "app.exe".to_string(),
+            "shim".to_string(),
+            "https://accounts.google.com/o/oauth2/v2/auth?client_id=123&redirect_uri=http://127.0.0.1:8321/cb".to_string(),
+        ];
+        run_shim(&args);
     }
 }

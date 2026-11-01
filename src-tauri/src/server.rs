@@ -1,14 +1,43 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 
 use crate::models::GoogleAccount;
 use crate::totp::get_current_totp;
 use crate::vault::VaultManager;
+use crate::{log_debug, log_error, log_info, log_warn};
 
 pub type SharedVault = Arc<Mutex<VaultManager>>;
+
+static PENDING_OAUTH: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+
+fn get_pending_oauth_lock() -> &'static Mutex<Option<String>> {
+    PENDING_OAUTH.get_or_init(|| Mutex::new(None))
+}
+
+pub fn set_pending_oauth_url(url: String) {
+    if let Ok(mut lock) = get_pending_oauth_lock().lock() {
+        log_info!("[OAUTH] 收到并设置挂起 OAuth 认证请求: {}", url);
+        *lock = Some(url);
+    }
+}
+
+pub fn get_pending_oauth_url() -> Option<String> {
+    if let Ok(lock) = get_pending_oauth_lock().lock() {
+        lock.clone()
+    } else {
+        None
+    }
+}
+
+pub fn clear_pending_oauth_url() {
+    if let Ok(mut lock) = get_pending_oauth_lock().lock() {
+        log_info!("[OAUTH] 清理当前挂起的 OAuth 认证请求");
+        *lock = None;
+    }
+}
 
 pub fn get_default_vault_file_path() -> PathBuf {
     let home = std::env::var("USERPROFILE")
@@ -287,19 +316,61 @@ fn handle_api_request(
         "/api/launch_browser" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let acc_val = val.get("account").unwrap_or(&val);
+            let target_url = val.get("target_url").and_then(|v| v.as_str());
             match serde_json::from_value::<GoogleAccount>(acc_val.clone()) {
                 Ok(acc) => {
                     let home = std::env::var("USERPROFILE")
                         .or_else(|_| std::env::var("HOME"))
                         .unwrap_or_else(|_| ".".into());
                     let dir = PathBuf::from(home).join(".google_account_manager");
-                    match crate::browser::launch_account_browser(&acc, &dir) {
+                    match crate::browser::launch_account_browser_with_url(&acc, &dir, target_url) {
                         Ok(res) => send_json_response(stream, 200, &res),
                         Err(e) => send_error_response(stream, 400, &e),
                     }
                 }
                 Err(e) => send_error_response(stream, 400, &format!("Invalid account data: {}", e)),
             }
+        }
+        "/api/get_pending_oauth" => {
+            let pending = get_pending_oauth_url();
+            send_json_response(stream, 200, &serde_json::json!({
+                "has_pending": pending.is_some(),
+                "url": pending
+            }));
+        }
+        "/api/oauth_request" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            if let Some(url) = val.get("url").and_then(|v| v.as_str()) {
+                set_pending_oauth_url(url.to_string());
+                send_json_response(stream, 200, &serde_json::json!({ "ok": true, "url": url }));
+            } else {
+                send_error_response(stream, 400, "Missing 'url' in request body");
+            }
+        }
+        "/api/clear_pending_oauth" => {
+            clear_pending_oauth_url();
+            send_json_response(stream, 200, &serde_json::json!({ "ok": true }));
+        }
+        "/api/browser_oauth_finished" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let profile = val.get("profile").and_then(|v| v.as_str()).unwrap_or("unknown");
+            log_info!("[OAUTH] 指纹浏览器完成 Agy Studio 认证, profile={}", profile);
+            clear_pending_oauth_url();
+            send_json_response(stream, 200, &serde_json::json!({ "ok": true, "profile": profile }));
+        }
+        "/api/log" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let level_str = val.get("level").and_then(|v| v.as_str()).unwrap_or("info");
+            let msg = val.get("message").and_then(|v| v.as_str()).unwrap_or("");
+            let ctx = val.get("context").and_then(|v| v.as_str()).unwrap_or("frontend");
+            let full_msg = if ctx.is_empty() { msg.to_string() } else { format!("[{}] {}", ctx, msg) };
+            match level_str.to_lowercase().as_str() {
+                "error" => log_error!("[FE] {}", full_msg),
+                "warn" => log_warn!("[FE] {}", full_msg),
+                "debug" => log_debug!("[FE] {}", full_msg),
+                _ => log_info!("[FE] {}", full_msg),
+            }
+            send_json_response(stream, 200, &serde_json::json!({ "ok": true }));
         }
         "/api/detect_proxy_environment" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();

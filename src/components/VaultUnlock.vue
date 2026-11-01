@@ -12,6 +12,15 @@
         <p class="subtitle">单文件本地离线加密存储 · 零网络外联 · 2FA 实时算法</p>
       </div>
 
+      <!-- Agy Studio OAuth 挂起提示条 -->
+      <div v-if="hasPendingOAuth" class="oauth-pending-banner">
+        <span class="pulse-icon">⚡</span>
+        <div>
+          <div class="banner-title">检测到 Agy Studio 发起的 OAuth 认证请求</div>
+          <div class="banner-desc">请输入主密码解锁保险箱，系统将自动进入账号选择与指纹沙箱授权流程</div>
+        </div>
+      </div>
+
       <div class="mode-tabs">
         <button
           :class="['tab-btn', mode === 'unlock' ? 'active' : '']"
@@ -86,6 +95,10 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
 import { api } from '../api';
+
+defineProps<{
+  hasPendingOAuth?: boolean;
+}>();
 
 const emit = defineEmits(['unlocked']);
 
@@ -309,5 +322,30 @@ const handleSubmit = async () => {
   font-weight: 600;
   color: var(--text-main);
   margin-bottom: 4px;
+}
+
+.oauth-pending-banner {
+  background: rgba(137, 180, 250, 0.12);
+  border: 1px solid rgba(137, 180, 250, 0.35);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 18px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+}
+.pulse-icon {
+  font-size: 24px;
+}
+.banner-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #89b4fa;
+}
+.banner-desc {
+  font-size: 11px;
+  color: #a6adc8;
+  margin-top: 2px;
 }
 </style>

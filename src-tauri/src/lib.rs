@@ -1,3 +1,4 @@
+pub mod logger;
 #[cfg(feature = "desktop")]
 pub mod commands;
 pub mod browser;
@@ -8,6 +9,7 @@ pub mod server;
 pub mod totp;
 pub mod vault;
 
+pub use logger::*;
 #[cfg(feature = "desktop")]
 pub use commands::*;
 pub use browser::*;
