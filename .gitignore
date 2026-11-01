@@ -6,3 +6,4 @@ dist
 .vite_cache
 *.exe
 *.dll
+*.log

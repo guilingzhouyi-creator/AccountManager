@@ -154,4 +154,8 @@ export const api = {
     tauriInvoke<{ agy_running: boolean; backend_port: number; has_pending_oauth: boolean }>('check_agy_status'),
   registerUrlShim: () => tauriInvoke<{ ok: boolean; message: string } | string>('register_url_shim'),
   unregisterUrlShim: () => tauriInvoke<{ ok: boolean; message: string } | string>('unregister_url_shim'),
+  getRecentLogs: (lines?: number) => tauriInvoke<string[]>('get_recent_logs', { max_lines: lines || 200 }),
+  clearLogs: () => tauriInvoke<void>('clear_logs'),
+  openLogsDir: () => tauriInvoke<void>('open_logs_dir'),
+  getLogStats: () => tauriInvoke<{ path: string; size_bytes: number; size_mb: string; exists: boolean }>('get_log_stats'),
 };

@@ -234,3 +234,31 @@ pub fn check_agy_status() -> Result<serde_json::Value, String> {
         "has_pending_oauth": crate::server::get_pending_oauth_url().is_some()
     }))
 }
+
+#[tauri::command]
+pub fn get_recent_logs(max_lines: Option<usize>) -> Result<Vec<String>, String> {
+    let lines = max_lines.unwrap_or(200);
+    Ok(crate::logger::read_recent_logs(lines))
+}
+
+#[tauri::command]
+pub fn clear_logs() -> Result<(), String> {
+    crate::logger::clear_all_logs()
+}
+
+#[tauri::command]
+pub fn open_logs_dir() -> Result<(), String> {
+    crate::logger::open_log_directory()
+}
+
+#[tauri::command]
+pub fn get_log_stats() -> Result<serde_json::Value, String> {
+    let path = crate::logger::default_log_path();
+    let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    Ok(serde_json::json!({
+        "path": path.to_string_lossy(),
+        "size_bytes": size,
+        "size_mb": format!("{:.2} MB", size as f64 / (1024.0 * 1024.0)),
+        "exists": path.exists()
+    }))
+}

@@ -462,6 +462,34 @@ fn handle_api_request(
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
             }
         }
+        "/api/get_recent_logs" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let lines = val.get("lines").and_then(|v| v.as_u64()).unwrap_or(200) as usize;
+            let logs = crate::logger::read_recent_logs(lines);
+            send_json_response(stream, 200, &logs);
+        }
+        "/api/clear_logs" => {
+            match crate::logger::clear_all_logs() {
+                Ok(()) => send_json_response(stream, 200, &serde_json::json!({ "ok": true })),
+                Err(e) => send_error_response(stream, 500, &e),
+            }
+        }
+        "/api/open_logs_dir" => {
+            match crate::logger::open_log_directory() {
+                Ok(()) => send_json_response(stream, 200, &serde_json::json!({ "ok": true })),
+                Err(e) => send_error_response(stream, 500, &e),
+            }
+        }
+        "/api/get_log_stats" => {
+            let path = crate::logger::default_log_path();
+            let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+            send_json_response(stream, 200, &serde_json::json!({
+                "path": path.to_string_lossy(),
+                "size_bytes": size,
+                "size_mb": format!("{:.2} MB", size as f64 / (1024.0 * 1024.0)),
+                "exists": path.exists()
+            }));
+        }
         _ => {
             send_error_response(stream, 404, &format!("API endpoint not found: {}", path));
         }

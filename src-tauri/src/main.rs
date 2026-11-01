@@ -422,6 +422,10 @@ fn main() {
                 register_url_shim,
                 unregister_url_shim,
                 check_agy_status,
+                get_recent_logs,
+                clear_logs,
+                open_logs_dir,
+                get_log_stats,
             ])
             .run(tauri::generate_context!()) {
             let err_msg = format!("桌面程序启动遇到异常:\n{}\n\n若提示资源在使用中，请检查任务管理器中是否有残留的 WebView2 或 GoogleAccountManager 进程。", e);

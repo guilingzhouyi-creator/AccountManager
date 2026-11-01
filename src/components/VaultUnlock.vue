@@ -88,6 +88,12 @@
         <div class="notice-title">🛡️ 架构安全提示</div>
         <p>本软件采用 <strong>Argon2id</strong> 强抗暴力破解算法派生密钥与 <strong>AES-256-GCM</strong> 认证加密。主密码绝不落盘，一旦遗忘将无法找回数据，请妥善保管。</p>
       </div>
+
+      <div class="unlock-footer-links">
+        <button type="button" class="btn-text-link" @click="emit('open-logs')">
+          📋 查看系统运行日志 (排障与自检)
+        </button>
+      </div>
     </div>
   </div>
 </template>
@@ -100,7 +106,7 @@ defineProps<{
   hasPendingOAuth?: boolean;
 }>();
 
-const emit = defineEmits(['unlocked']);
+const emit = defineEmits(['unlocked', 'open-logs']);
 
 const mode = ref('unlock');
 const vaultPath = ref('accounts.vault');
@@ -347,5 +353,23 @@ const handleSubmit = async () => {
   font-size: 11px;
   color: #a6adc8;
   margin-top: 2px;
+}
+.unlock-footer-links {
+  margin-top: 16px;
+  text-align: center;
+}
+.btn-text-link {
+  background: transparent;
+  border: none;
+  color: #89b4fa;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 4px;
+  transition: all 0.2s;
+}
+.btn-text-link:hover {
+  text-decoration: underline;
+  background: rgba(137, 180, 250, 0.1);
 }
 </style>

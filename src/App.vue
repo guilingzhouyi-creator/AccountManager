@@ -5,6 +5,7 @@
       v-if="!vaultStatus.is_unlocked"
       :has-pending-oauth="Boolean(pendingOAuthUrl)"
       @unlocked="handleUnlocked"
+      @open-logs="showLogModal = true"
     />
 
     <!-- 解锁后主工作区 -->
@@ -97,6 +98,9 @@
           </button>
           <button class="btn-secondary" @click="showExportModal = true">
             📦 备份 / 导入
+          </button>
+          <button class="btn-secondary" @click="showLogModal = true" title="查看系统运行日志与诊断信息">
+            📋 日志
           </button>
           <button class="btn-secondary btn-lock" @click="handleLock" title="锁定并安全擦除内存密钥">
             🔒 锁定
@@ -247,6 +251,12 @@
       @launch="handleLaunchOAuthFromModal"
     />
 
+    <!-- 弹窗: 系统运行与排障日志 -->
+    <LogViewerModal
+      v-if="showLogModal"
+      @close="showLogModal = false"
+    />
+
     <!-- Toast 浮动提示 -->
     <transition name="fade">
       <div v-if="toastMessage" class="toast">
@@ -267,6 +277,9 @@ import AccountModal from './components/AccountModal.vue';
 import ProxyNodeModal from './components/ProxyNodeModal.vue';
 import ExportImportModal from './components/ExportImportModal.vue';
 import OAuthModal from './components/OAuthModal.vue';
+import LogViewerModal from './components/LogViewerModal.vue';
+
+const showLogModal = ref(false);
 
 const vaultStatus = reactive<VaultStatus>({
   is_unlocked: false,
