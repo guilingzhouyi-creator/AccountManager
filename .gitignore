@@ -1,6 +1,8 @@
 node_modules
 target
 dist
+dist-packages
+dist-release
 *.vault
 *.tmp
 .vite_cache

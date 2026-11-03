@@ -8,6 +8,15 @@
     "build": "vue-tsc && vite build",
     "preview": "vite preview",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "build:single": "npm run build && cd src-tauri && cargo build --release --bin GoogleAccountManager-w && cargo build --release --bin Google-Account-Manager-w --no-default-features && powershell -Command \"Copy-Item target/release/Google-Account-Manager-w.exe .. -Force; Copy-Item target/release/GoogleAccountManager-w.exe .. -Force\"",
+    "slice:w": "node scripts/slice-platform.mjs --platform=windows",
+    "slice:m": "node scripts/slice-platform.mjs --platform=macos",
+    "slice:all": "node scripts/slice-platform.mjs --all",
+    "build:w": "node scripts/build-platform.mjs --platform=windows",
+    "build:m": "node scripts/build-platform.mjs --platform=macos",
+    "remote:sync": "node scripts/remote-verify.mjs sync",
+    "remote:test": "node scripts/remote-verify.mjs test",
+    "remote:verify": "node scripts/remote-verify.mjs all",
     "tauri": "tauri"
   },
   "dependencies": {

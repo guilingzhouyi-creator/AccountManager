@@ -1238,6 +1238,7 @@ dependencies = [
  "sha2",
  "tauri",
  "tauri-build",
+ "tauri-winres",
  "thiserror 1.0.69",
  "uuid",
  "winreg",

@@ -1,0 +1,15 @@
+{
+  "version": 4,
+  "totalMs": 0,
+  "manualTotalMs": 0,
+  "aiTotalMs": 0,
+  "currentSessionStartMs": 1793709566998,
+  "lastSavedAtMs": 1793709686999,
+  "isEnabled": true,
+  "sessions": [],
+  "idleSessions": [],
+  "dailyTotals": {},
+  "timezone": "America/Los_Angeles",
+  "utcOffsetMinutes": -480,
+  "idleTotalMs": 0
+}

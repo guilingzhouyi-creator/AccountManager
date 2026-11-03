@@ -8,8 +8,12 @@ name = "google_account_manager_core"
 path = "src/lib.rs"
 
 [[bin]]
-name = "GoogleAccountManager"
+name = "GoogleAccountManager-w"
 path = "src/main.rs"
+
+[[bin]]
+name = "Google-Account-Manager-w"
+path = "src/bin/standalone.rs"
 
 [dependencies]
 tauri = { version = "2.1", features = [], optional = true }
@@ -34,3 +38,4 @@ desktop = ["dep:tauri", "dep:tauri-build"]
 
 [build-dependencies]
 tauri-build = { version = "2.0", features = [], optional = true }
+tauri-winres = "0.3"

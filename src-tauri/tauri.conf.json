@@ -10,13 +10,14 @@
     "windows": [
       {
         "label": "main",
-        "title": "Google 账号管理保险箱 (离线版)",
+        "title": "Google 账号管理保险箱",
         "width": 1100,
         "height": 760,
         "minWidth": 900,
         "minHeight": 620,
         "center": true,
-        "resizable": true
+        "resizable": true,
+        "theme": "Dark"
       }
     ],
     "security": {
@@ -28,6 +29,9 @@
     "targets": "all",
     "icon": [
       "icons/icon.ico"
-    ]
+    ],
+    "macOS": {
+      "minimumSystemVersion": "10.15"
+    }
   }
 }
