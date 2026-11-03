@@ -45,37 +45,106 @@ fn post_local_http(port: u16, path: &str, body: &str) -> Result<String, String> 
 
 #[cfg(all(target_os = "windows", feature = "desktop"))]
 fn bring_main_window_to_front() {
-    use std::ffi::OsStr;
-    use std::os::windows::ffi::OsStrExt;
     unsafe {
         extern "system" {
-            fn FindWindowW(lpClassName: *const u16, lpWindowName: *const u16) -> isize;
+            fn EnumWindows(lpEnumFunc: unsafe extern "system" fn(isize, isize) -> i32, lParam: isize) -> i32;
+            fn GetWindowTextW(hWnd: isize, lpString: *mut u16, nMaxCount: i32) -> i32;
             fn SetForegroundWindow(hWnd: isize) -> i32;
             fn ShowWindow(hWnd: isize, nCmdShow: i32) -> i32;
+            fn IsWindowVisible(hWnd: isize) -> i32;
         }
-        let title: Vec<u16> = OsStr::new("Google 账号管理保险箱").encode_wide().chain(Some(0)).collect();
-        let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
-        if hwnd != 0 {
-            ShowWindow(hwnd, 9 /* SW_RESTORE */);
-            SetForegroundWindow(hwnd);
+
+        unsafe extern "system" fn enum_window_proc(hwnd: isize, _lparam: isize) -> i32 {
+            if IsWindowVisible(hwnd) != 0 {
+                let mut buf = [0u16; 512];
+                let len = GetWindowTextW(hwnd, buf.as_mut_ptr(), 512);
+                if len > 0 {
+                    let title = String::from_utf16_lossy(&buf[..len as usize]);
+                    if title.contains("Google 账号管理保险箱") {
+                        ShowWindow(hwnd, 9 /* SW_RESTORE */);
+                        SetForegroundWindow(hwnd);
+                        return 0; // 找到目标窗口，停止遍历
+                    }
+                }
+            }
+            1 // 继续遍历
         }
+
+        EnumWindows(enum_window_proc, 0);
+    }
+}
+
+#[cfg(all(target_os = "macos", feature = "desktop"))]
+fn bring_main_window_to_front() {
+    let _ = std::process::Command::new("osascript")
+        .arg("-e")
+        .arg("tell application \"Google Account Manager\" to activate")
+        .spawn();
+}
+
+#[cfg(all(not(any(target_os = "windows", target_os = "macos")), feature = "desktop"))]
+fn bring_main_window_to_front() {
+    // Linux/X11/Wayland 通用静默占位
+}
+
+#[cfg(all(target_os = "windows", feature = "desktop"))]
+fn setup_win_exit_handler() {
+    unsafe {
+        extern "system" {
+            fn SetConsoleCtrlHandler(
+                handler_routine: Option<unsafe extern "system" fn(u32) -> i32>,
+                add: i32,
+            ) -> i32;
+        }
+
+        unsafe extern "system" fn ctrl_handler(_ctrl_type: u32) -> i32 {
+            let _ = google_account_manager_core::shim::restore_default_browser();
+            0
+        }
+
+        SetConsoleCtrlHandler(Some(ctrl_handler), 1);
     }
 }
 
 fn passthrough_to_real_browser(url: &str) {
+    if std::env::var("_GAM_SHIM_PASSTHROUGH").as_deref() == Ok("1") {
+        log_warn!("[SHIM] ⚠️ 检测到潜在的分发递归调用，直接终止本次透传: {}", url);
+        return;
+    }
+
     #[cfg(target_os = "windows")]
     {
-        // Try msedge first to pass exact raw URL safely
-        if std::process::Command::new("msedge").arg(url).spawn().is_err() {
-            // Fallback to system default browser via cmd start
-            let _ = std::process::Command::new("cmd")
-                .args(&["/C", "start", "", url])
-                .spawn();
+        if let Some((exe, args)) = google_account_manager_core::shim::find_real_browser_command(url) {
+            log_info!("[SHIM] 毫秒级原生直传至系统浏览器: {} {:?}", exe, args);
+            let mut cmd = std::process::Command::new(exe);
+            cmd.args(&args);
+            cmd.env("_GAM_SHIM_PASSTHROUGH", "1");
+            if let Ok(_child) = cmd.spawn() {
+                return;
+            }
         }
+
+        // 兜底策略：使用系统 explorer.exe 直接激活 URL，避免通过被劫持的 shell 命令递归
+        log_info!("[SHIM] 尝试通过 explorer.exe 直接调度 URL: {}", url);
+        let _ = std::process::Command::new("explorer.exe")
+            .arg(url)
+            .env("_GAM_SHIM_PASSTHROUGH", "1")
+            .spawn();
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
     {
-        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+        log_info!("[SHIM] macOS 原生 open 命令调度常规 URL: {}", url);
+        let _ = std::process::Command::new("open")
+            .arg(url)
+            .env("_GAM_SHIM_PASSTHROUGH", "1")
+            .spawn();
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("xdg-open")
+            .arg(url)
+            .env("_GAM_SHIM_PASSTHROUGH", "1")
+            .spawn();
     }
 }
 
@@ -98,7 +167,7 @@ fn run_shim(args: &[String]) {
         let client_res = post_local_http(28888, "/api/oauth_request", &post_data);
         if client_res.is_ok() {
             log_info!("[SHIM] ✅ 成功将 OAuth 请求投递至已运行的账号管理器");
-            #[cfg(all(target_os = "windows", feature = "desktop"))]
+            #[cfg(all(any(target_os = "windows", target_os = "macos"), feature = "desktop"))]
             bring_main_window_to_front();
         } else {
             log_info!("[SHIM] 账号管理器当前未处于运行状态 ({:?})，正在级联唤醒主程序...", client_res.err());
@@ -125,12 +194,14 @@ fn start_agy_process_watcher() {
         let mut last_state = false;
         loop {
             std::thread::sleep(std::time::Duration::from_secs(3));
-            let is_running = google_account_manager_core::shim::is_process_running_windows("Antigravity Studio.exe");
+            let is_running = google_account_manager_core::shim::is_process_running("Antigravity Studio.exe")
+                || google_account_manager_core::shim::is_process_running("Antigravity Studio")
+                || google_account_manager_core::shim::is_process_running("Antigravity");
 
             if is_running != last_state {
                 last_state = is_running;
                 if is_running {
-                    log_info!("[WATCHER] 🟢 检测到 Agy Studio 正在运行中 (Antigravity Studio.exe) - OAuth 监听套件已就绪");
+                    log_info!("[WATCHER] 🟢 检测到 Agy Studio 正在运行中 (Antigravity Studio) - OAuth 监听套件已就绪");
                 } else {
                     log_info!("[WATCHER] ⚪ Agy Studio 已退出运行 - OAuth 监听套件进入静默待命状态");
                 }
@@ -180,6 +251,46 @@ impl Drop for SingleInstanceMutex {
     }
 }
 
+#[cfg(all(unix, feature = "desktop"))]
+struct SingleInstanceFileLock {
+    _file: std::fs::File,
+    _path: std::path::PathBuf,
+}
+
+#[cfg(all(unix, feature = "desktop"))]
+impl SingleInstanceFileLock {
+    fn acquire(name: &str) -> Option<Self> {
+        use std::os::unix::io::AsRawFd;
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+        let lock_dir = std::path::PathBuf::from(home).join(".google_account_manager");
+        let _ = std::fs::create_dir_all(&lock_dir);
+        let lock_path = lock_dir.join(format!("{}.lock", name));
+
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .open(&lock_path)
+            .ok()?;
+
+        unsafe {
+            extern "C" {
+                fn flock(fd: std::os::unix::io::RawFd, operation: i32) -> i32;
+            }
+            const LOCK_EX: i32 = 2;
+            const LOCK_NB: i32 = 4;
+            if flock(file.as_raw_fd(), LOCK_EX | LOCK_NB) != 0 {
+                return None;
+            }
+        }
+
+        Some(Self {
+            _file: file,
+            _path: lock_path,
+        })
+    }
+}
+
 #[cfg(all(target_os = "windows", feature = "desktop"))]
 fn show_message_dialog(title: &str, message: &str, is_error: bool) {
     use std::ffi::OsStr;
@@ -193,6 +304,34 @@ fn show_message_dialog(title: &str, message: &str, is_error: bool) {
         }
         MessageBoxW(0, wide_msg.as_ptr(), wide_title.as_ptr(), icon_flag);
     }
+}
+
+#[cfg(all(target_os = "macos", feature = "desktop"))]
+fn show_message_dialog(title: &str, message: &str, is_error: bool) {
+    let icon_type = if is_error { "stop" } else { "note" };
+    let script = format!(
+        "display dialog \"{}\" with title \"{}\" buttons {{\"确定\"}} default button \"确定\" with icon {}",
+        message.replace('"', "\\\""),
+        title.replace('"', "\\\""),
+        icon_type
+    );
+    let _ = std::process::Command::new("osascript")
+        .arg("-e")
+        .arg(&script)
+        .spawn();
+}
+
+#[cfg(all(target_os = "linux", feature = "desktop"))]
+fn show_message_dialog(title: &str, message: &str, _is_error: bool) {
+    let _ = std::process::Command::new("notify-send")
+        .arg(title)
+        .arg(message)
+        .spawn();
+}
+
+#[cfg(all(not(any(target_os = "windows", target_os = "macos", target_os = "linux")), feature = "desktop"))]
+fn show_message_dialog(title: &str, message: &str, _is_error: bool) {
+    eprintln!("{}: {}", title, message);
 }
 
 fn print_usage() {
@@ -314,9 +453,26 @@ fn run_cli(args: &[String]) {
 }
 
 fn main() {
+    #[cfg(all(target_os = "windows", feature = "desktop"))]
+    unsafe {
+        extern "system" {
+            fn AttachConsole(dwProcessId: u32) -> i32;
+        }
+        const ATTACH_PARENT_PROCESS: u32 = 0xFFFFFFFF;
+        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+
     init_logger(None);
     let args: Vec<String> = env::args().collect();
     log_info!("[MAIN] 程序启动，命令行参数: {:?}", args);
+
+    if args.len() > 1 && matches!(args[1].as_str(), "--version" | "-v" | "version") {
+        let ver = google_account_manager_core::version::get_formatted_version();
+        println!("{}", ver);
+        eprintln!("{}", ver);
+        log_info!("[VERSION] {}", ver);
+        return;
+    }
 
     if args.len() > 1 && args[1] == "shim" {
         run_shim(&args);
@@ -324,15 +480,30 @@ fn main() {
     }
 
     if args.len() > 1 && args[1] == "register-shim" {
-        log_info!("[MAIN] 收到 register-shim 指令，正在调用协议注册逻辑...");
-        match google_account_manager_core::shim::register_shim_protocol() {
+        log_info!("[MAIN] 收到 register-shim 指令，正在调用默认浏览器接管与协议注册逻辑...");
+        match google_account_manager_core::shim::backup_and_set_as_default_browser() {
             Ok(msg) => {
                 log_info!("[MAIN] register-shim 成功: {}", msg);
                 println!("{}", msg);
             }
             Err(e) => {
                 log_error!("[MAIN] register-shim 失败: {}", e);
-                eprintln!("注册失败: {}", e);
+                eprintln!("注册接管失败: {}", e);
+            }
+        }
+        return;
+    }
+
+    if args.len() > 1 && args[1] == "unregister-shim" {
+        log_info!("[MAIN] 收到 unregister-shim 指令，正在调用默认浏览器还原逻辑...");
+        match google_account_manager_core::shim::restore_default_browser() {
+            Ok(msg) => {
+                log_info!("[MAIN] unregister-shim 成功: {}", msg);
+                println!("{}", msg);
+            }
+            Err(e) => {
+                log_error!("[MAIN] unregister-shim 失败: {}", e);
+                eprintln!("还原失败: {}", e);
             }
         }
         return;
@@ -350,7 +521,11 @@ fn main() {
 
     #[cfg(feature = "desktop")]
     {
-        // 1. 单实例互斥体检测：防止多开导致 WebView2 目录冲突与闪退 (0x800700AA)
+        // 1. 启动前安全自愈：检测此前是否遭遇异常断电或强杀，清理残留接管标记
+        #[cfg(target_os = "windows")]
+        let _ = google_account_manager_core::shim::check_and_recover_stale_hijack();
+
+        // 2. 单实例互斥体检测：防止多开导致 WebView2 目录冲突与闪退 (0x800700AA)
         #[cfg(target_os = "windows")]
         let _instance_guard = match SingleInstanceMutex::acquire("Global\\GoogleAccountManager_SingleInstance_Mutex_2026") {
             Some(guard) => guard,
@@ -364,40 +539,102 @@ fn main() {
             }
         };
 
-        // 2. 隔离并配置专属 WebView2 用户数据目录，避免跨 exe 冲突
-        let local_app_data = std::env::var("LOCALAPPDATA")
-            .or_else(|_| std::env::var("USERPROFILE"))
-            .unwrap_or_else(|_| ".".into());
-        let webview_dir = std::path::PathBuf::from(local_app_data)
-            .join(".google_account_manager")
-            .join("webview2_app");
-        let _ = std::fs::create_dir_all(&webview_dir);
+        #[cfg(all(unix, feature = "desktop"))]
+        let _instance_guard = match SingleInstanceFileLock::acquire("google_account_manager") {
+            Some(guard) => guard,
+            None => {
+                #[cfg(target_os = "macos")]
+                bring_main_window_to_front();
+                show_message_dialog(
+                    "Google 账号管理保险箱",
+                    "程序已经在运行中，已为您切换至已打开的窗口。",
+                    false,
+                );
+                return;
+            }
+        };
 
-        // 设置当前进程独占的 WebView2 数据目录环境变量
-        unsafe {
-            std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &webview_dir);
+        // 3. 自动注册并接管 Windows 默认浏览器分发调度 (启动自动注册，退出自动还原为 Edge)
+        #[cfg(target_os = "windows")]
+        struct BrowserHijackGuard;
+
+        #[cfg(target_os = "windows")]
+        impl Drop for BrowserHijackGuard {
+            fn drop(&mut self) {
+                log_info!("[LIFECYCLE] BrowserHijackGuard Drop 触发，确保默认浏览器已还原为 Microsoft Edge");
+                let _ = google_account_manager_core::shim::restore_default_browser();
+            }
         }
 
-        // 3. 同时启动本地 HTTP 守护服务（端口 28888），与桌面端共享同一个 VaultManager
+        #[cfg(target_os = "windows")]
+        let _browser_guard = BrowserHijackGuard;
+
+        #[cfg(target_os = "windows")]
+        {
+            if let Err(e) = google_account_manager_core::shim::backup_and_set_as_default_browser() {
+                log_warn!("[WARN] 自动注册 Windows 默认浏览器遇到提示: {}", e);
+            }
+            // 挂载 Windows 控制台与系统关机/关闭信号钩子，确保异常退出时同样彻底还原 Edge
+            setup_win_exit_handler();
+        }
+
+        // 4. 隔离并配置专属 WebView2 用户数据目录，避免跨 exe 冲突 (Windows 专属)
+        #[cfg(target_os = "windows")]
+        {
+            let local_app_data = std::env::var("LOCALAPPDATA")
+                .or_else(|_| std::env::var("USERPROFILE"))
+                .unwrap_or_else(|_| ".".into());
+            let webview_dir = std::path::PathBuf::from(local_app_data)
+                .join(".google_account_manager")
+                .join("webview2_app");
+            let _ = std::fs::create_dir_all(&webview_dir);
+
+            // 设置当前进程独占的 WebView2 数据目录环境变量
+            unsafe {
+                std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &webview_dir);
+            }
+        }
+
+        // 5. 同时启动本地 HTTP 守护服务（端口 28888），与桌面端共享同一个 VaultManager
         let shared_vault = Arc::new(Mutex::new(VaultManager::new()));
         let s_vault = Arc::clone(&shared_vault);
         if let Err(e) = google_account_manager_core::server::start_http_server(s_vault, 28888, None) {
             log_warn!("[WARN] 本地端口 28888 启动提示: {}", e);
         }
 
-        // 4. 启动 Agy Studio 进程状态监控看门狗
+        // 6. 启动 Agy Studio 进程状态监控看门狗
         start_agy_process_watcher();
 
         log_info!("[INFO] 正在启动桌面窗口图形界面 (Tauri)...");
-        if let Err(e) = tauri::Builder::default()
+        let app_res = tauri::Builder::default()
             .setup(|app| {
+                log_info!("[INFO] Tauri setup callback executing...");
                 google_account_manager_core::server::set_tauri_app(app.handle().clone());
+                log_info!("[INFO] Tauri setup callback completed. 默认浏览器接管与 OAuth 拦截套件已激活。");
                 Ok(())
+            })
+            .on_window_event(|_window, event| {
+                if let tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed = event {
+                    #[cfg(target_os = "windows")]
+                    {
+                        log_info!("[INFO] 窗口关闭/销毁事件触发，还原 Windows 默认浏览器为 Microsoft Edge...");
+                        let _ = google_account_manager_core::shim::restore_default_browser();
+                    }
+                    #[cfg(not(target_os = "windows"))]
+                    {
+                        log_info!("[INFO] 窗口关闭/销毁事件触发，系统原生默认浏览器保持不变");
+                    }
+                }
             })
             .manage(shared_vault)
             .invoke_handler(tauri::generate_handler![
                 get_vault_status,
                 get_default_vault_path,
+                pick_vault_file,
+                save_vault_file,
+                get_vault_metadata,
+                reveal_vault_in_explorer,
+                list_discovered_vault_files,
                 create_vault,
                 unlock_vault,
                 lock_vault,
@@ -406,6 +643,11 @@ fn main() {
                 update_account,
                 delete_account,
                 batch_import_accounts,
+                batch_set_account_group,
+                rename_account_group,
+                delete_account_group,
+                create_group,
+                list_groups,
                 get_totp,
                 export_accounts_text,
                 export_accounts_json,
@@ -426,14 +668,31 @@ fn main() {
                 clear_logs,
                 open_logs_dir,
                 get_log_stats,
+                export_diagnostic_report,
+                get_app_version_info,
             ])
-            .run(tauri::generate_context!()) {
-            let err_msg = format!("桌面程序启动遇到异常:\n{}\n\n若提示资源在使用中，请检查任务管理器中是否有残留的 WebView2 或 GoogleAccountManager 进程。", e);
-            log_error!("[ERROR] {}", err_msg);
-            let _ = std::fs::write("crash.log", &err_msg);
-            #[cfg(target_os = "windows")]
-            show_message_dialog("Google 账号管理保险箱 - 启动失败", &err_msg, true);
-            std::process::exit(1);
+            .build(tauri::generate_context!());
+
+        match app_res {
+            Ok(app) => {
+                app.run(|_app_handle, event| {
+                    if let tauri::RunEvent::Exit = event {
+                        log_info!("[INFO] Tauri RunEvent::Exit 触发，执行最终默认浏览器安全还原...");
+                        let _ = google_account_manager_core::shim::restore_default_browser();
+                    }
+                });
+                log_info!("[INFO] 桌面窗口正常退出，执行清理...");
+                let _ = google_account_manager_core::shim::restore_default_browser();
+            }
+            Err(e) => {
+                let err_msg = format!("桌面程序启动遇到异常:\n{}\n\n若提示资源在使用中，请检查任务管理器中是否有残留的 WebView2 或 GoogleAccountManager 进程。", e);
+                log_error!("[ERROR] {}", err_msg);
+                let _ = std::fs::write("crash.log", &err_msg);
+                let _ = google_account_manager_core::shim::restore_default_browser();
+                #[cfg(target_os = "windows")]
+                show_message_dialog("Google 账号管理保险箱 - 启动失败", &err_msg, true);
+                std::process::exit(1);
+            }
         }
     }
 

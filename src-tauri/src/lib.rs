@@ -1,3 +1,4 @@
+pub mod dialog;
 pub mod logger;
 pub mod shim;
 #[cfg(feature = "desktop")]
@@ -9,7 +10,9 @@ pub mod proxy;
 pub mod server;
 pub mod totp;
 pub mod vault;
+pub mod version;
 
+pub use dialog::*;
 pub use logger::*;
 pub use shim::*;
 #[cfg(feature = "desktop")]
@@ -21,3 +24,4 @@ pub use proxy::*;
 pub use server::*;
 pub use totp::*;
 pub use vault::*;
+pub use version::*;

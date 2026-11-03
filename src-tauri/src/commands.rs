@@ -17,13 +17,33 @@ pub fn get_vault_status(state: State<'_, AppState>) -> Result<VaultStatus, Strin
 
 #[tauri::command]
 pub fn get_default_vault_path() -> Result<String, String> {
-    let home = std::env::var("USERPROFILE")
-        .or_else(|_| std::env::var("HOME"))
-        .unwrap_or_else(|_| ".".into());
-    let dir = PathBuf::from(home).join(".google_account_manager");
-    let _ = std::fs::create_dir_all(&dir);
-    let path = dir.join("accounts.vault");
+    let path = crate::dialog::get_default_vault_path_buf();
     Ok(path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub fn pick_vault_file(initial_dir: Option<String>) -> Result<Option<String>, String> {
+    Ok(crate::dialog::pick_vault_file_dialog(initial_dir.as_deref()))
+}
+
+#[tauri::command]
+pub fn save_vault_file(default_name: Option<String>, initial_dir: Option<String>) -> Result<Option<String>, String> {
+    Ok(crate::dialog::save_vault_file_dialog(default_name.as_deref(), initial_dir.as_deref()))
+}
+
+#[tauri::command]
+pub fn get_vault_metadata(path: String) -> Result<crate::dialog::VaultFileMetadata, String> {
+    Ok(crate::dialog::get_vault_file_metadata(&path))
+}
+
+#[tauri::command]
+pub fn reveal_vault_in_explorer(path: String) -> Result<(), String> {
+    crate::dialog::reveal_in_explorer(&path)
+}
+
+#[tauri::command]
+pub fn list_discovered_vault_files() -> Result<Vec<crate::dialog::VaultFileMetadata>, String> {
+    Ok(crate::dialog::discover_vault_files())
 }
 
 #[tauri::command]
@@ -33,7 +53,7 @@ pub fn create_vault(
     password: String,
 ) -> Result<VaultStatus, String> {
     let mut mgr = state.lock().map_err(|e| e.to_string())?;
-    let path_buf = PathBuf::from(&path);
+    let path_buf = crate::dialog::resolve_vault_path(&path);
     mgr.create_vault(&path_buf, &password)
         .map_err(|e| e.to_string())?;
     Ok(mgr.get_status())
@@ -46,7 +66,7 @@ pub fn unlock_vault(
     password: String,
 ) -> Result<VaultStatus, String> {
     let mut mgr = state.lock().map_err(|e| e.to_string())?;
-    let path_buf = PathBuf::from(&path);
+    let path_buf = crate::dialog::resolve_vault_path(&path);
     mgr.unlock_vault(&path_buf, &password)
         .map_err(|e| e.to_string())?;
     Ok(mgr.get_status())
@@ -101,6 +121,55 @@ pub fn batch_import_accounts(
 ) -> Result<usize, String> {
     let mut mgr = state.lock().map_err(|e| e.to_string())?;
     mgr.batch_import_accounts(records).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn batch_set_account_group(
+    state: State<'_, AppState>,
+    account_ids: Vec<String>,
+    group: String,
+) -> Result<usize, String> {
+    let mut mgr = state.lock().map_err(|e| e.to_string())?;
+    mgr.batch_set_account_group(&account_ids, &group)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn rename_account_group(
+    state: State<'_, AppState>,
+    old_group: String,
+    new_group: String,
+) -> Result<usize, String> {
+    let mut mgr = state.lock().map_err(|e| e.to_string())?;
+    mgr.rename_account_group(&old_group, &new_group)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn delete_account_group(
+    state: State<'_, AppState>,
+    group: String,
+) -> Result<usize, String> {
+    let mut mgr = state.lock().map_err(|e| e.to_string())?;
+    mgr.delete_account_group(&group)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn create_group(
+    state: State<'_, AppState>,
+    group: String,
+) -> Result<Vec<String>, String> {
+    let mut mgr = state.lock().map_err(|e| e.to_string())?;
+    mgr.create_group(&group).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn list_groups(
+    state: State<'_, AppState>,
+) -> Result<Vec<String>, String> {
+    let mgr = state.lock().map_err(|e| e.to_string())?;
+    mgr.list_groups().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -183,12 +252,12 @@ pub fn detect_proxy_environment(account_type: Option<String>) -> Result<crate::p
 
 #[tauri::command]
 pub fn switch_clash_node(
-    controller_port: u16,
+    controller_port: Option<u16>,
     secret: Option<String>,
-    group: String,
+    group: Option<String>,
     node: String,
 ) -> Result<(), String> {
-    crate::proxy::execute_switch_clash_node(controller_port, secret.as_deref(), &group, &node)
+    crate::proxy::execute_switch_clash_node(controller_port, secret.as_deref(), group.as_deref(), &node)
 }
 
 #[tauri::command]
@@ -200,8 +269,15 @@ pub fn bind_account_proxy_node(
     locked: bool,
 ) -> Result<GoogleAccount, String> {
     let mut mgr = state.lock().map_err(|e| e.to_string())?;
-    mgr.bind_account_proxy_node(&account_id, &proxy_url, &proxy_node, locked)
-        .map_err(|e| e.to_string())
+    let updated = mgr.bind_account_proxy_node(&account_id, &proxy_url, &proxy_node, locked)
+        .map_err(|e| e.to_string())?;
+
+    // 自动联动并将 Clash 策略组切换映射到选定的目标节点
+    if !proxy_node.trim().is_empty() {
+        let _ = crate::proxy::execute_switch_clash_node_auto(&proxy_node);
+    }
+
+    Ok(updated)
 }
 
 #[tauri::command]
@@ -217,12 +293,12 @@ pub fn set_account_node_lock(
 
 #[tauri::command]
 pub fn register_url_shim() -> Result<String, String> {
-    crate::shim::register_shim_protocol()
+    crate::shim::backup_and_set_as_default_browser()
 }
 
 #[tauri::command]
 pub fn unregister_url_shim() -> Result<String, String> {
-    crate::shim::unregister_shim_protocol()
+    crate::shim::restore_default_browser()
 }
 
 #[tauri::command]
@@ -261,4 +337,14 @@ pub fn get_log_stats() -> Result<serde_json::Value, String> {
         "size_mb": format!("{:.2} MB", size as f64 / (1024.0 * 1024.0)),
         "exists": path.exists()
     }))
+}
+
+#[tauri::command]
+pub fn export_diagnostic_report() -> Result<String, String> {
+    Ok(crate::logger::generate_diagnostic_report())
+}
+
+#[tauri::command]
+pub fn get_app_version_info() -> Result<crate::version::AppVersionInfo, String> {
+    Ok(crate::version::get_version_info())
 }

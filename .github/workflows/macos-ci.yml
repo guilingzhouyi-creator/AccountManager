@@ -1,0 +1,41 @@
+name: macOS Build & Test CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  test-and-build-macos:
+    runs-on: macos-14
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - name: Install Frontend Dependencies
+        run: npm install
+
+      - name: Run Frontend Tests
+        run: npm test
+
+      - name: Run Rust Core Tests on Real macOS
+        run: cargo test --no-default-features --manifest-path src-tauri/Cargo.toml
+
+      - name: Build Frontend Dist
+        run: npm run build
+
+      - name: Check macOS Desktop Build
+        run: cargo check --manifest-path src-tauri/Cargo.toml
+

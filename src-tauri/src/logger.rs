@@ -445,6 +445,80 @@ pub fn open_log_directory() -> Result<(), String> {
     Ok(())
 }
 
+/// 生成商业规范级系统诊断报告包（包含脱敏日志与环境参数）
+pub fn generate_diagnostic_report() -> String {
+    let now = get_timestamp_string();
+    let mut report = String::with_capacity(32 * 1024);
+
+    report.push_str("================================================================================\n");
+    report.push_str("          GOOGLE ACCOUNT MANAGER - ENTERPRISE DIAGNOSTIC REPORT         \n");
+    report.push_str("================================================================================\n\n");
+    report.push_str(&format!("Generated Time: {}\n", now));
+    let ver_info = crate::version::get_version_info();
+    report.push_str(&format!("App Version: {} (Base: {})\n", ver_info.formatted_version, ver_info.version));
+    report.push_str(&format!("Git Commit: {}\n", ver_info.git_hash));
+    report.push_str(&format!("Build Timestamp: {}\n", ver_info.build_time));
+    report.push_str(&format!("Vault Schema Version: v{}\n", ver_info.vault_schema_version));
+    report.push_str(&format!("Container Version: v{}\n", ver_info.container_version));
+    report.push_str(&format!("Platform: {} (Suffix: '{}')\n", ver_info.platform, ver_info.platform_suffix));
+    report.push_str(&format!("Capabilities: {}\n", ver_info.capabilities.join(", ")));
+    report.push_str(&format!("Process ID: {}\n", std::process::id()));
+
+    // System Environment
+    report.push_str("\n--- [SYSTEM ENVIRONMENT] ---\n");
+    report.push_str(&format!("Target OS: {}\n", std::env::consts::OS));
+    report.push_str(&format!("Target Arch: {}\n", std::env::consts::ARCH));
+
+    #[cfg(target_os = "windows")]
+    {
+        let win_dir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
+        report.push_str(&format!("Windows Directory: {}\n", win_dir));
+    }
+
+    // Detected Browser Executable
+    report.push_str("\n--- [BROWSER RUNTIME] ---\n");
+    match crate::browser::find_chromium_executable() {
+        Some(p) => report.push_str(&format!("Detected Chromium Browser: {}\n", p.display())),
+        None => report.push_str("Detected Chromium Browser: NONE (Not found)\n"),
+    }
+    match crate::browser::get_system_default_browser() {
+        Some(p) => report.push_str(&format!("System Default Browser: {}\n", p.display())),
+        None => report.push_str("System Default Browser: Unresolved\n"),
+    }
+
+    // Agy Studio Integration Status
+    report.push_str("\n--- [AGY STUDIO INTEGRATION] ---\n");
+    let is_agy_running = crate::shim::is_process_running("Antigravity Studio.exe")
+        || crate::shim::is_process_running("Antigravity Studio")
+        || crate::shim::is_process_running("Antigravity");
+    report.push_str(&format!("Antigravity Studio Running: {}\n", is_agy_running));
+    let pending_oauth = crate::server::get_pending_oauth_url();
+    report.push_str(&format!("Has Pending OAuth Request: {}\n", pending_oauth.is_some()));
+    if let Some(url) = pending_oauth {
+        report.push_str(&format!("Pending OAuth Target: {}\n", sanitize_sensitive_data(&url)));
+    }
+
+    // Local Storage & Log Stats
+    report.push_str("\n--- [LOGGING & STORAGE HEALTH] ---\n");
+    let log_path = default_log_path();
+    report.push_str(&format!("Log File Path: {}\n", log_path.display()));
+    let log_size = fs::metadata(&log_path).map(|m| m.len()).unwrap_or(0);
+    report.push_str(&format!("Log File Size: {} bytes ({:.2} MB)\n", log_size, (log_size as f64) / (1024.0 * 1024.0)));
+
+    // Recent Tail Logs (Up to 500 lines)
+    report.push_str("\n================================================================================\n");
+    report.push_str("                       RECENT SANITIZED RUNTIME LOGS                            \n");
+    report.push_str("================================================================================\n\n");
+    let recent = read_recent_logs(500);
+    for line in recent {
+        report.push_str(&line);
+        report.push('\n');
+    }
+
+    report.push_str("\n--- END OF DIAGNOSTIC REPORT ---\n");
+    report
+}
+
 #[macro_export]
 macro_rules! log_info {
     ($($arg:tt)*) => {

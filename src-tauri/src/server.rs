@@ -208,18 +208,45 @@ fn handle_api_request(
             send_json_response(stream, 200, &mgr.get_status());
         }
         "/api/get_default_vault_path" => {
-            let p = get_default_vault_file_path();
+            let p = crate::dialog::get_default_vault_path_buf();
             send_json_response(stream, 200, &p.to_string_lossy().to_string());
+        }
+        "/api/pick_vault_file" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let initial_dir = val.get("initial_dir").or_else(|| val.get("initialDir")).and_then(|v| v.as_str());
+            let selected = crate::dialog::pick_vault_file_dialog(initial_dir);
+            send_json_response(stream, 200, &selected);
+        }
+        "/api/save_vault_file" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let def_name = val.get("default_name").or_else(|| val.get("defaultName")).and_then(|v| v.as_str());
+            let initial_dir = val.get("initial_dir").or_else(|| val.get("initialDir")).and_then(|v| v.as_str());
+            let selected = crate::dialog::save_vault_file_dialog(def_name, initial_dir);
+            send_json_response(stream, 200, &selected);
+        }
+        "/api/get_vault_metadata" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let path_str = val.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            let meta = crate::dialog::get_vault_file_metadata(path_str);
+            send_json_response(stream, 200, &meta);
+        }
+        "/api/reveal_vault_in_explorer" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let path_str = val.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            match crate::dialog::reveal_in_explorer(path_str) {
+                Ok(()) => send_json_response(stream, 200, &serde_json::json!({ "ok": true })),
+                Err(e) => send_error_response(stream, 400, &e),
+            }
+        }
+        "/api/list_discovered_vault_files" => {
+            let files = crate::dialog::discover_vault_files();
+            send_json_response(stream, 200, &files);
         }
         "/api/create_vault" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let p_str = val.get("path").and_then(|v| v.as_str()).unwrap_or("");
             let pwd = val.get("password").and_then(|v| v.as_str()).unwrap_or("");
-            let p = if p_str.trim().is_empty() {
-                get_default_vault_file_path()
-            } else {
-                PathBuf::from(p_str.trim())
-            };
+            let p = crate::dialog::resolve_vault_path(p_str);
             let mut mgr = vault.lock().unwrap();
             match mgr.create_vault(&p, pwd) {
                 Ok(()) => send_json_response(stream, 200, &mgr.get_status()),
@@ -230,11 +257,7 @@ fn handle_api_request(
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let p_str = val.get("path").and_then(|v| v.as_str()).unwrap_or("");
             let pwd = val.get("password").and_then(|v| v.as_str()).unwrap_or("");
-            let p = if p_str.trim().is_empty() {
-                get_default_vault_file_path()
-            } else {
-                PathBuf::from(p_str.trim())
-            };
+            let p = crate::dialog::resolve_vault_path(p_str);
             let mut mgr = vault.lock().unwrap();
             match mgr.unlock_vault(&p, pwd) {
                 Ok(_) => send_json_response(stream, 200, &mgr.get_status()),
@@ -304,6 +327,60 @@ fn handle_api_request(
                 Err(e) => send_error_response(stream, 400, &format!("Invalid batch data: {}", e)),
             }
         }
+        "/api/batch_set_account_group" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let ids: Vec<String> = val.get("account_ids")
+                .or_else(|| val.get("accountIds"))
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or_default();
+            let group = val.get("group").and_then(|v| v.as_str()).unwrap_or("");
+            let mut mgr = vault.lock().unwrap();
+            match mgr.batch_set_account_group(&ids, group) {
+                Ok(count) => send_json_response(stream, 200, &count),
+                Err(e) => send_error_response(stream, 400, &e.to_string()),
+            }
+        }
+        "/api/rename_account_group" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let old_group = val.get("old_group")
+                .or_else(|| val.get("oldGroup"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let new_group = val.get("new_group")
+                .or_else(|| val.get("newGroup"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let mut mgr = vault.lock().unwrap();
+            match mgr.rename_account_group(old_group, new_group) {
+                Ok(count) => send_json_response(stream, 200, &count),
+                Err(e) => send_error_response(stream, 400, &e.to_string()),
+            }
+        }
+        "/api/delete_account_group" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let group = val.get("group").and_then(|v| v.as_str()).unwrap_or("");
+            let mut mgr = vault.lock().unwrap();
+            match mgr.delete_account_group(group) {
+                Ok(count) => send_json_response(stream, 200, &count),
+                Err(e) => send_error_response(stream, 400, &e.to_string()),
+            }
+        }
+        "/api/create_group" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let group = val.get("group").and_then(|v| v.as_str()).unwrap_or("");
+            let mut mgr = vault.lock().unwrap();
+            match mgr.create_group(group) {
+                Ok(groups) => send_json_response(stream, 200, &groups),
+                Err(e) => send_error_response(stream, 400, &e.to_string()),
+            }
+        }
+        "/api/list_groups" => {
+            let mgr = vault.lock().unwrap();
+            match mgr.list_groups() {
+                Ok(groups) => send_json_response(stream, 200, &groups),
+                Err(e) => send_error_response(stream, 400, &e.to_string()),
+            }
+        }
         "/api/export_accounts_text" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let acc_type = val.get("account_type").and_then(|v| v.as_str()).unwrap_or("");
@@ -340,7 +417,10 @@ fn handle_api_request(
         "/api/launch_browser" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let acc_val = val.get("account").unwrap_or(&val);
-            let target_url = val.get("target_url").and_then(|v| v.as_str());
+            let target_url = val
+                .get("target_url")
+                .or_else(|| val.get("targetUrl"))
+                .and_then(|v| v.as_str());
             match serde_json::from_value::<GoogleAccount>(acc_val.clone()) {
                 Ok(acc) => {
                     let home = std::env::var("USERPROFILE")
@@ -397,14 +477,18 @@ fn handle_api_request(
                 "has_pending_oauth": crate::server::get_pending_oauth_url().is_some()
             }));
         }
+        "/api/version" => {
+            let info = crate::version::get_version_info();
+            send_json_response(stream, 200, &serde_json::to_value(&info).unwrap_or_default());
+        }
         "/api/register_url_shim" => {
-            match crate::shim::register_shim_protocol() {
+            match crate::shim::backup_and_set_as_default_browser() {
                 Ok(msg) => send_json_response(stream, 200, &serde_json::json!({ "ok": true, "message": msg })),
                 Err(e) => send_error_response(stream, 500, &e),
             }
         }
         "/api/unregister_url_shim" => {
-            match crate::shim::unregister_shim_protocol() {
+            match crate::shim::restore_default_browser() {
                 Ok(msg) => send_json_response(stream, 200, &serde_json::json!({ "ok": true, "message": msg })),
                 Err(e) => send_error_response(stream, 500, &e),
             }
@@ -435,20 +519,26 @@ fn handle_api_request(
             let secret = val.get("secret").and_then(|v| v.as_str());
             let group = val.get("group").and_then(|v| v.as_str()).unwrap_or("");
             let node = val.get("node").and_then(|v| v.as_str()).unwrap_or("");
-            match crate::proxy::execute_switch_clash_node(port, secret, group, node) {
+            let group_opt = if group.is_empty() { None } else { Some(group) };
+            match crate::proxy::execute_switch_clash_node(Some(port), secret, group_opt, node) {
                 Ok(()) => send_json_response(stream, 200, &serde_json::json!({ "ok": true })),
                 Err(e) => send_error_response(stream, 400, &e),
             }
         }
         "/api/bind_account_proxy_node" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
-            let id = val.get("account_id").and_then(|v| v.as_str()).unwrap_or("");
-            let p_url = val.get("proxy_url").and_then(|v| v.as_str()).unwrap_or("");
-            let p_node = val.get("proxy_node").and_then(|v| v.as_str()).unwrap_or("");
+            let id = val.get("account_id").or_else(|| val.get("accountId")).and_then(|v| v.as_str()).unwrap_or("");
+            let p_url = val.get("proxy_url").or_else(|| val.get("proxyUrl")).and_then(|v| v.as_str()).unwrap_or("");
+            let p_node = val.get("proxy_node").or_else(|| val.get("proxyNode")).and_then(|v| v.as_str()).unwrap_or("");
             let locked = val.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
             let mut mgr = vault.lock().unwrap();
             match mgr.bind_account_proxy_node(id, p_url, p_node, locked) {
-                Ok(acc) => send_json_response(stream, 200, &acc),
+                Ok(acc) => {
+                    if !p_node.trim().is_empty() {
+                        let _ = crate::proxy::execute_switch_clash_node_auto(p_node);
+                    }
+                    send_json_response(stream, 200, &acc)
+                }
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
             }
         }
@@ -488,6 +578,13 @@ fn handle_api_request(
                 "size_bytes": size,
                 "size_mb": format!("{:.2} MB", size as f64 / (1024.0 * 1024.0)),
                 "exists": path.exists()
+            }));
+        }
+        "/api/export_diagnostic_report" => {
+            let report = crate::logger::generate_diagnostic_report();
+            send_json_response(stream, 200, &serde_json::json!({
+                "ok": true,
+                "report": report
             }));
         }
         _ => {

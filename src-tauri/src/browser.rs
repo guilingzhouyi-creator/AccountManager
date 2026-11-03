@@ -357,6 +357,60 @@ pub fn get_windows_default_browser() -> Option<PathBuf> {
     None
 }
 
+pub fn get_system_default_browser() -> Option<PathBuf> {
+    #[cfg(target_os = "windows")]
+    {
+        get_windows_default_browser()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        get_macos_default_browser()
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        None
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn get_macos_default_browser() -> Option<PathBuf> {
+    if let Ok(output) = std::process::Command::new("osascript")
+        .arg("-e")
+        .arg("tell application \"System Events\" to return name of default application of (URL \"http://www.google.com\")")
+        .output()
+    {
+        if output.status.success() {
+            let app_name = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            if !app_name.is_empty() {
+                let clean_name = app_name.trim_end_matches(".app");
+                let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+                let candidate_dirs = [
+                    format!("/Applications/{}.app/Contents/MacOS", clean_name),
+                    format!("{}/Applications/{}.app/Contents/MacOS", home, clean_name),
+                ];
+                for dir_str in &candidate_dirs {
+                    let dir = Path::new(dir_str);
+                    if dir.is_dir() {
+                        let direct_bin = dir.join(clean_name);
+                        if direct_bin.is_file() {
+                            return Some(direct_bin);
+                        }
+                        if let Ok(entries) = std::fs::read_dir(dir) {
+                            for entry in entries.flatten() {
+                                let p = entry.path();
+                                if p.is_file() {
+                                    return Some(p);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 pub fn find_chromium_executable() -> Option<PathBuf> {
     if let Ok(env_path) = std::env::var("GOOGLE_ACCOUNT_BROWSER_PATH") {
         let p = PathBuf::from(env_path.trim());
@@ -421,7 +475,65 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
         }
     }
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        // 1. 尝试探测 macOS 默认浏览器
+        if let Some(default_browser) = get_macos_default_browser() {
+            let lower = default_browser.to_string_lossy().to_lowercase();
+            if lower.contains("chrome") || lower.contains("edge") || lower.contains("brave") || lower.contains("arc") || lower.contains("chromium") || lower.contains("vivaldi") || lower.contains("opera") {
+                log_info!("[BROWSER] 🎯 成功探测并优先选用 macOS 默认浏览器: {}", default_browser.display());
+                return Some(default_browser);
+            } else {
+                log_info!("[BROWSER] ℹ️ 检测到 macOS 默认浏览器为 {} (WebKit/Gecko 内核，非 Chromium)，指纹沙箱需使用 Chromium，正在自动寻找已安装的 Chrome/Edge/Brave/Arc...", default_browser.display());
+            }
+        }
+
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+        let mac_candidates = [
+            // 系统级别 /Applications
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome".to_string(),
+            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge".to_string(),
+            "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser".to_string(),
+            "/Applications/Arc.app/Contents/MacOS/Arc".to_string(),
+            "/Applications/Chromium.app/Contents/MacOS/Chromium".to_string(),
+            "/Applications/Vivaldi.app/Contents/MacOS/Vivaldi".to_string(),
+            "/Applications/Opera.app/Contents/MacOS/Opera".to_string(),
+            "/Applications/Opera GX.app/Contents/MacOS/Opera GX".to_string(),
+            // 用户级别 ~/Applications
+            format!("{}/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", home),
+            format!("{}/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", home),
+            format!("{}/Applications/Brave Browser.app/Contents/MacOS/Brave Browser", home),
+            format!("{}/Applications/Arc.app/Contents/MacOS/Arc", home),
+            format!("{}/Applications/Chromium.app/Contents/MacOS/Chromium", home),
+            format!("{}/Applications/Opera.app/Contents/MacOS/Opera", home),
+            format!("{}/Applications/Opera GX.app/Contents/MacOS/Opera GX", home),
+        ];
+
+        for cand in &mac_candidates {
+            let p = PathBuf::from(cand);
+            if p.is_file() {
+                log_info!("[BROWSER] 选用 macOS Chromium 浏览器: {}", p.display());
+                return Some(p);
+            }
+        }
+
+        // 备用：which 查找命令行已链接的 binary
+        for bin in &["google-chrome", "chrome", "msedge", "brave-browser", "chromium"] {
+            if let Ok(out) = std::process::Command::new("which").arg(bin).output() {
+                if out.status.success() {
+                    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                    if !s.is_empty() {
+                        let p = PathBuf::from(s);
+                        if p.exists() {
+                            return Some(p);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
     {
         for bin in &["msedge", "google-chrome", "google-chrome-stable", "chrome", "brave-browser", "chromium"] {
             if let Ok(out) = std::process::Command::new("which").arg(bin).output() {
@@ -450,6 +562,15 @@ pub fn sync_browser_password_vault(profile_dir: &Path, exe_path: &Path) {
             Some(base.join("Microsoft").join("Edge").join("User Data"))
         } else if is_chrome {
             Some(base.join("Google").join("Chrome").join("User Data"))
+        } else {
+            None
+        }
+    } else if let Ok(home) = std::env::var("HOME") {
+        let app_support = PathBuf::from(home).join("Library").join("Application Support");
+        if is_edge {
+            Some(app_support.join("Microsoft Edge"))
+        } else if is_chrome {
+            Some(app_support.join("Google").join("Chrome"))
         } else {
             None
         }
@@ -515,6 +636,16 @@ pub fn build_browser_launch_args_with_url(
     exe_path: &Path,
     target_url_override: Option<&str>,
 ) -> Vec<String> {
+    build_browser_launch_args_with_url_and_geo(account, profile_dir, exe_path, target_url_override, None)
+}
+
+pub fn build_browser_launch_args_with_url_and_geo(
+    account: &AccountEntity,
+    profile_dir: &Path,
+    exe_path: &Path,
+    target_url_override: Option<&str>,
+    pre_resolved_geo: Option<&GeoProfile>,
+) -> Vec<String> {
     let ext_dir = profile_dir.join("fp_ext");
     let fp = generate_fingerprint_config(
         &account.id,
@@ -525,7 +656,14 @@ pub fn build_browser_launch_args_with_url(
         "",
     );
 
-    let geo = resolve_geo_profile(account);
+    let resolved_geo;
+    let geo = match pre_resolved_geo {
+        Some(g) => g,
+        None => {
+            resolved_geo = resolve_geo_profile(account);
+            &resolved_geo
+        }
+    };
 
     let mut target_url = target_url_override
         .map(|s| s.to_string())
@@ -534,7 +672,23 @@ pub fn build_browser_launch_args_with_url(
     // 对 Google 登录与 OAuth 授权页面，若无 hl 参数则智能对齐出口语言 (例如 hl=zh-TW)，确保页面呈现原生繁体
     if (target_url.contains("accounts.google.com") || target_url.contains("myaccount.google.com")) && !target_url.contains("hl=") {
         let sep = if target_url.contains('?') { "&" } else { "?" };
-        target_url = format!("{}{}{}hl={}", target_url, sep, "", geo.lang_code);
+        target_url = format!("{}{}hl={}", target_url, sep, geo.lang_code);
+    }
+
+    // 对 OAuth 认证链，自动将所选账号的邮箱追加为 login_hint，确保登录后精准预选目标账号并直达对应授权许可页
+    if (target_url.contains("accounts.google.com/o/oauth2") || target_url.contains("/oauth2/"))
+        && !target_url.contains("login_hint=")
+        && !account.account_email.trim().is_empty()
+    {
+        let sep = if target_url.contains('?') { "&" } else { "?" };
+        let mut encoded = String::new();
+        for b in account.account_email.trim().bytes() {
+            match b {
+                b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' => encoded.push(b as char),
+                _ => encoded.push_str(&format!("%{:02X}", b)),
+            }
+        }
+        target_url = format!("{}{}login_hint={}", target_url, sep, encoded);
     }
 
     let mut args = vec![
@@ -579,6 +733,14 @@ pub fn build_browser_launch_args_with_url(
 }
 
 pub fn prepare_profile_dir(data_dir: &Path, account: &AccountEntity) -> Result<PathBuf, String> {
+    prepare_profile_dir_with_geo(data_dir, account, None)
+}
+
+pub fn prepare_profile_dir_with_geo(
+    data_dir: &Path,
+    account: &AccountEntity,
+    pre_resolved_geo: Option<&GeoProfile>,
+) -> Result<PathBuf, String> {
     let clean_id: String = account
         .id
         .chars()
@@ -598,7 +760,14 @@ pub fn prepare_profile_dir(data_dir: &Path, account: &AccountEntity) -> Result<P
         "",
     );
 
-    let geo = resolve_geo_profile(account);
+    let resolved_geo;
+    let geo = match pre_resolved_geo {
+        Some(g) => g,
+        None => {
+            resolved_geo = resolve_geo_profile(account);
+            &resolved_geo
+        }
+    };
 
     // 0. 写入/更新 Default/Preferences 配置（语言首选项、WebRTC 本地策略）
     let default_dir = profile_dir.join("Default");
@@ -742,6 +911,25 @@ pub fn launch_account_browser(account: &AccountEntity, data_dir: &Path) -> Resul
     launch_account_browser_with_url(account, data_dir, None)
 }
 
+pub fn get_missing_browser_error_message() -> String {
+    #[cfg(target_os = "macos")]
+    {
+        if Path::new("/Applications/Safari.app").exists() {
+            "未检测到兼容的 Chromium 内核浏览器。系统检测到当前安装了 Safari，但由于 Safari 采用 WebKit 引擎，不支持指纹沙箱隔离（--user-data-dir 与独立扩展注入）。请安装 Google Chrome、Microsoft Edge、Brave 或 Arc 等 Chromium 内核浏览器后重试。".to_string()
+        } else {
+            "未检测到已安装的 Chromium 浏览器（Google Chrome、Microsoft Edge、Brave、Arc 等），独立指纹沙箱需要 Chromium 内核支持，请先安装对应浏览器。".to_string()
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        "未检测到已安装的 Microsoft Edge、Google Chrome 或其他 Chromium 内核浏览器，请先安装对应浏览器或通过环境变量 GOOGLE_ACCOUNT_BROWSER_PATH 配置路径。".to_string()
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        "未检测到已安装的 Google Chrome、Chromium 或 Edge 浏览器，请先安装对应软件包。".to_string()
+    }
+}
+
 pub fn launch_account_browser_with_url(
     account: &AccountEntity,
     data_dir: &Path,
@@ -772,14 +960,16 @@ pub fn launch_account_browser_with_url(
 
     let exe = find_chromium_executable()
         .ok_or_else(|| {
-            let msg = "未检测到已安装的 Chrome 或 Edge 浏览器，请先安装或配置路径".to_string();
+            let msg = get_missing_browser_error_message();
             log_error!("[BROWSER] {}", msg);
             msg
         })?;
 
-    let profile_dir = prepare_profile_dir(data_dir, &effective_acc)?;
+    // 单一解析 GeoIP 特征并复用，杜绝重复外部网络探测
+    let geo = resolve_geo_profile(&effective_acc);
+    let profile_dir = prepare_profile_dir_with_geo(data_dir, &effective_acc, Some(&geo))?;
     sync_browser_password_vault(&profile_dir, &exe);
-    let args = build_browser_launch_args_with_url(&effective_acc, &profile_dir, &exe, target_url_override);
+    let args = build_browser_launch_args_with_url_and_geo(&effective_acc, &profile_dir, &exe, target_url_override, Some(&geo));
 
     let fp = generate_fingerprint_config(
         &effective_acc.id,
@@ -801,6 +991,11 @@ pub fn launch_account_browser_with_url(
         target_url
     );
     log_debug!("[BROWSER] 完整命令行参数: {:?}", args);
+
+    // 启动前联动：若账号指定了代理节点，自动尝试将本地 Clash 策略组对齐切换至目标节点
+    if !effective_acc.proxy_node.trim().is_empty() {
+        let _ = crate::proxy::execute_switch_clash_node_auto(&effective_acc.proxy_node);
+    }
 
     let mut cmd = std::process::Command::new(&exe);
     cmd.args(&args[1..]);
@@ -957,5 +1152,25 @@ mod tests {
         assert!(p.exists());
         let lower = p.to_string_lossy().to_lowercase();
         assert!(lower.contains("edge") || lower.contains("chrome") || lower.contains("chromium") || lower.contains("brave"));
+    }
+
+    #[test]
+    fn test_oauth_url_args_with_login_hint() {
+        let account = AccountEntity {
+            id: "test-oauth-id".into(),
+            account_email: "developer.test@gmail.com".into(),
+            account_type: "Google".into(),
+            ..Default::default()
+        };
+        let dummy_profile = Path::new("C:\\temp\\dummy_profile");
+        let dummy_exe = Path::new("C:\\dummy\\msedge.exe");
+        let oauth_url = "https://accounts.google.com/o/oauth2/v2/auth?client_id=123&redirect_uri=http://127.0.0.1:41321/cb&response_type=code";
+
+        let args = build_browser_launch_args_with_url(&account, dummy_profile, dummy_exe, Some(oauth_url));
+        let final_url = args.last().unwrap();
+
+        assert!(final_url.contains("accounts.google.com/o/oauth2/v2/auth"));
+        assert!(final_url.contains("login_hint=developer.test%40gmail.com"));
+        assert!(final_url.contains("hl="));
     }
 }
