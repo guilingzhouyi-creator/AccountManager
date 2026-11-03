@@ -14,15 +14,15 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Node.js (v22 for native TypeScript strip-types)
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Setup Rust Toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
 
       - name: Install Frontend Dependencies
         run: npm install
@@ -33,9 +33,17 @@ jobs:
       - name: Run Rust Core Tests on Real macOS
         run: cargo test --no-default-features --manifest-path src-tauri/Cargo.toml
 
+      - name: Test Platform Slicing Engine
+        run: npm run slice:all
+
+      - name: Test Sliced macOS Source Package
+        run: cargo test --no-default-features --manifest-path dist-packages/source-macos/src-tauri/Cargo.toml
+
       - name: Build Frontend Dist
         run: npm run build
 
-      - name: Check macOS Desktop Build
-        run: cargo check --manifest-path src-tauri/Cargo.toml
-
+      - name: Check macOS Universal Targets
+        run: |
+          cargo check --bins --target aarch64-apple-darwin --manifest-path src-tauri/Cargo.toml --no-default-features
+          cargo check --bins --target x86_64-apple-darwin --manifest-path src-tauri/Cargo.toml --no-default-features
+          cargo check --manifest-path dist-packages/source-macos/src-tauri/Cargo.toml --no-default-features

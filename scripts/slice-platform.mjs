@@ -206,7 +206,8 @@ tauri-winres = "0.3"
       "active": true,
       "targets": "all",
       "icon": [
-        "icons/icon.ico"
+        "icons/icon.ico",
+        "icons/icon.png"
       ]
     }
   };
@@ -471,7 +472,8 @@ fn main() {
       "active": true,
       "targets": ["app", "dmg"],
       "icon": [
-        "icons/icon.ico"
+        "icons/icon.ico",
+        "icons/icon.png"
       ],
       "macOS": {
         "minimumSystemVersion": "10.15"
