@@ -11,11 +11,53 @@ const loading = ref(false);
 const autoRefresh = ref(false);
 const searchQuery = ref('');
 const levelFilter = ref<'ALL' | 'ERROR' | 'WARN' | 'INFO' | 'DEBUG'>('ALL');
+const moduleFilter = ref<'ALL' | 'OAUTH' | 'BROWSER' | 'PROXY' | 'VAULT' | 'SYSTEM' | 'FE'>('ALL');
 const autoScroll = ref(true);
 const logContainer = ref<HTMLDivElement | null>(null);
 const logStats = ref<{ path: string; size_mb: string; exists: boolean } | null>(null);
 const copiedNotice = ref(false);
+const copiedLineIndex = ref<number | null>(null);
+const exportingDiag = ref(false);
 let refreshTimer: number | null = null;
+let copiedLineTimer: number | null = null;
+
+const errorCount = computed(() => {
+  return logs.value.filter((l) => l.includes('[ERROR]') || l.includes('FATAL')).length;
+});
+
+const warnCount = computed(() => {
+  return logs.value.filter((l) => l.includes('[WARN ]') || l.includes('[WARN]')).length;
+});
+
+const copySingleLine = async (line: string, index: number) => {
+  try {
+    await navigator.clipboard.writeText(line);
+    copiedLineIndex.value = index;
+    if (copiedLineTimer) clearTimeout(copiedLineTimer);
+    copiedLineTimer = window.setTimeout(() => {
+      copiedLineIndex.value = null;
+    }, 1500);
+  } catch (_) {}
+};
+
+const handleExportDiagnostic = async () => {
+  exportingDiag.value = true;
+  try {
+    const reportText = await api.exportDiagnosticReport();
+    const blob = new Blob([reportText], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const nowStr = new Date().toISOString().slice(0, 19).replace(/[:.]/g, '-');
+    a.href = url;
+    a.download = `google_account_manager_diagnostic_${nowStr}.log`;
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch (err: unknown) {
+    alert(err instanceof Error ? err.message : String(err));
+  } finally {
+    exportingDiag.value = false;
+  }
+};
 
 const fetchLogs = async () => {
   loading.value = true;
@@ -90,6 +132,14 @@ const filteredLogs = computed(() => {
     const targetTag = `[${levelFilter.value.padEnd(5, ' ')}]`;
     list = list.filter((l) => l.includes(targetTag) || l.includes(`[${levelFilter.value}]`));
   }
+  if (moduleFilter.value !== 'ALL') {
+    const modTag = `[${moduleFilter.value}]`;
+    if (moduleFilter.value === 'SYSTEM') {
+      list = list.filter((l) => l.includes('[SYSTEM]') || l.includes('[SHIM]') || l.includes('[WATCHER]') || l.includes('[MAIN]'));
+    } else {
+      list = list.filter((l) => l.includes(modTag));
+    }
+  }
   if (searchQuery.value.trim()) {
     const q = searchQuery.value.toLowerCase().trim();
     list = list.filter((l) => l.toLowerCase().includes(q));
@@ -139,11 +189,24 @@ onUnmounted(() => {
           <div class="filter-group">
             <span class="filter-label">级别:</span>
             <select v-model="levelFilter" class="select-input">
-              <option value="ALL">全部 (All)</option>
+              <option value="ALL">全部级别 (All)</option>
               <option value="ERROR">🔴 错误 (ERROR)</option>
               <option value="WARN">🟠 警告 (WARN)</option>
               <option value="INFO">🔵 信息 (INFO)</option>
               <option value="DEBUG">🟣 调试 (DEBUG)</option>
+            </select>
+          </div>
+
+          <div class="filter-group">
+            <span class="filter-label">模块:</span>
+            <select v-model="moduleFilter" class="select-input">
+              <option value="ALL">全部模块 (All)</option>
+              <option value="OAUTH">🛡️ OAuth 链路</option>
+              <option value="BROWSER">🌐 指纹浏览器</option>
+              <option value="PROXY">⚡ 代理链路</option>
+              <option value="VAULT">🔒 保险箱安全</option>
+              <option value="SYSTEM">💻 系统底层</option>
+              <option value="FE">🎨 前端操作</option>
             </select>
           </div>
 
@@ -177,6 +240,15 @@ onUnmounted(() => {
             📂 打开目录
           </button>
 
+          <button
+            class="btn-tool primary"
+            :disabled="exportingDiag"
+            @click="handleExportDiagnostic"
+            title="一键打包系统运行环境与脱敏日志并保存为排障文件"
+          >
+            {{ exportingDiag ? '生成中...' : '📦 导出排障报告' }}
+          </button>
+
           <button class="btn-tool" @click="handleCopyAll" title="复制当前视图中所有日志">
             {{ copiedNotice ? '✅ 已复制!' : '📋 一键复制' }}
           </button>
@@ -189,7 +261,29 @@ onUnmounted(() => {
 
       <!-- 日志主体控制区 -->
       <div class="log-status-bar">
-        <span class="line-count-badge">显示 <strong>{{ filteredLogs.length }}</strong> / 总共 {{ logs.length }} 行日志</span>
+        <div class="status-metrics">
+          <span class="line-count-badge">显示 <strong>{{ filteredLogs.length }}</strong> / {{ logs.length }} 行</span>
+          <button
+            v-if="errorCount > 0"
+            type="button"
+            class="metric-pill error"
+            :class="{ active: levelFilter === 'ERROR' }"
+            @click="levelFilter = levelFilter === 'ERROR' ? 'ALL' : 'ERROR'"
+            title="点击切换仅显示 ERROR 错误日志"
+          >
+            🔴 {{ errorCount }} 错误
+          </button>
+          <button
+            v-if="warnCount > 0"
+            type="button"
+            class="metric-pill warn"
+            :class="{ active: levelFilter === 'WARN' }"
+            @click="levelFilter = levelFilter === 'WARN' ? 'ALL' : 'WARN'"
+            title="点击切换仅显示 WARN 警告日志"
+          >
+            🟠 {{ warnCount }} 警告
+          </button>
+        </div>
         <label class="auto-scroll-checkbox">
           <input type="checkbox" v-model="autoScroll" />
           <span>随新日志滚动到底部</span>
@@ -207,9 +301,12 @@ onUnmounted(() => {
           :key="index"
           class="log-line"
           :class="getLineClass(line)"
+          @click="copySingleLine(line, index)"
+          title="点击复制此行日志"
         >
           <span class="line-no">{{ index + 1 }}</span>
           <span class="line-text">{{ line }}</span>
+          <span v-if="copiedLineIndex === index" class="copy-tag-tip">已复制</span>
         </div>
       </div>
 
@@ -243,7 +340,7 @@ onUnmounted(() => {
 
 .log-modal-content {
   background: #0d1117;
-  border: 1px solid #30363d;
+  border: 1px solid rgba(51, 65, 85, 0.6);
   border-radius: 12px;
   width: 1000px;
   max-width: 95vw;
@@ -425,6 +522,16 @@ onUnmounted(() => {
   color: #fff;
 }
 
+.btn-tool.primary {
+  background: #0284c7;
+  border-color: #0369a1;
+  color: #ffffff;
+  font-weight: 600;
+}
+.btn-tool.primary:hover:not(:disabled) {
+  background: #0369a1;
+}
+
 .log-status-bar {
   display: flex;
   align-items: center;
@@ -434,6 +541,50 @@ onUnmounted(() => {
   border-bottom: 1px solid #21262d;
   font-size: 12px;
   color: #8b949e;
+}
+
+.status-metrics {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.metric-pill {
+  border: none;
+  border-radius: 10px;
+  padding: 1px 8px;
+  font-size: 11px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.metric-pill.error {
+  background: rgba(248, 81, 73, 0.15);
+  color: #ff7b72;
+  border: 1px solid rgba(248, 81, 73, 0.3);
+}
+.metric-pill.error:hover,
+.metric-pill.error.active {
+  background: #da3633;
+  color: #fff;
+}
+.metric-pill.warn {
+  background: rgba(210, 153, 34, 0.15);
+  color: #d29922;
+  border: 1px solid rgba(210, 153, 34, 0.3);
+}
+.metric-pill.warn:hover,
+.metric-pill.warn.active {
+  background: #9e6a03;
+  color: #fff;
+}
+
+.copy-tag-tip {
+  font-size: 10px;
+  background: #238636;
+  color: #fff;
+  padding: 0 6px;
+  border-radius: 4px;
+  margin-left: 8px;
 }
 
 .auto-scroll-checkbox {
@@ -467,8 +618,11 @@ onUnmounted(() => {
 .log-line {
   display: flex;
   gap: 12px;
-  padding: 2px 0;
+  padding: 2px 4px;
   border-radius: 3px;
+  cursor: pointer;
+  align-items: baseline;
+  transition: background 0.1s ease;
 }
 
 .log-line:hover {

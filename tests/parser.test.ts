@@ -118,3 +118,11 @@ acc3@openai.com----p3----HXDMVJECJJWSRB3HWIZR4IFUGFTMXBOZ
   assert.equal(records[1].account_email, 'acc2@gmail.com');
   assert.equal(records[2].account_email, 'acc3@openai.com');
 });
+
+test('parseSingleLine extracts custom group tag indicator', () => {
+  const line = 'dev@gmail.com----pwd123----rec@mail.com----JBSWY3DPEHPK3PXP----[分组:开发测试]';
+  const rec = parseSingleLine(line);
+  assert.ok(rec);
+  assert.equal(rec.account_email, 'dev@gmail.com');
+  assert.equal(rec.group, '开发测试');
+});

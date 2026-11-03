@@ -36,6 +36,15 @@ user@gmail.com----pwd123----recovery@outlook.com----JBSWY3DPEHPK3PXP
             <span class="batch-icon">📦</span>
             <div>
               <strong>成功识别到 {{ parsedBatch.length }} 个独立账号！</strong>
+              <div class="batch-group-assign">
+                <span class="batch-assign-label">统一指定分组:</span>
+                <AccountGroupSelect
+                  :current-group="batchGroup"
+                  :existing-groups="existingGroups"
+                  placeholder="未指定 (按各行原样)"
+                  @change="batchGroup = $event"
+                />
+              </div>
               <div class="batch-preview-list">
                 <span v-for="(item, idx) in parsedBatch.slice(0, 3)" :key="idx" class="batch-item-pill">
                   {{ item.account_email }}
@@ -74,10 +83,12 @@ user@gmail.com----pwd123----recovery@outlook.com----JBSWY3DPEHPK3PXP
           </div>
         </div>
 
-        <!-- 邮箱与名称 -->
+        <!-- 邮箱与名称与自定义分组 -->
         <div class="form-row">
           <div class="form-group flex-2">
-            <label>账号 / 邮箱 <span class="required">*</span></label>
+            <div class="label-header">
+              <label>账号 / 邮箱 <span class="required">*</span></label>
+            </div>
             <input
               type="text"
               v-model="form.account_email"
@@ -87,18 +98,33 @@ user@gmail.com----pwd123----recovery@outlook.com----JBSWY3DPEHPK3PXP
             />
           </div>
           <div class="form-group flex-1">
-            <label>别名备注标签</label>
+            <div class="label-header">
+              <label>别名备注</label>
+            </div>
             <input
               type="text"
               v-model="form.account_name"
               placeholder="例如: 主力号 / 2号机"
             />
           </div>
+          <div class="form-group flex-1">
+            <div class="label-header">
+              <label>所属分组</label>
+            </div>
+            <div class="account-modal-group-select">
+              <AccountGroupSelect
+                :current-group="form.group"
+                :existing-groups="existingGroups"
+                placeholder="+ 选择所属分组"
+                @change="form.group = $event"
+              />
+            </div>
+          </div>
         </div>
 
         <!-- 密码与修改状态 -->
         <div class="form-group">
-          <div class="label-with-action">
+          <div class="label-header">
             <label>登录密码 <span class="required">*</span></label>
             <div class="label-right">
               <label class="checkbox-inline">
@@ -127,18 +153,20 @@ user@gmail.com----pwd123----recovery@outlook.com----JBSWY3DPEHPK3PXP
         <!-- 2FA 密钥与初始密钥 -->
         <div class="form-row">
           <div class="form-group flex-1">
-            <div class="label-with-action">
+            <div class="label-header">
               <label>当前 2FA 密钥 (Authenticator Secret)</label>
-              <label class="checkbox-inline">
-                <input type="checkbox" v-model="form.twofa_modified" />
-                <span>2FA已改</span>
-              </label>
+              <div class="label-right">
+                <label class="checkbox-inline">
+                  <input type="checkbox" v-model="form.twofa_modified" />
+                  <span>2FA已改</span>
+                </label>
+              </div>
             </div>
             <input
               type="text"
               v-model="form.two_factor_secret"
               @input="checkTotpPreview"
-              placeholder="例如: JBSWY3DPEHPK3PXP (Base32 格式)"
+              placeholder="例如: JBSWY3DPEHPK3PXP (Base32)"
               class="mono"
             />
             <div v-if="totpPreview" class="totp-preview-badge">
@@ -151,7 +179,10 @@ user@gmail.com----pwd123----recovery@outlook.com----JBSWY3DPEHPK3PXP
           </div>
 
           <div class="form-group flex-1">
-            <label>初始 2FA 密钥备份 (原出厂秘钥)</label>
+            <div class="label-header">
+              <label>初始 2FA 密钥备份 (原出厂秘钥)</label>
+              <div class="label-right"></div>
+            </div>
             <input
               type="text"
               v-model="form.initial_two_factor_secret"
@@ -164,7 +195,9 @@ user@gmail.com----pwd123----recovery@outlook.com----JBSWY3DPEHPK3PXP
         <!-- 辅助邮箱与手机 -->
         <div class="form-row">
           <div class="form-group flex-1">
-            <label>辅助验证邮箱</label>
+            <div class="label-header">
+              <label>辅助验证邮箱</label>
+            </div>
             <input
               type="email"
               v-model="form.recovery_email"
@@ -173,7 +206,9 @@ user@gmail.com----pwd123----recovery@outlook.com----JBSWY3DPEHPK3PXP
             />
           </div>
           <div class="form-group flex-1">
-            <label>辅助验证电话</label>
+            <div class="label-header">
+              <label>辅助验证电话</label>
+            </div>
             <input
               type="text"
               v-model="form.recovery_phone"
@@ -186,17 +221,23 @@ user@gmail.com----pwd123----recovery@outlook.com----JBSWY3DPEHPK3PXP
         <!-- 采购与停用日期 -->
         <div class="form-row">
           <div class="form-group flex-1">
-            <label>购买 / 起用日期</label>
+            <div class="label-header">
+              <label>起用 / 采购日期</label>
+            </div>
             <input
               type="date"
               v-model="form.purchase_date"
+              @click="openDatePicker"
             />
           </div>
           <div class="form-group flex-1">
-            <label>停用日期 (若填写则标记为已停用)</label>
+            <div class="label-header">
+              <label>停用日期 (选填/标记停用)</label>
+            </div>
             <input
               type="date"
               v-model="form.deactivated_date"
+              @click="openDatePicker"
             />
           </div>
         </div>
@@ -204,7 +245,9 @@ user@gmail.com----pwd123----recovery@outlook.com----JBSWY3DPEHPK3PXP
         <!-- 代理节点与锁定 -->
         <div class="form-row">
           <div class="form-group flex-1">
-            <label>绑定代理服务器 (Proxy URL)</label>
+            <div class="label-header">
+              <label>绑定代理服务器 (Proxy URL)</label>
+            </div>
             <input
               type="text"
               v-model="form.proxy_url"
@@ -213,26 +256,28 @@ user@gmail.com----pwd123----recovery@outlook.com----JBSWY3DPEHPK3PXP
             />
           </div>
           <div class="form-group flex-1">
-            <div class="label-with-action">
-              <label>锁定节点名 (Proxy Node)</label>
+            <div class="label-header">
+              <label>代理节点名 (Proxy Node)</label>
               <label class="checkbox-inline">
                 <input type="checkbox" v-model="form.node_locked" />
                 <span :class="{ 'locked-text': form.node_locked }">
-                  {{ form.node_locked ? '🔒 已强锁定' : '🔓 未锁定' }}
+                  {{ form.node_locked ? '🔒 强锁定' : '🔓 未锁定' }}
                 </span>
               </label>
             </div>
             <input
               type="text"
               v-model="form.proxy_node"
-              placeholder="例如: 🇸🇬 新加坡 01"
+              placeholder="输入本机客户端对应节点名称 (例如从代理探测中选择)"
             />
           </div>
         </div>
 
         <!-- 备注 -->
         <div class="form-group">
-          <label>备注说明 (8位备用码、注册地区等)</label>
+          <div class="label-header">
+            <label>备注说明 (8位备用码、注册地区等)</label>
+          </div>
           <textarea
             v-model="form.notes"
             rows="2"
@@ -256,9 +301,11 @@ import { ref, reactive, computed, onMounted } from 'vue';
 import type { GoogleAccount, TotpResult } from '../types';
 import { api } from '../api';
 import { parseAccountText } from '../utils/parser';
+import AccountGroupSelect from './AccountGroupSelect.vue';
 
 const props = defineProps<{
   account?: GoogleAccount | null;
+  existingGroups?: string[];
 }>();
 
 const emit = defineEmits<{
@@ -273,12 +320,14 @@ const saving = ref(false);
 
 const smartRawText = ref('');
 const parsedBatch = ref<Partial<GoogleAccount>[]>([]);
+const batchGroup = ref('');
 
 const form = reactive<GoogleAccount>({
   id: '',
   account_type: 'Google',
   account_email: '',
   account_name: '',
+  group: '',
   password: '',
   password_modified: false,
   recovery_email: '',
@@ -317,6 +366,7 @@ function handleSmartInput() {
     if (item.account_type) form.account_type = item.account_type;
     if (item.account_email) form.account_email = item.account_email;
     if (item.account_name) form.account_name = item.account_name;
+    if (item.group) form.group = item.group;
     if (item.password) form.password = item.password;
     if (item.recovery_email) form.recovery_email = item.recovery_email;
     if (item.recovery_phone) form.recovery_phone = item.recovery_phone;
@@ -331,7 +381,11 @@ function handleSmartInput() {
 
 function handleBatchImport() {
   if (parsedBatch.value.length > 0) {
-    emit('batch-save', parsedBatch.value);
+    const list = parsedBatch.value.map((acc) => ({
+      ...acc,
+      group: batchGroup.value.trim() || acc.group || form.group || '',
+    }));
+    emit('batch-save', list);
   }
 }
 
@@ -373,6 +427,17 @@ function generateStrongPassword() {
   showPassword.value = true;
 }
 
+function openDatePicker(e: MouseEvent) {
+  const target = e.target as HTMLInputElement;
+  if (target && typeof target.showPicker === 'function') {
+    try {
+      target.showPicker();
+    } catch {
+      // ignore
+    }
+  }
+}
+
 function handleSave() {
   saving.value = true;
   const payload: GoogleAccount = {
@@ -404,20 +469,36 @@ function handleSave() {
 
 .modal-content {
   background: var(--bg-card, #1e293b);
-  border: 1px solid var(--border-color, #334155);
-  border-radius: 14px;
+  border: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
+  border-radius: 12px;
   width: 100%;
-  max-width: 680px;
-  max-height: 92vh;
+  max-width: 660px;
+  max-height: 90vh;
   overflow-y: auto;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
   display: flex;
   flex-direction: column;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
+}
+
+.modal-content::-webkit-scrollbar {
+  width: 6px;
+}
+.modal-content::-webkit-scrollbar-track {
+  background: transparent;
+}
+.modal-content::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 9999px;
+}
+.modal-content::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.45);
 }
 
 .modal-header {
-  padding: 18px 24px;
-  border-bottom: 1px solid var(--border-color, #334155);
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -426,18 +507,18 @@ function handleSave() {
 .modal-title-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 .modal-header h2 {
-  font-size: 1.15rem;
+  font-size: 1.05rem;
   font-weight: 700;
   color: var(--text-main, #f8fafc);
   margin: 0;
 }
 
 .type-pill {
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   padding: 2px 8px;
   border-radius: 999px;
   font-weight: 600;
@@ -450,10 +531,11 @@ function handleSave() {
   background: none;
   border: none;
   color: var(--text-muted, #94a3b8);
-  font-size: 1.4rem;
+  font-size: 1.3rem;
   cursor: pointer;
-  padding: 4px 8px;
+  padding: 2px 6px;
   border-radius: 6px;
+  line-height: 1;
 }
 .close-btn:hover {
   background: rgba(255, 255, 255, 0.08);
@@ -462,9 +544,9 @@ function handleSave() {
 
 /* 智能粘贴 */
 .smart-paste-section {
-  padding: 14px 24px;
-  background: rgba(15, 23, 42, 0.5);
-  border-bottom: 1px solid var(--border-color, #334155);
+  padding: 12px 20px;
+  background: rgba(15, 23, 42, 0.45);
+  border-bottom: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
 }
 
 .smart-header {
@@ -478,13 +560,13 @@ function handleSave() {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  font-size: 0.85rem;
+  font-size: 0.82rem;
   font-weight: 700;
   color: #38bdf8;
 }
 
 .smart-tag {
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 400;
   color: #94a3b8;
 }
@@ -493,20 +575,21 @@ function handleSave() {
   background: none;
   border: none;
   color: #ef4444;
-  font-size: 0.78rem;
+  font-size: 0.75rem;
   cursor: pointer;
 }
 
 .smart-textarea {
   width: 100%;
   background: #0f172a;
-  border: 1px dashed rgba(56, 189, 248, 0.4);
+  border: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
   color: #e2e8f0;
-  border-radius: 8px;
-  padding: 10px;
-  font-size: 0.85rem;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 0.82rem;
   resize: vertical;
   box-sizing: border-box;
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
 .smart-textarea:focus {
   border-color: #38bdf8;
@@ -515,11 +598,11 @@ function handleSave() {
 }
 
 .batch-banner {
-  margin-top: 10px;
-  background: rgba(16, 185, 129, 0.15);
-  border: 1px solid rgba(16, 185, 129, 0.35);
-  border-radius: 8px;
-  padding: 10px 14px;
+  margin-top: 8px;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  border-radius: 6px;
+  padding: 8px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -530,10 +613,10 @@ function handleSave() {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   color: #a7f3d0;
 }
-.batch-icon { font-size: 1.4rem; }
+.batch-icon { font-size: 1.3rem; }
 
 .batch-preview-list {
   display: flex;
@@ -545,7 +628,7 @@ function handleSave() {
   background: rgba(0, 0, 0, 0.3);
   padding: 1px 6px;
   border-radius: 4px;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   color: #cbd5e1;
 }
 
@@ -554,8 +637,8 @@ function handleSave() {
   color: #fff;
   border: none;
   border-radius: 6px;
-  padding: 8px 14px;
-  font-size: 0.85rem;
+  padding: 6px 12px;
+  font-size: 0.82rem;
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
@@ -563,22 +646,22 @@ function handleSave() {
 .btn-batch-import:hover { background: #10b981; }
 
 .single-parsed-banner {
-  margin-top: 8px;
-  font-size: 0.8rem;
+  margin-top: 6px;
+  font-size: 0.78rem;
   color: #34d399;
 }
 
 .modal-form {
-  padding: 20px 24px;
+  padding: 16px 20px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
 .type-selector {
   display: flex;
-  gap: 10px;
-  margin-top: 6px;
+  gap: 8px;
+  margin-top: 4px;
 }
 
 .radio-pill {
@@ -586,61 +669,68 @@ function handleSave() {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 8px;
+  padding: 6px 10px;
   background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--border-color, #334155);
-  border-radius: 8px;
+  border: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
+  border-radius: 6px;
   cursor: pointer;
-  font-size: 0.85rem;
-  font-weight: 600;
+  font-size: 0.82rem;
+  font-weight: 500;
   color: #cbd5e1;
-  transition: all 0.2s;
+  transition: all 0.15s;
 }
 .radio-pill input { display: none; }
 .radio-pill.active {
   background: rgba(56, 189, 248, 0.15);
   border-color: #38bdf8;
   color: #38bdf8;
+  font-weight: 600;
 }
 
 .form-row {
   display: flex;
-  gap: 14px;
+  gap: 12px;
 }
-.flex-1 { flex: 1; }
-.flex-2 { flex: 2; }
+.flex-1 { flex: 1; min-width: 0; }
+.flex-2 { flex: 2; min-width: 0; }
 
 .form-group {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 
-.form-group label {
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: var(--text-muted, #94a3b8);
-}
-.required { color: #f43f5e; }
-
-.label-with-action {
+.label-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  min-height: 22px;
+  height: 22px;
+  line-height: 22px;
 }
+
+.label-header label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-muted, #94a3b8);
+  white-space: nowrap;
+}
+.required { color: #f43f5e; }
+
 .label-right {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 .checkbox-inline {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   color: #cbd5e1;
   cursor: pointer;
+  user-select: none;
 }
 .checkbox-inline input { cursor: pointer; }
 .locked-text { color: #34d399; font-weight: 600; }
@@ -649,27 +739,66 @@ function handleSave() {
   background: none;
   border: none;
   color: #38bdf8;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   cursor: pointer;
   padding: 0;
 }
 .text-btn:hover { text-decoration: underline; }
 
+.account-modal-group-select {
+  display: flex;
+  align-items: center;
+  height: 38px;
+  box-sizing: border-box;
+}
+
 input[type="text"],
 input[type="email"],
+input[type="password"],
 input[type="date"],
+select {
+  height: 38px;
+  box-sizing: border-box;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
+  border-radius: 6px;
+  padding: 7px 11px;
+  color: var(--text-main, #f8fafc);
+  font-size: 0.85rem;
+  width: 100%;
+  color-scheme: dark;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
 textarea {
   background: rgba(15, 23, 42, 0.7);
-  border: 1px solid var(--border-color, #334155);
-  border-radius: 8px;
-  padding: 9px 12px;
+  border: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
+  border-radius: 6px;
+  padding: 7px 11px;
   color: var(--text-main, #f8fafc);
-  font-size: 0.88rem;
+  font-size: 0.85rem;
+  box-sizing: border-box;
+  width: 100%;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-input:focus, textarea:focus {
+
+input:focus, select:focus, textarea:focus {
   outline: none;
   border-color: #38bdf8;
   box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
+}
+
+input[type="date"] {
+  cursor: pointer;
+}
+input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.8) brightness(1.2);
+  cursor: pointer;
+  opacity: 0.75;
+  transition: opacity 0.15s;
+}
+input[type="date"]::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
 }
 
 .password-wrapper {
@@ -679,7 +808,7 @@ input:focus, textarea:focus {
 }
 .password-wrapper input {
   width: 100%;
-  padding-right: 60px;
+  padding-right: 56px;
 }
 .toggle-eye {
   position: absolute;
@@ -687,7 +816,7 @@ input:focus, textarea:focus {
   background: none;
   border: none;
   color: var(--text-muted, #94a3b8);
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   cursor: pointer;
   padding: 4px 6px;
 }
@@ -700,49 +829,72 @@ input:focus, textarea:focus {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   color: #34d399;
   background: rgba(16, 185, 129, 0.12);
-  padding: 6px 10px;
+  padding: 4px 8px;
   border-radius: 6px;
+  margin-top: 3px;
 }
 .preview-icon { font-weight: bold; }
 
 .totp-error-badge {
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   color: #fb7185;
   background: rgba(244, 63, 94, 0.1);
-  padding: 5px 8px;
+  padding: 4px 8px;
   border-radius: 6px;
+  margin-top: 3px;
+}
+
+.batch-group-assign {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 5px;
+  font-size: 0.78rem;
+  color: #cbd5e1;
+}
+
+.batch-assign-label {
+  font-weight: 500;
+  color: #94a3b8;
 }
 
 .modal-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 12px;
-  margin-top: 8px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border-color, #334155);
+  gap: 10px;
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
 }
 
 .btn-secondary {
   background: rgba(255, 255, 255, 0.08);
   color: #cbd5e1;
-  border: 1px solid var(--border-color, #334155);
-  padding: 8px 18px;
-  border-radius: 8px;
-  font-size: 0.88rem;
+  border: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
+  padding: 7px 16px;
+  border-radius: 6px;
+  font-size: 0.85rem;
   cursor: pointer;
+  transition: all 0.15s ease;
 }
+.btn-secondary:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
 .btn-primary {
   background: #0284c7;
   color: #fff;
   border: none;
-  padding: 8px 22px;
-  border-radius: 8px;
-  font-size: 0.88rem;
+  padding: 7px 20px;
+  border-radius: 6px;
+  font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
+  transition: background 0.15s ease;
 }
 .btn-primary:hover:not(:disabled) { background: #0369a1; }
 .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }

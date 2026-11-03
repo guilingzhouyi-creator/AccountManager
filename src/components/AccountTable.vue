@@ -3,14 +3,55 @@
     <table class="account-table">
       <thead>
         <tr>
-          <th style="width: 48px;">#</th>
-          <th style="width: 100px;">平台</th>
-          <th>账号 / 邮箱</th>
+          <th style="width: 36px; text-align: center;">
+            <input
+              type="checkbox"
+              :checked="isAllSelected"
+              :indeterminate="isIndeterminate"
+              @change="$emit('toggle-select-all')"
+              title="全选/取消全选当前列表"
+            />
+          </th>
+          <th
+            style="width: 44px;"
+            class="sortable-th"
+            :class="{ active: isHeaderActive('time') }"
+            @click="handleToggleHeaderSort('time')"
+            title="点击切换录入时间排序"
+          >
+            # <span class="sort-indicator">{{ getSortIndicator('time') }}</span>
+          </th>
+          <th style="width: 85px;">平台</th>
+          <th
+            style="width: 140px;"
+            class="sortable-th"
+            :class="{ active: isHeaderActive('group') }"
+            @click="handleToggleHeaderSort('group')"
+            title="点击切换分组邻近聚类排序"
+          >
+            分组 <span class="sort-indicator">{{ getSortIndicator('group') }}</span>
+          </th>
+          <th
+            class="sortable-th"
+            :class="{ active: isHeaderActive('name') }"
+            @click="handleToggleHeaderSort('name')"
+            title="点击切换账号名称序号/字母排序"
+          >
+            账号 / 邮箱 <span class="sort-indicator">{{ getSortIndicator('name') }}</span>
+          </th>
           <th style="width: 160px;">登录密码</th>
           <th style="width: 170px;">2FA 实时动态码</th>
           <th>辅助邮箱</th>
           <th style="width: 170px;">代理节点</th>
-          <th style="width: 130px;">使用状态</th>
+          <th
+            style="width: 120px;"
+            class="sortable-th"
+            :class="{ active: isHeaderActive('status') }"
+            @click="handleToggleHeaderSort('status')"
+            title="点击切换按使用状态排序"
+          >
+            使用状态 <span class="sort-indicator">{{ getSortIndicator('status') }}</span>
+          </th>
           <th style="width: 140px; text-align: right;">操作</th>
         </tr>
       </thead>
@@ -18,8 +59,17 @@
         <tr
           v-for="(acc, index) in accounts"
           :key="acc.id"
-          :class="[acc.account_type.toLowerCase(), { 'is-deactivated': !!acc.deactivated_date }]"
+          :class="[acc.account_type.toLowerCase(), { 'is-deactivated': !!acc.deactivated_date, 'is-selected': selectedIds?.has(acc.id) }]"
         >
+          <!-- 批量选择复选框 -->
+          <td style="text-align: center;">
+            <input
+              type="checkbox"
+              :checked="selectedIds?.has(acc.id) || false"
+              @change="$emit('toggle-select', acc.id)"
+            />
+          </td>
+
           <!-- 序号 -->
           <td class="col-index mono">{{ index + 1 }}</td>
 
@@ -28,6 +78,16 @@
             <span class="type-pill" :class="acc.account_type.toLowerCase()">
               {{ acc.account_type }}
             </span>
+          </td>
+
+          <!-- 分组 (纯净深色浮动组件，绝无原生白框与弹窗) -->
+          <td>
+            <AccountGroupSelect
+              :current-group="acc.group"
+              :existing-groups="existingGroups"
+              @change="$emit('quick-update-group', acc.id, $event)"
+              @open-manager="$emit('open-group-manager')"
+            />
           </td>
 
           <!-- 账号邮箱 -->
@@ -131,21 +191,80 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, onUnmounted } from 'vue';
-import type { GoogleAccount, TotpResult } from '../types';
+import { ref, reactive, computed, onMounted, onUnmounted } from 'vue';
+import type { GoogleAccount, TotpResult, SortMode } from '../types';
 import { api } from '../api';
 import { maskEmail, maskPassword } from '../utils/mask';
 import { computeUsageInfo } from '../utils/parser';
+import AccountGroupSelect from './AccountGroupSelect.vue';
 
 const props = defineProps<{
   accounts: GoogleAccount[];
+  selectedIds?: Set<string>;
+  existingGroups?: string[];
+  sortMode?: SortMode;
 }>();
 
-defineEmits<{
+const emit = defineEmits<{
   (e: 'edit', account: GoogleAccount): void;
   (e: 'delete', id: string): void;
   (e: 'open-proxy', account: GoogleAccount): void;
+  (e: 'filter-group', group: string): void;
+  (e: 'toggle-select', id: string): void;
+  (e: 'toggle-select-all'): void;
+  (e: 'quick-update-group', accountId: string, newGroup: string): void;
+  (e: 'open-group-manager'): void;
+  (e: 'sort-change', mode: SortMode): void;
 }>();
+
+function isHeaderActive(col: 'time' | 'group' | 'name' | 'status'): boolean {
+  if (!props.sortMode) return false;
+  if (col === 'group') return props.sortMode === 'group';
+  if (col === 'name') return props.sortMode === 'name_asc' || props.sortMode === 'name_desc';
+  if (col === 'time') return props.sortMode === 'time_asc' || props.sortMode === 'time_desc';
+  if (col === 'status') return props.sortMode === 'status';
+  return false;
+}
+
+function getSortIndicator(col: 'time' | 'group' | 'name' | 'status'): string {
+  if (!props.sortMode) return '⇅';
+  if (col === 'group') return props.sortMode === 'group' ? '▼' : '⇅';
+  if (col === 'status') return props.sortMode === 'status' ? '▼' : '⇅';
+  if (col === 'name') {
+    if (props.sortMode === 'name_asc') return '▲';
+    if (props.sortMode === 'name_desc') return '▼';
+    return '⇅';
+  }
+  if (col === 'time') {
+    if (props.sortMode === 'time_asc') return '▲';
+    if (props.sortMode === 'time_desc') return '▼';
+    return '⇅';
+  }
+  return '⇅';
+}
+
+function handleToggleHeaderSort(col: 'time' | 'group' | 'name' | 'status') {
+  if (col === 'group') {
+    emit('sort-change', props.sortMode === 'group' ? 'name_asc' : 'group');
+  } else if (col === 'name') {
+    emit('sort-change', props.sortMode === 'name_asc' ? 'name_desc' : 'name_asc');
+  } else if (col === 'time') {
+    emit('sort-change', props.sortMode === 'time_desc' ? 'time_asc' : 'time_desc');
+  } else if (col === 'status') {
+    emit('sort-change', props.sortMode === 'status' ? 'group' : 'status');
+  }
+}
+
+const isAllSelected = computed(() => {
+  if (!props.accounts.length || !props.selectedIds) return false;
+  return props.accounts.every((a) => props.selectedIds?.has(a.id));
+});
+
+const isIndeterminate = computed(() => {
+  if (!props.accounts.length || !props.selectedIds) return false;
+  const count = props.accounts.filter((a) => props.selectedIds?.has(a.id)).length;
+  return count > 0 && count < props.accounts.length;
+});
 
 const revealedEmails = reactive<Record<string, boolean>>({});
 const revealedPwds = reactive<Record<string, boolean>>({});
@@ -275,6 +394,32 @@ th {
   letter-spacing: 0.5px;
 }
 
+th.sortable-th {
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+th.sortable-th:hover {
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.08);
+}
+
+th.sortable-th.active {
+  color: #38bdf8;
+}
+
+.sort-indicator {
+  font-size: 0.72rem;
+  margin-left: 2px;
+  opacity: 0.75;
+}
+
+th.sortable-th.active .sort-indicator {
+  opacity: 1;
+  font-weight: bold;
+}
+
 tbody tr {
   border-bottom: 1px solid rgba(51, 65, 85, 0.5);
   transition: background 0.15s;
@@ -284,6 +429,10 @@ tbody tr:hover {
 }
 tbody tr.is-deactivated {
   opacity: 0.7;
+}
+
+tbody tr.is-selected {
+  background: rgba(56, 189, 248, 0.12) !important;
 }
 
 td {
@@ -303,6 +452,11 @@ td {
 .type-pill.google { background: rgba(59, 130, 246, 0.2); color: #60a5fa; }
 .type-pill.chatgpt { background: rgba(16, 185, 129, 0.2); color: #34d399; }
 .type-pill.other { background: rgba(148, 163, 184, 0.2); color: #94a3b8; }
+
+.text-muted {
+  color: #475569;
+  font-size: 0.8rem;
+}
 
 .email-row {
   display: flex;

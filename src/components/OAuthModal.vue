@@ -53,7 +53,7 @@
                   🌐 代理端口: {{ acc.proxy_url }}
                 </span>
                 <span v-else class="proxy-badge no-proxy">
-                  ⚡ 智能分配: {{ defaultAllocatedNode || '海外稳定专线节点 (8329)' }}
+                  ⚡ 本机代理: {{ defaultAllocatedNode || '本机代理端口转发' }}
                 </span>
               </div>
             </div>
@@ -160,7 +160,7 @@ const selectedAccountId = ref<string>('');
 const isLaunching = ref(false);
 const availableNodes = ref<ProxyNode[]>([]);
 const defaultAllocatedUrl = ref('http://127.0.0.1:8329');
-const defaultAllocatedNode = ref('US-Auto 海外专线节点');
+const defaultAllocatedNode = ref('');
 const activeNode = ref<string>('');
 
 const eligibleAccounts = computed(() => {
@@ -218,9 +218,8 @@ onMounted(async () => {
     const env = await api.detectProxyEnvironment('Google');
     if (env.nodes && env.nodes.length > 0) {
       availableNodes.value = env.nodes;
-      const overseas = env.nodes.find((n) => n.region !== 'CN' && n.region !== '直连' && n.region !== 'DIRECT');
-      if (overseas) {
-        defaultAllocatedNode.value = overseas.name;
+      if (env.active_node) {
+        defaultAllocatedNode.value = env.active_node;
       } else {
         defaultAllocatedNode.value = env.nodes[0].name;
       }
@@ -228,7 +227,7 @@ onMounted(async () => {
     if (env.ports && env.ports.length > 0) {
       defaultAllocatedUrl.value = env.ports[0].url;
     }
-    if (selectedAccount.value && !selectedAccount.value.proxy_node) {
+    if (selectedAccount.value && !selectedAccount.value.proxy_node && defaultAllocatedNode.value) {
       activeNode.value = defaultAllocatedNode.value;
     }
   } catch (e) {
@@ -301,8 +300,8 @@ async function confirmLaunch() {
   width: 580px;
   max-width: 95vw;
   background: #181825;
-  border: 1px solid rgba(137, 180, 250, 0.25);
-  border-radius: 16px;
+  border: 1px solid rgba(51, 65, 85, 0.6);
+  border-radius: 12px;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
   overflow: hidden;
   display: flex;

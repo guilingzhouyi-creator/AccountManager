@@ -1,0 +1,360 @@
+{
+  "$schema": "proxy-database-v1",
+  "version": 1,
+  "description": "代理客户端与网络代理嗅探特征知识库",
+  "clients": [
+    {
+      "id": "clash-verge-rev",
+      "name": "Clash Verge Rev",
+      "category": "clash",
+      "processes": ["clash-verge.exe", "verge-mihomo.exe", "clash-verge-service.exe", "clash-verge", "verge-mihomo", "Clash Verge"],
+      "config_dirs": [
+        "%APPDATA%/io.github.clash-verge-rev.clash-verge-rev",
+        "%LOCALAPPDATA%/io.github.clash-verge-rev.clash-verge-rev",
+        "%APPDATA%/clash-verge",
+        "~/Library/Application Support/io.github.clash-verge-rev.clash-verge-rev",
+        "~/Library/Application Support/clash-verge",
+        "~/.config/clash-verge"
+      ],
+      "config_files": [
+        "clash-verge.yaml",
+        "config.yaml",
+        "verge.yaml",
+        "profiles.yaml"
+      ],
+      "profiles_dir": "profiles",
+      "named_pipe_prefixes": [
+        "verge-mihomo-production",
+        "verge-mihomo-sidecar",
+        "verge-mihomo"
+      ],
+      "unix_sockets": [
+        "/tmp/verge-mihomo.sock",
+        "/tmp/verge-mihomo-sidecar.sock",
+        "/tmp/verge-mihomo-production.sock"
+      ],
+      "ports": [
+        { "port": 8329, "scheme": "http", "label": "Clash Verge 混合代理端口" },
+        { "port": 7898, "scheme": "socks5", "label": "Clash Verge SOCKS5 端口" },
+        { "port": 7899, "scheme": "http", "label": "Clash Verge HTTP 端口" },
+        { "port": 17898, "scheme": "http", "label": "Clash Verge 备用端口" }
+      ],
+      "controller": {
+        "type": "clash_api",
+        "default_ports": [9097, 9090],
+        "allow_named_pipe": true,
+        "default_secret": "set-your-secret"
+      }
+    },
+    {
+      "id": "clashx",
+      "name": "ClashX / ClashX Pro",
+      "category": "clash",
+      "processes": ["ClashX", "ClashX Pro", "clash", "clashx"],
+      "config_dirs": [
+        "~/Library/Application Support/com.west2online.ClashX",
+        "~/Library/Application Support/com.west2online.ClashX.Pro",
+        "~/.config/clash"
+      ],
+      "config_files": [
+        "config.yaml",
+        "proxyProfiles.plist"
+      ],
+      "profiles_dir": "profiles",
+      "named_pipe_prefixes": [],
+      "unix_sockets": [],
+      "ports": [
+        { "port": 7890, "scheme": "http", "label": "ClashX 默认混合代理端口" },
+        { "port": 7891, "scheme": "socks5", "label": "ClashX 默认 SOCKS5 端口" }
+      ],
+      "controller": {
+        "type": "clash_api",
+        "default_ports": [9090],
+        "allow_named_pipe": false,
+        "default_secret": ""
+      }
+    },
+    {
+      "id": "clash-for-windows",
+      "name": "Clash for Windows",
+      "category": "clash",
+      "processes": ["Clash for Windows.exe", "cfw-core.exe", "clash-win64.exe"],
+      "config_dirs": [
+        "%USERPROFILE%/.config/clash",
+        "%APPDATA%/clash_win"
+      ],
+      "config_files": [
+        "config.yaml",
+        "cfw-config.yaml"
+      ],
+      "profiles_dir": "profiles",
+      "named_pipe_prefixes": [],
+      "ports": [
+        { "port": 7890, "scheme": "http", "label": "CFW 默认混合端口" },
+        { "port": 7891, "scheme": "socks5", "label": "CFW 默认 SOCKS5 端口" }
+      ],
+      "controller": {
+        "type": "clash_api",
+        "default_ports": [9090],
+        "allow_named_pipe": false,
+        "default_secret": ""
+      }
+    },
+    {
+      "id": "clash-nyanpasu",
+      "name": "Clash Nyanpasu",
+      "category": "clash",
+      "processes": ["clash-nyanpasu.exe", "nyanpasu.exe", "clash-nyanpasu", "nyanpasu"],
+      "config_dirs": [
+        "%APPDATA%/clash-nyanpasu",
+        "%LOCALAPPDATA%/clash-nyanpasu",
+        "~/Library/Application Support/clash-nyanpasu",
+        "~/.config/clash-nyanpasu"
+      ],
+      "config_files": ["config.yaml", "nyanpasu.yaml"],
+      "profiles_dir": "profiles",
+      "named_pipe_prefixes": ["nyanpasu-mihomo"],
+      "ports": [
+        { "port": 7890, "scheme": "http", "label": "Clash Nyanpasu 混合端口" },
+        { "port": 7897, "scheme": "http", "label": "Clash Nyanpasu Meta 端口" }
+      ],
+      "controller": {
+        "type": "clash_api",
+        "default_ports": [9090, 9097],
+        "allow_named_pipe": true,
+        "default_secret": ""
+      }
+    },
+    {
+      "id": "flclash",
+      "name": "Flclash",
+      "category": "clash",
+      "processes": ["Flclash.exe", "flclash.exe"],
+      "config_dirs": [
+        "%APPDATA%/com.flclash.flclash",
+        "%LOCALAPPDATA%/com.flclash.flclash"
+      ],
+      "config_files": ["config.yaml"],
+      "profiles_dir": "profiles",
+      "named_pipe_prefixes": [],
+      "ports": [
+        { "port": 7890, "scheme": "http", "label": "Flclash 默认混合端口" }
+      ],
+      "controller": {
+        "type": "clash_api",
+        "default_ports": [9090],
+        "allow_named_pipe": false,
+        "default_secret": ""
+      }
+    },
+    {
+      "id": "mihomo-party",
+      "name": "Mihomo Party",
+      "category": "clash",
+      "processes": ["Mihomo Party.exe", "mihomo-party.exe"],
+      "config_dirs": [
+        "%APPDATA%/mihomo-party",
+        "%LOCALAPPDATA%/mihomo-party"
+      ],
+      "config_files": ["config.yaml"],
+      "profiles_dir": "profiles",
+      "named_pipe_prefixes": ["mihomo-party"],
+      "ports": [
+        { "port": 7890, "scheme": "http", "label": "Mihomo Party 混合端口" }
+      ],
+      "controller": {
+        "type": "clash_api",
+        "default_ports": [9090],
+        "allow_named_pipe": true,
+        "default_secret": ""
+      }
+    },
+    {
+      "id": "mihomo-core",
+      "name": "Mihomo / Meta 独立核心",
+      "category": "clash",
+      "processes": ["mihomo.exe", "mihomo-windows-amd64.exe", "clash-meta.exe", "mihomo", "clash-meta"],
+      "config_dirs": [
+        "%USERPROFILE%/.config/mihomo",
+        "%USERPROFILE%/.config/clash",
+        "~/.config/mihomo",
+        "~/.config/clash"
+      ],
+      "config_files": ["config.yaml"],
+      "profiles_dir": "profiles",
+      "named_pipe_prefixes": ["mihomo", "clash-meta"],
+      "ports": [
+        { "port": 7890, "scheme": "http", "label": "Mihomo 默认端口" }
+      ],
+      "controller": {
+        "type": "clash_api",
+        "default_ports": [9090, 9097],
+        "allow_named_pipe": true,
+        "default_secret": ""
+      }
+    },
+    {
+      "id": "v2rayn",
+      "name": "v2rayN / Xray",
+      "category": "v2ray",
+      "processes": ["v2rayN.exe", "v2ray.exe", "xray.exe", "wv2ray.exe"],
+      "config_dirs": [
+        "%APPDATA%/v2rayN",
+        "%LOCALAPPDATA%/v2rayN",
+        "%USERPROFILE%/Downloads/v2rayN",
+        "%USERPROFILE%/Desktop/v2rayN",
+        "%PROGRAMFILES%/v2rayN"
+      ],
+      "config_files": ["guiConfigs/guiConfig.json", "guiConfigs/v2rayN.json", "config.json"],
+      "profiles_dir": "guiConfigs",
+      "named_pipe_prefixes": [],
+      "ports": [
+        { "port": 10809, "scheme": "http", "label": "v2rayN 默认 HTTP 端口" },
+        { "port": 10808, "scheme": "socks5", "label": "v2rayN 默认 SOCKS5 端口" },
+        { "port": 1081, "scheme": "http", "label": "v2rayN 备用 HTTP 端口" },
+        { "port": 1080, "scheme": "socks5", "label": "v2rayN 备用 SOCKS5 端口" }
+      ],
+      "controller": null
+    },
+    {
+      "id": "v2raya",
+      "name": "v2rayA",
+      "category": "v2ray",
+      "processes": ["v2raya.exe", "v2rayA-win64.exe"],
+      "config_dirs": [
+        "%USERPROFILE%/.config/v2raya"
+      ],
+      "config_files": ["config.json"],
+      "profiles_dir": "",
+      "named_pipe_prefixes": [],
+      "ports": [
+        { "port": 20172, "scheme": "http", "label": "v2rayA 混合代理端口" },
+        { "port": 20171, "scheme": "http", "label": "v2rayA HTTP 代理端口" },
+        { "port": 20170, "scheme": "socks5", "label": "v2rayA SOCKS5 端口" }
+      ],
+      "controller": null
+    },
+    {
+      "id": "nekoray",
+      "name": "NekoBox / Nekoray",
+      "category": "sing-box",
+      "processes": ["nekoray.exe", "nekobox.exe"],
+      "config_dirs": [
+        "%APPDATA%/nekoray",
+        "%LOCALAPPDATA%/nekoray",
+        "%USERPROFILE%/.config/nekoray",
+        "%USERPROFILE%/Downloads/nekoray"
+      ],
+      "config_files": ["config/config.json", "groups.json"],
+      "profiles_dir": "config",
+      "named_pipe_prefixes": [],
+      "ports": [
+        { "port": 2080, "scheme": "http", "label": "NekoBox 混合/HTTP 端口" },
+        { "port": 2081, "scheme": "socks5", "label": "NekoBox SOCKS5 端口" }
+      ],
+      "controller": {
+        "type": "clash_api",
+        "default_ports": [9090],
+        "allow_named_pipe": false,
+        "default_secret": ""
+      }
+    },
+    {
+      "id": "hiddify",
+      "name": "Hiddify / Hiddify-Next",
+      "category": "sing-box",
+      "processes": ["Hiddify.exe", "HiddifyCli.exe"],
+      "config_dirs": [
+        "%APPDATA%/hiddify",
+        "%LOCALAPPDATA%/Programs/Hiddify"
+      ],
+      "config_files": ["app.json", "config.json"],
+      "profiles_dir": "profiles",
+      "named_pipe_prefixes": [],
+      "ports": [
+        { "port": 2334, "scheme": "http", "label": "Hiddify 混合代理端口" },
+        { "port": 2335, "scheme": "socks5", "label": "Hiddify SOCKS5 端口" }
+      ],
+      "controller": {
+        "type": "clash_api",
+        "default_ports": [6756, 9090],
+        "allow_named_pipe": false,
+        "default_secret": ""
+      }
+    },
+    {
+      "id": "sing-box",
+      "name": "Sing-box 独立核心",
+      "category": "sing-box",
+      "processes": ["sing-box.exe", "Sing-box.exe"],
+      "config_dirs": [
+        "%USERPROFILE%/.config/sing-box",
+        "%APPDATA%/sing-box"
+      ],
+      "config_files": ["config.json"],
+      "profiles_dir": "",
+      "named_pipe_prefixes": [],
+      "ports": [
+        { "port": 2080, "scheme": "http", "label": "Sing-box 混合端口" },
+        { "port": 1080, "scheme": "socks5", "label": "Sing-box SOCKS5 端口" }
+      ],
+      "controller": {
+        "type": "clash_api",
+        "default_ports": [9090],
+        "allow_named_pipe": false,
+        "default_secret": ""
+      }
+    },
+    {
+      "id": "shadowsocks",
+      "name": "Shadowsocks-Windows",
+      "category": "shadowsocks",
+      "processes": ["Shadowsocks.exe"],
+      "config_dirs": [
+        "%APPDATA%/Shadowsocks",
+        "%LOCALAPPDATA%/Shadowsocks"
+      ],
+      "config_files": ["gui-config.json"],
+      "profiles_dir": "",
+      "named_pipe_prefixes": [],
+      "ports": [
+        { "port": 1080, "scheme": "socks5", "label": "Shadowsocks SOCKS5 端口" },
+        { "port": 1081, "scheme": "http", "label": "Shadowsocks PAC/HTTP 端口" }
+      ],
+      "controller": null
+    },
+    {
+      "id": "surge",
+      "name": "Surge for Windows",
+      "category": "surge",
+      "processes": ["Surge.exe"],
+      "config_dirs": [
+        "%APPDATA%/Surge"
+      ],
+      "config_files": ["Surge.conf"],
+      "profiles_dir": "Profiles",
+      "named_pipe_prefixes": [],
+      "ports": [
+        { "port": 6152, "scheme": "http", "label": "Surge HTTP 代理端口" },
+        { "port": 6153, "scheme": "socks5", "label": "Surge SOCKS5 端口" }
+      ],
+      "controller": null
+    },
+    {
+      "id": "proxifier",
+      "name": "Proxifier",
+      "category": "proxifier",
+      "processes": ["Proxifier.exe"],
+      "config_dirs": [
+        "%APPDATA%/Proxifier",
+        "%APPDATA%/Proxifier4"
+      ],
+      "config_files": ["Profiles/Default.ppx"],
+      "profiles_dir": "Profiles",
+      "named_pipe_prefixes": [],
+      "ports": [],
+      "controller": null
+    }
+  ]
+}
+

@@ -21,6 +21,7 @@ export interface ParsedRecord {
   reg_year: string;
   reg_region: string;
   notes: string;
+  group?: string;
   fp_config_json?: string;
   proxy_url?: string;
   proxy_node?: string;
@@ -163,6 +164,7 @@ function defaultRecord(): ParsedRecord {
     reg_year: '',
     reg_region: '',
     notes: '',
+    group: '',
     proxy_url: '',
     proxy_node: '',
     node_locked: false,
@@ -198,6 +200,19 @@ export function parseSingleLine(line: string, _defaultYear?: number): ParsedReco
   const result = defaultRecord();
   result.account_email = parts[0] || '';
   result.password = parts[1] || '';
+
+  // 优先提取显式分组标签 (如 [分组:开发测试] 或 group:team)
+  const remainingParts: string[] = [parts[0], parts[1]];
+  for (let i = 2; i < parts.length; i++) {
+    const p = parts[i];
+    const mGrp = p.match(/^(?:\[?(?:分组|组|group|category)[:：]\s*([^\]]+)\]?)$/i);
+    if (mGrp && !result.group) {
+      result.group = mGrp[1].trim();
+    } else {
+      remainingParts.push(p);
+    }
+  }
+  parts = remainingParts;
 
   if (result.account_email.toLowerCase().endsWith('@gmail.com')) {
     result.account_type = 'Google';
@@ -258,7 +273,17 @@ export function parseSingleLine(line: string, _defaultYear?: number): ParsedReco
   }
 
   if (extraNotes.length > 0) {
-    result.notes = extraNotes.join(' | ');
+    for (let i = 0; i < extraNotes.length; i++) {
+      const mGrp = extraNotes[i].match(/^(?:\[?(?:分组|组|group|category)[:：]\s*([^\]]+)\]?)$/i);
+      if (mGrp) {
+        result.group = mGrp[1].trim();
+        extraNotes.splice(i, 1);
+        break;
+      }
+    }
+    if (extraNotes.length > 0) {
+      result.notes = extraNotes.join(' | ');
+    }
   }
 
   return result;

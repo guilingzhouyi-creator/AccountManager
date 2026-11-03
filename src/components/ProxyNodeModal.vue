@@ -19,25 +19,52 @@
             <div class="status-title">{{ proxyEnv?.client_name || '正在检测本地代理客户端...' }}</div>
             <div class="status-desc">
               <span v-if="proxyEnv?.controller_online">
-                Mihomo / Clash 外部控制器已连接，支持在启动指纹浏览器时自动切换节点
+                {{ proxyEnv.client_name }}，支持保存时自动切换策略组并联动指纹沙箱
+              </span>
+              <span v-else-if="proxyEnv?.detected_clients && proxyEnv.detected_clients.some(c => c.is_running)">
+                已检测到客户端运行中，通过本地代理端口转发网络流量并提取订阅节点
+              </span>
+              <span v-else-if="proxyEnv?.nodes && proxyEnv.nodes.length > 0">
+                通过本地代理端口转发网络流量，已同步读取本地代理订阅节点列表
               </span>
               <span v-else>
-                未检测到控制器 REST API，将仅通过本地代理端口转发网络流量
+                未检测到运行中的代理客户端，可通过下方输入框手动指定代理端口与节点
               </span>
             </div>
           </div>
           <button type="button" class="btn-refresh" :disabled="loading" @click="loadEnvironment">
-            {{ loading ? '...' : '刷新' }}
+            {{ loading ? '...' : '刷新探测' }}
           </button>
         </div>
 
-        <!-- 当前账号节点锁定警告 -->
+        <!-- 已嗅探到的代理客户端环境标签栏 -->
+        <div v-if="proxyEnv?.detected_clients && proxyEnv.detected_clients.length > 0" class="detected-clients-bar">
+          <span class="detected-label">探针嗅探结果:</span>
+          <div class="detected-chips">
+            <div
+              v-for="c in proxyEnv.detected_clients"
+              :key="c.id"
+              class="detected-chip"
+              :class="{ running: c.is_running, installed: !c.is_running && c.config_found }"
+            >
+              <span class="chip-status-dot"></span>
+              <span class="chip-name">{{ c.name }}</span>
+              <span class="chip-badge">{{ c.is_running ? '运行中' : '已安装' }}</span>
+            </div>
+            <div v-if="proxyEnv?.system_proxy?.pac_url" class="detected-chip pac" :title="proxyEnv.system_proxy.pac_url">
+              <span class="chip-status-dot pac-dot"></span>
+              <span class="chip-name">PAC 模式</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 当前账号节点锁定提示 -->
         <div v-if="account.node_locked && account.proxy_node" class="lock-notice-box">
           <div class="lock-notice-content">
             <span class="lock-icon">🔒</span>
             <div>
-              <strong>当前账号已强锁定节点: {{ account.proxy_node }}</strong>
-              <div class="lock-hint">锁定可防止频繁切换不同国家/IP导致账号风控。如需更换节点，请先解除锁定。</div>
+              <strong>当前账号已锁定节点: {{ account.proxy_node }}</strong>
+              <div class="lock-hint">锁定可防止频繁切换不同出口 IP 导致账号风控。可直接在下方选择新节点并保存以完成安全换绑。</div>
             </div>
           </div>
           <button type="button" class="btn-unlock" @click="handleUnlockNode">
@@ -54,8 +81,8 @@
               :key="p.url"
               type="button"
               class="port-chip"
-              :class="{ active: selectedProxyUrl === p.url }"
-              @click="selectedProxyUrl = p.url"
+              :class="{ active: selectedProxyUrl === p.url && !isCustomUrl }"
+              @click="selectedProxyUrl = p.url; isCustomUrl = false"
             >
               {{ p.label }}
             </button>
@@ -72,9 +99,36 @@
             v-if="isCustomUrl"
             type="text"
             v-model="selectedProxyUrl"
-            placeholder="http://127.0.0.1:7890 或 socks5://127.0.0.1:10808"
+            placeholder="http://127.0.0.1:8329 或 http://127.0.0.1:7890"
             class="custom-port-input mono"
           />
+        </div>
+
+        <!-- 当前绑定的节点名称 / 自定义节点 -->
+        <div class="form-section">
+          <div class="section-header-row">
+            <label class="section-label">当前绑定的节点名称 (Clash 映射目标)</label>
+            <span v-if="selectedNode" class="node-bound-tag" :title="selectedNode">
+              已选: {{ selectedNode }}
+            </span>
+          </div>
+          <div class="node-input-row">
+            <input
+              type="text"
+              v-model="selectedNode"
+              :placeholder="proxyEnv?.active_node ? `当前活跃节点: ${proxyEnv.active_node}` : '从下方点选或输入本机客户端对应的节点名称...'"
+              class="custom-node-input mono"
+            />
+            <button
+              v-if="selectedNode"
+              type="button"
+              class="btn-clear-node"
+              @click="selectedNode = ''"
+              title="清空当前节点绑定"
+            >
+              清空
+            </button>
+          </div>
         </div>
 
         <!-- 节点选择区域 -->
@@ -89,10 +143,10 @@
             />
           </div>
 
-          <!-- 地区筛选标签栏 -->
-          <div class="region-tabs">
+          <!-- 地区筛选标签栏 (以本机实际探测到的节点分类为准，完全动态泛化) -->
+          <div class="region-tabs" v-if="dynamicRegionTabs.length > 1">
             <button
-              v-for="tab in regionTabs"
+              v-for="tab in dynamicRegionTabs"
               :key="tab"
               type="button"
               class="region-tab"
@@ -100,6 +154,7 @@
               @click="activeRegionTab = tab"
             >
               {{ tab }}
+              <span class="tab-count mono">({{ getNodeCountByRegion(tab) }})</span>
             </button>
           </div>
 
@@ -119,7 +174,7 @@
                   name="selected_node"
                   class="node-radio"
                 />
-                <span class="node-name">{{ node.name }}</span>
+                <span class="node-name" :title="node.name">{{ node.name }}</span>
               </div>
               <div class="node-right">
                 <span class="node-type mono">{{ node.node_type }}</span>
@@ -130,7 +185,7 @@
             </div>
 
             <div v-if="filteredNodes.length === 0" class="no-nodes-hint">
-              未找到匹配的代理节点（可在 Clash 客户端内刷新订阅或检查控制器连接）
+              未找到匹配的代理节点（可在上方输入框中直接手动输入 Clash 节点名进行保存）
             </div>
           </div>
         </div>
@@ -138,10 +193,10 @@
         <!-- 锁定选项 -->
         <div class="lock-toggle-row">
           <label class="checkbox-label">
-            <input type="checkbox" v-model="lockNode" :disabled="account.node_locked && account.proxy_node !== selectedNode" />
+            <input type="checkbox" v-model="lockNode" />
             <span class="checkbox-title">为此账号强锁定该节点</span>
           </label>
-          <span class="toggle-desc">启动独立指纹浏览器前，自动将 Clash 对应策略组切换至此节点</span>
+          <span class="toggle-desc">启动独立指纹浏览器前，自动将 Clash 对应策略组切换映射至此节点</span>
         </div>
       </div>
 
@@ -187,25 +242,52 @@ const loading = ref(false);
 const saving = ref(false);
 const proxyEnv = ref<ProxyEnvironment | null>(null);
 
-const selectedProxyUrl = ref(props.account.proxy_url || 'http://127.0.0.1:7890');
+const selectedProxyUrl = ref(props.account.proxy_url || '');
 const isCustomUrl = ref(false);
 const selectedNode = ref(props.account.proxy_node || '');
 const lockNode = ref<boolean>(props.account.node_locked ?? true);
 const searchKeyword = ref('');
 const activeRegionTab = ref('全部');
 
-const regionTabs = ['全部', '🇸🇬 新加坡', '🇺🇸 美国', '🇯🇵 日本', '🇨🇳 台湾', '🇭🇰 香港', '🇰🇷 韩国', '其他'];
+// 动态提取本机 Clash 实际返回的所有地区/分类，彻底杜绝硬编码
+const dynamicRegionTabs = computed(() => {
+  const tabs = new Set<string>();
+  if (proxyEnv.value?.nodes) {
+    for (const node of proxyEnv.value.nodes) {
+      if (node.region && node.region.trim()) {
+        tabs.add(node.region.trim());
+      }
+    }
+  }
+  const list = Array.from(tabs).sort((a, b) => {
+    if (a.includes('其他')) return 1;
+    if (b.includes('其他')) return -1;
+    return a.localeCompare(b, 'zh-Hans-CN');
+  });
+  return ['全部', ...list];
+});
+
+function getNodeCountByRegion(tab: string): number {
+  if (!proxyEnv.value?.nodes) return 0;
+  if (tab === '全部') return proxyEnv.value.nodes.length;
+  return proxyEnv.value.nodes.filter((n) => n.region === tab).length;
+}
 
 async function loadEnvironment() {
   loading.value = true;
   try {
     const env = await api.detectProxyEnvironment(props.account.account_type);
     proxyEnv.value = env;
-    if (!props.account.proxy_url && env.ports.length > 0) {
+    if (!selectedProxyUrl.value && env.ports.length > 0) {
       selectedProxyUrl.value = env.ports[0].url;
     }
-    if (!selectedNode.value && env.nodes.length > 0) {
-      selectedNode.value = env.nodes[0].name;
+    // 如果账号当前没有绑定节点，优先尝试填入活跃节点或首选节点
+    if (!selectedNode.value) {
+      if (env.active_node) {
+        selectedNode.value = env.active_node;
+      } else if (env.nodes.length > 0) {
+        selectedNode.value = env.nodes[0].name;
+      }
     }
   } catch (e) {
     console.warn('Proxy environment detection failed', e);
@@ -219,7 +301,7 @@ const filteredNodes = computed(() => {
   let list = proxyEnv.value.nodes;
 
   if (activeRegionTab.value !== '全部') {
-    list = list.filter((n) => n.region.includes(activeRegionTab.value.replace(/^[^\s]+\s*/, '')));
+    list = list.filter((n) => n.region === activeRegionTab.value);
   }
 
   if (searchKeyword.value.trim()) {
@@ -232,8 +314,9 @@ const filteredNodes = computed(() => {
 
 function handleSelectNode(nodeName: string) {
   if (props.account.node_locked && props.account.proxy_node && props.account.proxy_node !== nodeName) {
-    alert('当前账号已锁定节点，请先点击上方的“解除锁定”后再选择新节点');
-    return;
+    if (!confirm(`当前账号已锁定节点「${props.account.proxy_node}」，确定要切换为「${nodeName}」吗？`)) {
+      return;
+    }
   }
   selectedNode.value = nodeName;
 }
@@ -258,10 +341,12 @@ async function handleUnlockNode() {
 async function handleSave(andLaunch: boolean) {
   saving.value = true;
   try {
+    const nodeVal = selectedNode.value.trim();
+    const urlVal = selectedProxyUrl.value.trim() || 'http://127.0.0.1:8329';
     const updated = await api.bindAccountProxyNode(
       props.account.id,
-      selectedProxyUrl.value.trim(),
-      selectedNode.value.trim(),
+      urlVal,
+      nodeVal,
       lockNode.value
     );
     emit('updated', updated);
@@ -297,19 +382,19 @@ onMounted(() => {
 
 .modal-content {
   background: var(--bg-card, #1e293b);
-  border: 1px solid var(--border-color, #334155);
-  border-radius: 14px;
+  border: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
+  border-radius: 12px;
   width: 100%;
   max-width: 640px;
   max-height: 90vh;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
 }
 
 .modal-header {
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--border-color, #334155);
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -321,35 +406,54 @@ onMounted(() => {
   gap: 10px;
 }
 .modal-header h2 {
-  font-size: 1.1rem;
+  font-size: 1.05rem;
   font-weight: 700;
   color: #f8fafc;
   margin: 0;
 }
 .account-pill {
   font-size: 0.75rem;
-  background: rgba(56, 189, 248, 0.15);
+  background: rgba(56, 189, 248, 0.12);
   color: #38bdf8;
   padding: 2px 8px;
   border-radius: 999px;
-  font-family: monospace;
+  font-family: ui-monospace, Consolas, Monaco, monospace;
 }
 
 .close-btn {
   background: none;
   border: none;
   color: #94a3b8;
-  font-size: 1.4rem;
+  font-size: 1.3rem;
   cursor: pointer;
   padding: 2px 6px;
+  border-radius: 6px;
+  line-height: 1;
 }
+.close-btn:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
 
 .modal-body {
   padding: 16px 20px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
+}
+
+.modal-body::-webkit-scrollbar {
+  width: 6px;
+}
+.modal-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+.modal-body::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 9999px;
+}
+.modal-body::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.45);
 }
 
 .client-status-card {
@@ -357,45 +461,122 @@ onMounted(() => {
   align-items: center;
   gap: 12px;
   background: rgba(15, 23, 42, 0.6);
-  border: 1px solid var(--border-color, #334155);
-  border-radius: 10px;
+  border: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
+  border-radius: 8px;
   padding: 10px 14px;
 }
 .client-status-card.online {
-  border-color: rgba(16, 185, 129, 0.35);
-  background: rgba(16, 185, 129, 0.08);
+  border-color: rgba(16, 185, 129, 0.4);
+  background: rgba(16, 185, 129, 0.06);
 }
-.status-icon { font-size: 1.5rem; }
+.status-icon { font-size: 1.4rem; }
 .status-info { flex: 1; }
-.status-title { font-weight: 700; font-size: 0.88rem; color: #f8fafc; }
-.status-desc { font-size: 0.75rem; color: #94a3b8; margin-top: 2px; }
+.status-title { font-weight: 600; font-size: 0.85rem; color: #f1f5f9; }
+.status-desc { font-size: 0.72rem; color: #94a3b8; margin-top: 2px; }
 
 .btn-refresh {
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid var(--border-color, #334155);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
   color: #cbd5e1;
   padding: 4px 10px;
   border-radius: 6px;
   font-size: 0.75rem;
   cursor: pointer;
 }
+.btn-refresh:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+
+.detected-clients-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid rgba(51, 65, 85, 0.5);
+  border-radius: 8px;
+}
+.detected-label {
+  font-size: 0.72rem;
+  color: #94a3b8;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.detected-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.detected-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(30, 41, 59, 0.7);
+  border: 1px solid rgba(71, 85, 105, 0.5);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 0.73rem;
+  color: #e2e8f0;
+}
+.detected-chip.running {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.4);
+  color: #6ee7b7;
+}
+.detected-chip.installed {
+  background: rgba(56, 189, 248, 0.08);
+  border-color: rgba(56, 189, 248, 0.3);
+  color: #7dd3fc;
+}
+.detected-chip.pac {
+  background: rgba(168, 85, 247, 0.1);
+  border-color: rgba(168, 85, 247, 0.35);
+  color: #d8b4fe;
+}
+.chip-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #94a3b8;
+}
+.detected-chip.running .chip-status-dot {
+  background: #10b981;
+  box-shadow: 0 0 6px rgba(16, 185, 129, 0.8);
+}
+.detected-chip.installed .chip-status-dot {
+  background: #38bdf8;
+}
+.chip-status-dot.pac-dot {
+  background: #a855f7;
+}
+.chip-name {
+  font-weight: 500;
+}
+.chip-badge {
+  font-size: 0.65rem;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+  opacity: 0.85;
+}
 
 .lock-notice-box {
-  background: rgba(244, 63, 94, 0.12);
+  background: rgba(244, 63, 94, 0.1);
   border: 1px solid rgba(244, 63, 94, 0.3);
   border-radius: 8px;
   padding: 10px 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
 }
 .lock-notice-content {
   display: flex;
   align-items: center;
-  gap: 8px;
-  color: #fecdd3;
+  gap: 10px;
   font-size: 0.8rem;
+  color: #fecdd3;
 }
 .lock-icon { font-size: 1.3rem; }
 .lock-hint { font-size: 0.72rem; color: #fda4af; margin-top: 2px; }
@@ -413,7 +594,7 @@ onMounted(() => {
 .form-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
 }
 .section-label {
   font-size: 0.8rem;
@@ -428,12 +609,17 @@ onMounted(() => {
 }
 .port-chip {
   background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--border-color, #334155);
+  border: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
   color: #cbd5e1;
   border-radius: 6px;
   padding: 5px 10px;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   cursor: pointer;
+  transition: all 0.15s ease;
+}
+.port-chip:hover {
+  border-color: #38bdf8;
+  color: #38bdf8;
 }
 .port-chip.active {
   background: rgba(56, 189, 248, 0.15);
@@ -443,7 +629,7 @@ onMounted(() => {
 }
 .custom-port-input {
   background: #0f172a;
-  border: 1px solid var(--border-color, #334155);
+  border: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
   border-radius: 6px;
   padding: 7px 10px;
   color: #f8fafc;
@@ -454,15 +640,72 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
 }
+
+.node-bound-tag {
+  font-size: 0.74rem;
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  padding: 2px 8px;
+  border-radius: 4px;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.node-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.custom-node-input {
+  flex: 1;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid var(--border-color, rgba(51, 65, 85, 0.7));
+  border-radius: 6px;
+  padding: 7px 11px;
+  font-size: 0.82rem;
+  color: #f8fafc;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.custom-node-input:focus {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
+}
+
+.btn-clear-node {
+  background: rgba(244, 63, 94, 0.12);
+  border: 1px solid rgba(244, 63, 94, 0.3);
+  color: #fb7185;
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 0.76rem;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.btn-clear-node:hover {
+  background: #f43f5e;
+  color: #fff;
+}
+
 .node-search-input {
   background: #0f172a;
-  border: 1px solid var(--border-color, #334155);
+  border: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
   border-radius: 6px;
   padding: 4px 8px;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   color: #f8fafc;
-  width: 160px;
+  width: 150px;
+}
+.node-search-input:focus {
+  border-color: #38bdf8;
+  outline: none;
 }
 
 .region-tabs {
@@ -475,37 +718,52 @@ onMounted(() => {
   background: none;
   border: none;
   color: #94a3b8;
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   padding: 4px 8px;
   border-radius: 6px;
   cursor: pointer;
   white-space: nowrap;
+  transition: all 0.15s ease;
 }
 .region-tab.active {
   background: rgba(255, 255, 255, 0.08);
   color: #38bdf8;
   font-weight: 600;
 }
+.tab-count {
+  font-size: 0.65rem;
+  opacity: 0.75;
+  margin-left: 2px;
+}
 
 .node-list-box {
-  max-height: 200px;
+  max-height: 190px;
   overflow-y: auto;
-  border: 1px solid var(--border-color, #334155);
+  border: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
   border-radius: 8px;
   background: #0f172a;
 }
+.node-list-box::-webkit-scrollbar {
+  width: 5px;
+}
+.node-list-box::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 3px;
+}
+
 .node-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 7px 10px;
+  padding: 6px 10px;
   border-bottom: 1px solid rgba(51, 65, 85, 0.4);
   cursor: pointer;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
+  transition: background 0.12s ease;
 }
-.node-item:hover { background: rgba(56, 189, 248, 0.05); }
+.node-item:hover { background: rgba(56, 189, 248, 0.06); }
 .node-item.selected {
-  background: rgba(56, 189, 248, 0.12);
+  background: rgba(56, 189, 248, 0.14);
 }
 .node-left {
   display: flex;
@@ -526,12 +784,12 @@ onMounted(() => {
   gap: 8px;
 }
 .node-type {
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   color: #64748b;
   text-transform: uppercase;
 }
 .node-delay {
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   padding: 1px 4px;
   border-radius: 4px;
 }
@@ -542,7 +800,7 @@ onMounted(() => {
 .no-nodes-hint {
   padding: 24px;
   text-align: center;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   color: #64748b;
 }
 
@@ -551,9 +809,9 @@ onMounted(() => {
   flex-direction: column;
   gap: 4px;
   background: rgba(255, 255, 255, 0.02);
-  padding: 10px 12px;
+  padding: 8px 12px;
   border-radius: 8px;
-  border: 1px dashed var(--border-color, #334155);
+  border: 1px dashed var(--border-color, rgba(51, 65, 85, 0.6));
 }
 .checkbox-label {
   display: flex;
@@ -561,19 +819,19 @@ onMounted(() => {
   gap: 6px;
   cursor: pointer;
 }
-.checkbox-title { font-weight: 600; font-size: 0.82rem; color: #e2e8f0; }
-.toggle-desc { font-size: 0.72rem; color: #94a3b8; }
+.checkbox-title { font-weight: 600; font-size: 0.8rem; color: #e2e8f0; }
+.toggle-desc { font-size: 0.7rem; color: #94a3b8; }
 
 .modal-footer {
-  padding: 14px 20px;
-  border-top: 1px solid var(--border-color, #334155);
+  padding: 12px 20px;
+  border-top: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
   display: flex;
   justify-content: flex-end;
   gap: 10px;
 }
 .btn-cancel {
   background: rgba(255, 255, 255, 0.08);
-  border: 1px solid var(--border-color, #334155);
+  border: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
   color: #cbd5e1;
   padding: 7px 14px;
   border-radius: 6px;
@@ -589,6 +847,10 @@ onMounted(() => {
   font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
+  transition: all 0.15s ease;
+}
+.btn-save:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.25);
 }
 .btn-save-launch {
   background: #0284c7;
@@ -599,7 +861,8 @@ onMounted(() => {
   font-size: 0.82rem;
   font-weight: 700;
   cursor: pointer;
+  transition: background 0.15s ease;
 }
-.btn-save-launch:hover { background: #0369a1; }
+.btn-save-launch:hover:not(:disabled) { background: #0369a1; }
 .mono { font-family: ui-monospace, Consolas, Monaco, monospace; }
 </style>

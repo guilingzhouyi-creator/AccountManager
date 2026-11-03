@@ -75,13 +75,28 @@
           <textarea
             v-model="importContent"
             @input="handleImportInput"
-            rows="9"
+            rows="8"
             placeholder="例如:
 user1@gmail.com----pwd123----recovery1@outlook.com----JBSWY3DPEHPK3PXP
 user2@gmail.com----pwd456----recovery2@outlook.com----HXDMVJECJJWSRB3H
 或直接粘贴由本系统导出的完整 JSON"
             class="mono import-textarea"
           ></textarea>
+        </div>
+
+        <!-- 导入至目标分组 -->
+        <div class="import-group-row">
+          <label class="group-label">统一导入至分组 (可选):</label>
+          <input
+            v-model="importGroup"
+            type="text"
+            placeholder="留空则按各账号原样导入，或输入分组名称..."
+            class="input-import-group"
+            list="import-groups-list"
+          />
+          <datalist id="import-groups-list">
+            <option v-for="g in existingGroups" :key="g" :value="g" />
+          </datalist>
         </div>
 
         <div v-if="importError" class="error-msg">
@@ -108,6 +123,10 @@ import { api } from '../api';
 import { parseAccountText } from '../utils/parser';
 import type { GoogleAccount } from '../types';
 
+defineProps<{
+  existingGroups?: string[];
+}>();
+
 const emit = defineEmits(['close', 'toast', 'refresh']);
 
 const activeTab = ref<'export' | 'import'>('export');
@@ -116,6 +135,7 @@ const exportPlatform = ref<string>('');
 const exportData = ref('');
 
 const importContent = ref('');
+const importGroup = ref('');
 const importing = ref(false);
 const importError = ref('');
 const parsedCount = ref(0);
@@ -195,8 +215,16 @@ async function handleImport() {
   importing.value = true;
   importError.value = '';
 
+  const fallbackGroup = importGroup.value.trim();
+  const listToImport = fallbackGroup
+    ? parsedList.map((item) => ({
+        ...item,
+        group: item.group || fallbackGroup,
+      }))
+    : parsedList;
+
   try {
-    const imported = await api.batchImportAccounts(parsedList);
+    const imported = await api.batchImportAccounts(listToImport);
     emit('toast', `成功批量导入 ${imported} 个账号！`);
     emit('refresh');
     emit('close');
@@ -209,6 +237,36 @@ async function handleImport() {
 </script>
 
 <style scoped>
+.import-group-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(15, 23, 42, 0.4);
+  border: 1px solid var(--border-color, #334155);
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+
+.group-label {
+  font-size: 0.8rem;
+  color: #94a3b8;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.input-import-group {
+  flex: 1;
+  background: #0f172a;
+  border: 1px solid #334155;
+  color: #f1f5f9;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 0.82rem;
+}
+.input-import-group:focus {
+  outline: none;
+  border-color: #38bdf8;
+}
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -223,18 +281,18 @@ async function handleImport() {
 
 .modal-content {
   background: var(--bg-card, #1e293b);
-  border: 1px solid var(--border-color, #334155);
-  border-radius: 14px;
+  border: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
+  border-radius: 12px;
   width: 100%;
   max-width: 600px;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
   display: flex;
   flex-direction: column;
 }
 
 .modal-header {
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--border-color, #334155);
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
   display: flex;
   align-items: center;
   justify-content: space-between;

@@ -1,8 +1,15 @@
 <template>
-  <div class="account-card" :class="[mode, (account.account_type || 'Google').toLowerCase()]">
+  <div class="account-card" :class="[mode, (account.account_type || 'Google').toLowerCase(), { 'is-selected': selected }]">
     <!-- 顶部状态栏与操作 -->
     <div class="card-header">
       <div class="account-title-group">
+        <input
+          type="checkbox"
+          class="card-select-check"
+          :checked="selected"
+          @change="$emit('toggle-select', account.id)"
+          title="选择此账号进行批量操作"
+        />
         <div class="type-avatar" :class="(account.account_type || 'Google').toLowerCase()">
           {{ (account.account_type || 'G').charAt(0).toUpperCase() }}
         </div>
@@ -12,6 +19,12 @@
             <span class="type-badge" :class="(account.account_type || 'Google').toLowerCase()">
               {{ account.account_type || 'Google' }}
             </span>
+            <AccountGroupSelect
+              :current-group="account.group"
+              :existing-groups="existingGroups"
+              @change="$emit('quick-update-group', account.id, $event)"
+              @open-manager="$emit('open-group-manager')"
+            />
           </div>
           <div class="account-email" @click="copyText(account.account_email, '账号')">
             <span class="email-text mono">{{ displayEmail }}</span>
@@ -36,7 +49,8 @@
           @click="handleLaunchBrowser"
           title="启动具有独立指纹和自动登录的隔离浏览器"
         >
-          {{ launching ? '启动中...' : '🚀 启动浏览器' }}
+          <span v-if="launching">启动中...</span>
+          <span v-else>{{ mode === 'compact' ? '🚀 启动' : '🚀 启动浏览器' }}</span>
         </button>
 
         <!-- 编辑与删除 -->
@@ -199,19 +213,25 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import type { GoogleAccount, ViewMode } from '../types';
 import { api } from '../api';
 import { maskEmail, maskPassword } from '../utils/mask';
 import { computeUsageInfo } from '../utils/parser';
+import AccountGroupSelect from './AccountGroupSelect.vue';
 
 const props = withDefaults(
   defineProps<{
     account: GoogleAccount;
     mode?: ViewMode;
+    selected?: boolean;
+    existingGroups?: string[];
+    countdown?: number;
   }>(),
   {
     mode: 'compact',
+    selected: false,
+    countdown: 30,
   }
 );
 
@@ -219,6 +239,10 @@ defineEmits<{
   (e: 'edit', account: GoogleAccount): void;
   (e: 'delete', id: string): void;
   (e: 'open-proxy', account: GoogleAccount): void;
+  (e: 'filter-group', group: string): void;
+  (e: 'toggle-select', id: string): void;
+  (e: 'quick-update-group', accountId: string, newGroup: string): void;
+  (e: 'open-group-manager'): void;
 }>();
 
 const showPassword = ref(false);
@@ -226,9 +250,8 @@ const revealEmail = ref(false);
 const launching = ref(false);
 
 const currentTotpCode = ref('------');
-const remainingSeconds = ref(30);
+const remainingSeconds = ref(props.countdown ?? 30);
 const toastMessage = ref('');
-let timerId: number | null = null;
 
 const displayEmail = computed(() => {
   if (revealEmail.value) return props.account.account_email;
@@ -271,43 +294,30 @@ async function refreshTotp() {
   }
 }
 
-function startTimer() {
-  stopTimer();
-  refreshTotp();
-  timerId = window.setInterval(() => {
-    const now = Math.floor(Date.now() / 1000);
-    const rem = 30 - (now % 30);
-    remainingSeconds.value = rem;
-    if (rem === 30 || currentTotpCode.value === '------') {
-      refreshTotp();
+// 监听中央统一定时器，彻底消除每张卡片的并发独立计时器与 IPC 争用
+watch(() => props.countdown, (val) => {
+  if (val !== undefined) {
+    remainingSeconds.value = val;
+    if (val === 30 || currentTotpCode.value === '------') {
+      if (props.account.two_factor_secret) {
+        refreshTotp();
+      }
     }
-  }, 1000);
-}
-
-function stopTimer() {
-  if (timerId !== null) {
-    clearInterval(timerId);
-    timerId = null;
   }
-}
+});
 
 watch(() => props.account.two_factor_secret, () => {
   if (props.account.two_factor_secret) {
-    startTimer();
+    refreshTotp();
   } else {
-    stopTimer();
     currentTotpCode.value = '------';
   }
 });
 
 onMounted(() => {
   if (props.account.two_factor_secret) {
-    startTimer();
+    refreshTotp();
   }
-});
-
-onUnmounted(() => {
-  stopTimer();
 });
 
 async function handleLaunchBrowser() {
@@ -371,6 +381,144 @@ function showToast(msg: string) {
 }
 .account-card.google {
   border-left: 3px solid #3b82f6;
+}
+
+.account-card.is-selected {
+  border-color: #38bdf8 !important;
+  background: rgba(14, 165, 233, 0.08) !important;
+  box-shadow: 0 0 0 1px #38bdf8, 0 4px 16px rgba(0, 0, 0, 0.35) !important;
+}
+
+/* 紧凑模式专用优雅间距与结构优化（解决拥挤变形问题） */
+.account-card.compact {
+  padding: 12px 14px;
+  gap: 8px;
+  border-radius: 10px;
+}
+
+.account-card.compact .card-header {
+  gap: 8px;
+}
+
+.account-card.compact .type-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 0.95rem;
+}
+
+.account-card.compact .account-title-group {
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.account-card.compact .name-row {
+  gap: 5px;
+}
+
+.account-card.compact .account-name {
+  font-size: 0.88rem;
+  max-width: 120px;
+}
+
+.account-card.compact .account-email {
+  font-size: 0.76rem;
+  gap: 4px;
+}
+
+.account-card.compact .card-actions {
+  gap: 4px;
+}
+
+.account-card.compact .btn-launch {
+  padding: 4px 8px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.account-card.compact .btn-icon {
+  padding: 3px 6px;
+  font-size: 0.78rem;
+}
+
+.account-card.compact .status-duration-row {
+  margin-bottom: 4px;
+  gap: 5px;
+}
+
+.account-card.compact .usage-pill,
+.account-card.compact .proxy-pill {
+  font-size: 0.69rem;
+  padding: 1px 6px;
+}
+
+.account-card.compact .info-row {
+  padding: 2px 0;
+  font-size: 0.78rem;
+  gap: 6px;
+}
+
+.account-card.compact .totp-container {
+  padding: 4px 8px;
+  margin-top: 2px;
+}
+
+.account-card.compact .totp-code {
+  font-size: 0.88rem;
+  letter-spacing: 0.5px;
+}
+
+.account-card.compact .totp-empty-panel {
+  padding: 2px 0;
+  font-size: 0.72rem;
+}
+
+.card-select-check {
+  cursor: pointer;
+  width: 16px;
+  height: 16px;
+  accent-color: #0284c7;
+  flex-shrink: 0;
+}
+
+.card-group-pill-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.card-group-select {
+  background: rgba(147, 51, 234, 0.2);
+  border: 1px solid rgba(168, 85, 247, 0.35);
+  color: #c084fc;
+  font-size: 0.7rem;
+  padding: 1px 3px;
+  border-radius: 4px;
+  cursor: pointer;
+  outline: none;
+}
+.card-group-select:hover {
+  background: rgba(147, 51, 234, 0.35);
+  color: #fff;
+}
+
+.card-add-group-select {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px dashed #475569;
+  color: #94a3b8;
+  font-size: 0.7rem;
+  padding: 1px 5px;
+  border-radius: 4px;
+  cursor: pointer;
+  outline: none;
+  transition: all 0.15s ease;
+}
+.card-add-group-select:hover {
+  border-color: #38bdf8;
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.1);
 }
 
 /* 顶部信息 */
