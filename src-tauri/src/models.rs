@@ -67,6 +67,9 @@ pub struct AccountEntity {
     #[serde(default)]
     pub node_locked: bool,
 
+    #[serde(default, alias = "category", alias = "tag")]
+    pub group: String,
+
     #[serde(default)]
     pub created_at: i64,
 
@@ -97,6 +100,7 @@ impl Default for AccountEntity {
             proxy_url: String::new(),
             proxy_node: String::new(),
             node_locked: false,
+            group: String::new(),
             created_at: 0,
             updated_at: 0,
         }
@@ -106,8 +110,10 @@ impl Default for AccountEntity {
 /// 向后兼容的别名，确保原有代码无缝编译
 pub type GoogleAccount = AccountEntity;
 
+pub const CURRENT_VAULT_SCHEMA_VERSION: u32 = 2;
+
 fn default_vault_version() -> u32 {
-    2
+    CURRENT_VAULT_SCHEMA_VERSION
 }
 
 /// 保险箱内容数据结构（序列化后被 AES-GCM 加密）
@@ -117,6 +123,8 @@ pub struct VaultData {
     pub version: u32,
     #[serde(default)]
     pub accounts: Vec<AccountEntity>,
+    #[serde(default)]
+    pub groups: Vec<String>,
 }
 
 impl Default for VaultData {
@@ -124,6 +132,7 @@ impl Default for VaultData {
         Self {
             version: 2,
             accounts: Vec::new(),
+            groups: Vec::new(),
         }
     }
 }

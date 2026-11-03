@@ -1,9 +1,11 @@
 import type {
   GoogleAccount,
   VaultStatus,
+  VaultFileMetadata,
   TotpResult,
   ProxyEnvironment,
   LaunchResult,
+  AppVersionInfo,
 } from './types';
 
 // 检测是否在 Tauri 原生桌面环境中运行
@@ -90,6 +92,24 @@ async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
 export const api = {
   getVaultStatus: () => tauriInvoke<VaultStatus>('get_vault_status'),
   getDefaultVaultPath: () => tauriInvoke<string>('get_default_vault_path'),
+  pickVaultFile: (initialDir?: string) =>
+    tauriInvoke<string | null>('pick_vault_file', {
+      initial_dir: initialDir,
+      initialDir,
+    }),
+  saveVaultFile: (defaultName?: string, initialDir?: string) =>
+    tauriInvoke<string | null>('save_vault_file', {
+      default_name: defaultName,
+      defaultName,
+      initial_dir: initialDir,
+      initialDir,
+    }),
+  getVaultMetadata: (path: string) =>
+    tauriInvoke<VaultFileMetadata>('get_vault_metadata', { path }),
+  revealVaultInExplorer: (path: string) =>
+    tauriInvoke<void>('reveal_vault_in_explorer', { path }),
+  listDiscoveredVaultFiles: () =>
+    tauriInvoke<VaultFileMetadata[]>('list_discovered_vault_files'),
   createVault: (path: string, password: string) =>
     tauriInvoke<VaultStatus>('create_vault', { path, password }),
   unlockVault: (path: string, password: string) =>
@@ -103,14 +123,45 @@ export const api = {
   deleteAccount: (id: string) => tauriInvoke<void>('delete_account', { id }),
   batchImportAccounts: (records: Partial<GoogleAccount>[]) =>
     tauriInvoke<number>('batch_import_accounts', { records }),
+  batchSetAccountGroup: (accountIds: string[], group: string) =>
+    tauriInvoke<number>('batch_set_account_group', {
+      accountIds,
+      account_ids: accountIds,
+      group,
+    }),
+  renameAccountGroup: (oldGroup: string, newGroup: string) =>
+    tauriInvoke<number>('rename_account_group', {
+      oldGroup,
+      old_group: oldGroup,
+      newGroup,
+      new_group: newGroup,
+    }),
+  deleteAccountGroup: (group: string) =>
+    tauriInvoke<number>('delete_account_group', { group }),
+  createGroup: (group: string) =>
+    tauriInvoke<string[]>('create_group', { group }),
+  listGroups: () =>
+    tauriInvoke<string[]>('list_groups'),
   exportAccountsText: (accountType: string) =>
-    tauriInvoke<string>('export_accounts_text', { account_type: accountType }),
+    tauriInvoke<string>('export_accounts_text', {
+      accountType,
+      account_type: accountType,
+    }),
   exportAccountsJson: () => tauriInvoke<string>('export_accounts_json'),
   importAccountsJson: (jsonContent: string) =>
-    tauriInvoke<number>('import_accounts_json', { json_content: jsonContent }),
+    tauriInvoke<number>('import_accounts_json', {
+      jsonContent,
+      json_content: jsonContent,
+    }),
   getTotp: (secret: string) => tauriInvoke<TotpResult>('get_totp', { secret }),
   launchBrowser: (account: GoogleAccount, dataDir?: string, targetUrl?: string) =>
-    tauriInvoke<LaunchResult>('launch_browser', { account, data_dir: dataDir, target_url: targetUrl }),
+    tauriInvoke<LaunchResult>('launch_browser', {
+      account,
+      dataDir,
+      data_dir: dataDir,
+      targetUrl,
+      target_url: targetUrl,
+    }),
   getPendingOAuth: async (): Promise<string | null> => {
     try {
       const res = await tauriInvoke<any>('get_pending_oauth');
@@ -125,9 +176,13 @@ export const api = {
   logFromFrontend: (level: string, message: string, context?: string) =>
     tauriInvoke<void>('log_from_frontend', { level, message, context }).catch(() => {}),
   detectProxyEnvironment: (accountType?: string) =>
-    tauriInvoke<ProxyEnvironment>('detect_proxy_environment', { account_type: accountType }),
+    tauriInvoke<ProxyEnvironment>('detect_proxy_environment', {
+      accountType,
+      account_type: accountType,
+    }),
   switchClashNode: (controllerPort: number, secret: string | null, group: string, node: string) =>
     tauriInvoke<void>('switch_clash_node', {
+      controllerPort,
       controller_port: controllerPort,
       secret,
       group,
@@ -140,13 +195,17 @@ export const api = {
     locked: boolean
   ) =>
     tauriInvoke<GoogleAccount>('bind_account_proxy_node', {
+      accountId,
       account_id: accountId,
+      proxyUrl,
       proxy_url: proxyUrl,
+      proxyNode,
       proxy_node: proxyNode,
       locked,
     }),
   setAccountNodeLock: (accountId: string, locked: boolean) =>
     tauriInvoke<GoogleAccount>('set_account_node_lock', {
+      accountId,
       account_id: accountId,
       locked,
     }),
@@ -154,8 +213,31 @@ export const api = {
     tauriInvoke<{ agy_running: boolean; backend_port: number; has_pending_oauth: boolean }>('check_agy_status'),
   registerUrlShim: () => tauriInvoke<{ ok: boolean; message: string } | string>('register_url_shim'),
   unregisterUrlShim: () => tauriInvoke<{ ok: boolean; message: string } | string>('unregister_url_shim'),
-  getRecentLogs: (lines?: number) => tauriInvoke<string[]>('get_recent_logs', { max_lines: lines || 200 }),
+  getRecentLogs: (lines?: number) =>
+    tauriInvoke<string[]>('get_recent_logs', {
+      maxLines: lines || 200,
+      max_lines: lines || 200,
+    }),
   clearLogs: () => tauriInvoke<void>('clear_logs'),
   openLogsDir: () => tauriInvoke<void>('open_logs_dir'),
   getLogStats: () => tauriInvoke<{ path: string; size_bytes: number; size_mb: string; exists: boolean }>('get_log_stats'),
+  exportDiagnosticReport: async (): Promise<string> => {
+    try {
+      const res = await tauriInvoke<any>('export_diagnostic_report');
+      if (typeof res === 'string') return res;
+      if (res && typeof res.report === 'string') return res.report;
+      return String(res || '');
+    } catch (e: unknown) {
+      throw new Error(`导出诊断报告失败: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  },
+  getAppVersionInfo: async (): Promise<AppVersionInfo> => {
+    try {
+      return await tauriInvoke<AppVersionInfo>('get_app_version_info');
+    } catch {
+      const baseUrl = getApiBaseUrl();
+      const res = await fetch(`${baseUrl}/api/version`);
+      return (await res.json()) as AppVersionInfo;
+    }
+  },
 };

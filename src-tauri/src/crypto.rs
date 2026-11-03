@@ -73,6 +73,12 @@ pub fn fill_random_bytes(buf: &mut [u8]) -> Result<(), CryptoError> {
     }
 }
 
+pub fn generate_salt() -> Result<[u8; SALT_LEN], CryptoError> {
+    let mut salt = [0u8; SALT_LEN];
+    fill_random_bytes(&mut salt)?;
+    Ok(salt)
+}
+
 /// 使用 Argon2id 从主密码和随机盐派生 256 位密钥
 pub fn derive_key(password: &str, salt: &[u8; SALT_LEN]) -> Result<[u8; 32], CryptoError> {
     // 内存 64MB，迭代 3 次，并行度 1，派生 32 字节输出
@@ -97,12 +103,27 @@ pub fn encrypt_vault(password: &str, plaintext: &[u8]) -> Result<Vec<u8>, Crypto
     // 2. 派生 256 位密钥
     let mut derived_key = derive_key(password, &salt)?;
 
-    // 3. 生成 12 字节 AES-GCM 随机 Nonce
+    // 3. 执行快速加密
+    let output = encrypt_vault_with_key(&derived_key, &salt, plaintext);
+
+    // 4. 立即零化敏感派生密钥
+    derived_key.zeroize();
+
+    output
+}
+
+/// 使用已派生的 256 位密钥执行 AES-256-GCM 快速加密 (复用密钥，无需重复执行计算密集型 Argon2id)
+pub fn encrypt_vault_with_key(
+    derived_key: &[u8; 32],
+    salt: &[u8; SALT_LEN],
+    plaintext: &[u8],
+) -> Result<Vec<u8>, CryptoError> {
+    // 1. 生成 12 字节全新 AES-GCM 随机 Nonce
     let mut nonce_bytes = [0u8; NONCE_LEN];
     fill_random_bytes(&mut nonce_bytes)?;
 
-    // 4. 执行 AES-256-GCM 认证加密
-    let cipher = Aes256Gcm::new_from_slice(&derived_key)
+    // 2. 执行硬件加速 AES-256-GCM 认证加密
+    let cipher = Aes256Gcm::new_from_slice(derived_key)
         .map_err(|e| CryptoError::EncryptionFailed(e.to_string()))?;
     let nonce = Nonce::from_slice(&nonce_bytes);
 
@@ -110,14 +131,11 @@ pub fn encrypt_vault(password: &str, plaintext: &[u8]) -> Result<Vec<u8>, Crypto
         .encrypt(nonce, plaintext)
         .map_err(|e| CryptoError::EncryptionFailed(e.to_string()))?;
 
-    // 5. 立即零化敏感派生密钥
-    derived_key.zeroize();
-
-    // 6. 拼装二进制封包: [MAGIC(4)] [VERSION(2)] [SALT(32)] [NONCE(12)] [CIPHERTEXT+TAG]
+    // 3. 拼装二进制封包: [MAGIC(4)] [VERSION(2)] [SALT(32)] [NONCE(12)] [CIPHERTEXT+TAG]
     let mut output = Vec::with_capacity(HEADER_LEN + ciphertext.len());
     output.extend_from_slice(MAGIC_BYTES);
     output.extend_from_slice(&CURRENT_VERSION.to_be_bytes());
-    output.extend_from_slice(&salt);
+    output.extend_from_slice(salt);
     output.extend_from_slice(&nonce_bytes);
     output.extend_from_slice(&ciphertext);
 
@@ -126,6 +144,16 @@ pub fn encrypt_vault(password: &str, plaintext: &[u8]) -> Result<Vec<u8>, Crypto
 
 /// 解析并解密 Vault 二进制数据
 pub fn decrypt_vault(password: &str, file_data: &[u8]) -> Result<Vec<u8>, CryptoError> {
+    let (plaintext, mut key, _salt) = decrypt_vault_and_extract_key(password, file_data)?;
+    key.zeroize();
+    Ok(plaintext)
+}
+
+/// 解密 Vault 数据并返回派生的 Master Key 与 Salt，供后续快速落盘持久化复用
+pub fn decrypt_vault_and_extract_key(
+    password: &str,
+    file_data: &[u8],
+) -> Result<(Vec<u8>, [u8; 32], [u8; SALT_LEN]), CryptoError> {
     if file_data.len() < HEADER_LEN {
         return Err(CryptoError::InvalidFileFormat);
     }
@@ -152,7 +180,7 @@ pub fn decrypt_vault(password: &str, file_data: &[u8]) -> Result<Vec<u8>, Crypto
     let ciphertext = &file_data[HEADER_LEN..];
 
     // 4. 派生解密密钥
-    let mut derived_key = derive_key(password, &salt)?;
+    let derived_key = derive_key(password, &salt)?;
 
     // 5. 执行解密与校验
     let cipher = Aes256Gcm::new_from_slice(&derived_key)
@@ -163,10 +191,7 @@ pub fn decrypt_vault(password: &str, file_data: &[u8]) -> Result<Vec<u8>, Crypto
         .decrypt(nonce, ciphertext)
         .map_err(|_| CryptoError::DecryptionFailed)?;
 
-    // 6. 立即零化内存密钥
-    derived_key.zeroize();
-
-    Ok(plaintext)
+    Ok((plaintext, derived_key, salt))
 }
 
 #[cfg(test)]

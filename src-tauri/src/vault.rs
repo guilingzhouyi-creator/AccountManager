@@ -6,7 +6,10 @@ use thiserror::Error;
 use uuid::Uuid;
 use zeroize::Zeroize;
 
-use crate::crypto::{decrypt_vault, encrypt_vault, CryptoError};
+use crate::crypto::{
+    decrypt_vault_and_extract_key, derive_key, encrypt_vault,
+    encrypt_vault_with_key, generate_salt, CryptoError,
+};
 use crate::models::{GoogleAccount, VaultData, VaultStatus};
 
 #[derive(Error, Debug)]
@@ -40,6 +43,9 @@ pub enum VaultError {
 
     #[error("账号已锁定代理节点，如需更换请先解除锁定")]
     NodeLocked,
+
+    #[error("检测到来自更高版本程序的保险箱数据 (Schema v{0})，请升级本管理器以防止数据降级损坏")]
+    UnsupportedSchemaVersion(u32),
 }
 
 /// 内存中的保险箱管理上下文
@@ -47,6 +53,8 @@ pub enum VaultError {
 pub struct VaultManager {
     vault_path: Option<PathBuf>,
     master_password: Option<String>,
+    master_key: Option<[u8; 32]>,
+    salt: Option<[u8; 32]>,
     data: Option<VaultData>,
 }
 
@@ -57,6 +65,76 @@ fn current_timestamp() -> i64 {
         .unwrap_or(0)
 }
 
+/// 保险箱数据 Schema 自动迁移管道 (解密后、反序列化前执行，向下兼容与向前防护)
+pub fn migrate_vault_schema(raw: &mut serde_json::Value) -> Result<bool, VaultError> {
+    let obj = raw.as_object_mut().ok_or_else(|| {
+        VaultError::Serialization(serde_json::Error::io(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "保险箱解密数据非有效 JSON 对象",
+        )))
+    })?;
+
+    let version = obj
+        .get("version")
+        .and_then(|v| v.as_u64())
+        .map(|v| v as u32)
+        .unwrap_or(1);
+
+    // 防破坏屏障：若保险箱由更高版本创建，拒绝盲目降级落盘以防止丢失高版本专有字段
+    if version > crate::models::CURRENT_VAULT_SCHEMA_VERSION {
+        return Err(VaultError::UnsupportedSchemaVersion(version));
+    }
+
+    let mut modified = false;
+
+    // V1 -> V2 迁移: 补齐 groups 数组以及每个账号的分组、节点锁定与二次验证修改标记
+    if version < 2 {
+        if !obj.contains_key("groups") || !obj["groups"].is_array() {
+            obj.insert("groups".to_string(), serde_json::json!([]));
+        }
+
+        if let Some(accounts_val) = obj.get_mut("accounts") {
+            if let Some(accounts) = accounts_val.as_array_mut() {
+                for acc in accounts {
+                    if let Some(acc_obj) = acc.as_object_mut() {
+                        if !acc_obj.contains_key("group") {
+                            acc_obj.insert("group".to_string(), serde_json::json!(""));
+                        }
+                        if !acc_obj.contains_key("proxy_node") {
+                            acc_obj.insert("proxy_node".to_string(), serde_json::json!(""));
+                        }
+                        if !acc_obj.contains_key("node_locked") {
+                            acc_obj.insert("node_locked".to_string(), serde_json::json!(false));
+                        }
+                        if !acc_obj.contains_key("initial_two_factor_secret") {
+                            let curr_secret = acc_obj
+                                .get("two_factor_secret")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string();
+                            acc_obj.insert(
+                                "initial_two_factor_secret".to_string(),
+                                serde_json::json!(curr_secret),
+                            );
+                        }
+                        if !acc_obj.contains_key("twofa_modified") {
+                            acc_obj.insert("twofa_modified".to_string(), serde_json::json!(false));
+                        }
+                        if !acc_obj.contains_key("password_modified") {
+                            acc_obj.insert("password_modified".to_string(), serde_json::json!(false));
+                        }
+                    }
+                }
+            }
+        }
+
+        obj.insert("version".to_string(), serde_json::json!(2));
+        modified = true;
+    }
+
+    Ok(modified)
+}
+
 impl VaultManager {
     pub fn new() -> Self {
         Self::default()
@@ -65,7 +143,7 @@ impl VaultManager {
     /// 获取当前保险箱状态摘要
     pub fn get_status(&self) -> VaultStatus {
         VaultStatus {
-            is_unlocked: self.data.is_some() && self.master_password.is_some(),
+            is_unlocked: self.data.is_some() && (self.master_password.is_some() || self.master_key.is_some()),
             vault_path: self.vault_path.as_ref().map(|p| p.to_string_lossy().to_string()),
             account_count: self.data.as_ref().map(|d| d.accounts.len()).unwrap_or(0),
         }
@@ -81,26 +159,31 @@ impl VaultManager {
         }
 
         let initial_data = VaultData {
-            version: 1,
+            version: crate::models::CURRENT_VAULT_SCHEMA_VERSION,
             accounts: Vec::new(),
+            groups: Vec::new(),
         };
 
-        // 序列化与加密
+        // 派生 Master Key 并加密
+        let salt = generate_salt()?;
+        let key = derive_key(password, &salt)?;
         let json_bytes = serde_json::to_vec(&initial_data)?;
-        let encrypted_bytes = encrypt_vault(password, &json_bytes)?;
+        let encrypted_bytes = encrypt_vault_with_key(&key, &salt, &json_bytes)?;
 
         // 崩溃安全原子写入
         atomic_write_file(path, &encrypted_bytes)?;
 
-        // 挂载到内存解锁状态
+        // 挂载到内存解锁状态，缓存 Master Key
         self.vault_path = Some(path.to_path_buf());
         self.master_password = Some(password.to_string());
+        self.master_key = Some(key);
+        self.salt = Some(salt);
         self.data = Some(initial_data);
 
         Ok(())
     }
 
-    /// 解锁现有 Vault 文件
+    /// 解锁现有 Vault 文件（提取 Master Key 并在内存中保持 AES-256-GCM 极速加密能力）
     pub fn unlock_vault(&mut self, path: &Path, password: &str) -> Result<usize, VaultError> {
         if password.trim().is_empty() {
             return Err(VaultError::EmptyPassword);
@@ -110,34 +193,53 @@ impl VaultManager {
         }
 
         let file_bytes = fs::read(path)?;
-        let decrypted_bytes = decrypt_vault(password, &file_bytes)?;
-        let data: VaultData = serde_json::from_slice(&decrypted_bytes)?;
+        let (decrypted_bytes, key, salt) = decrypt_vault_and_extract_key(password, &file_bytes)?;
+        let mut raw_val: serde_json::Value = serde_json::from_slice(&decrypted_bytes)?;
+        let migrated = migrate_vault_schema(&mut raw_val)?;
+        let data: VaultData = serde_json::from_value(raw_val)?;
 
         let count = data.accounts.len();
         self.vault_path = Some(path.to_path_buf());
         self.master_password = Some(password.to_string());
+        self.master_key = Some(key);
+        self.salt = Some(salt);
         self.data = Some(data);
+
+        if migrated {
+            crate::log_info!("[VAULT] 保险箱已从旧版 Schema 自动升阶迁移至 v{}，正在无损持久化...", crate::models::CURRENT_VAULT_SCHEMA_VERSION);
+            let _ = self.persist();
+        }
 
         Ok(count)
     }
 
-    /// 锁定保险箱，立即擦除内存中密码与账号明文
+    /// 锁定保险箱，立即擦除内存中密码、派生主密钥与账号明文
     pub fn lock_vault(&mut self) {
         if let Some(mut pwd) = self.master_password.take() {
             pwd.zeroize();
         }
+        if let Some(mut key) = self.master_key.take() {
+            key.zeroize();
+        }
+        self.salt = None;
         self.data = None;
         self.vault_path = None;
     }
 
-    /// 将当前内存中的 VaultData 持久化落盘（加密 + 原子写）
+    /// 将当前内存中的 VaultData 持久化落盘（复用 Master Key 仅需 <0.1ms AES-256-GCM 硬件加密）
     fn persist(&self) -> Result<(), VaultError> {
         let path = self.vault_path.as_ref().ok_or(VaultError::NotUnlocked)?;
-        let password = self.master_password.as_ref().ok_or(VaultError::NotUnlocked)?;
         let data = self.data.as_ref().ok_or(VaultError::NotUnlocked)?;
-
         let json_bytes = serde_json::to_vec(data)?;
-        let encrypted_bytes = encrypt_vault(password, &json_bytes)?;
+
+        let encrypted_bytes = if let (Some(key), Some(salt)) = (&self.master_key, &self.salt) {
+            encrypt_vault_with_key(key, salt, &json_bytes)?
+        } else if let Some(password) = &self.master_password {
+            encrypt_vault(password, &json_bytes)?
+        } else {
+            return Err(VaultError::NotUnlocked);
+        };
+
         atomic_write_file(path, &encrypted_bytes)?;
 
         Ok(())
@@ -290,6 +392,139 @@ impl VaultManager {
         Ok(count)
     }
 
+    /// 批量为指定账号设置分组（原子更新一次持久化）
+    pub fn batch_set_account_group(
+        &mut self,
+        account_ids: &[String],
+        group: &str,
+    ) -> Result<usize, VaultError> {
+        let data = self.data.as_mut().ok_or(VaultError::NotUnlocked)?;
+        let now = current_timestamp();
+        let target_group = group.trim().to_string();
+        let mut count = 0;
+
+        for acc in data.accounts.iter_mut() {
+            if account_ids.iter().any(|id| id == &acc.id) {
+                acc.group = target_group.clone();
+                acc.updated_at = now;
+                count += 1;
+            }
+        }
+
+        if count > 0 {
+            self.persist()?;
+        }
+        Ok(count)
+    }
+
+    /// 获取所有自定义分组列表（包含空分组与已分配给账号的分组）
+    pub fn list_groups(&self) -> Result<Vec<String>, VaultError> {
+        let data = self.data.as_ref().ok_or(VaultError::NotUnlocked)?;
+        let mut result = Vec::new();
+
+        // 1. 金库中显式创建持久化的分组
+        for g in &data.groups {
+            let trimmed = g.trim();
+            if !trimmed.is_empty() && !result.iter().any(|existing: &String| existing.eq_ignore_ascii_case(trimmed)) {
+                result.push(trimmed.to_string());
+            }
+        }
+
+        // 2. 账号中已使用的分组（补充可能由导入带入但尚未显式注册的分组）
+        for acc in &data.accounts {
+            let trimmed = acc.group.trim();
+            if !trimmed.is_empty() && !result.iter().any(|existing: &String| existing.eq_ignore_ascii_case(trimmed)) {
+                result.push(trimmed.to_string());
+            }
+        }
+
+        Ok(result)
+    }
+
+    /// 在保险箱中显式创建并持久化一个自定义分组
+    pub fn create_group(&mut self, group: &str) -> Result<Vec<String>, VaultError> {
+        let data = self.data.as_mut().ok_or(VaultError::NotUnlocked)?;
+        let trimmed = group.trim();
+        if trimmed.is_empty() {
+            return Err(VaultError::Serialization(serde_json::Error::io(
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, "分组名称不能为空"),
+            )));
+        }
+
+        if !data.groups.iter().any(|g| g.trim().eq_ignore_ascii_case(trimmed)) {
+            data.groups.push(trimmed.to_string());
+            self.persist()?;
+        }
+
+        self.list_groups()
+    }
+
+    /// 重命名已有自定义分组（原子更新并将组内所有账号迁往新组）
+    pub fn rename_account_group(
+        &mut self,
+        old_group: &str,
+        new_group: &str,
+    ) -> Result<usize, VaultError> {
+        let data = self.data.as_mut().ok_or(VaultError::NotUnlocked)?;
+        let now = current_timestamp();
+        let old = old_group.trim();
+        let new_name = new_group.trim().to_string();
+        let mut count = 0;
+
+        for acc in data.accounts.iter_mut() {
+            if acc.group.trim().eq_ignore_ascii_case(old) {
+                acc.group = new_name.clone();
+                acc.updated_at = now;
+                count += 1;
+            }
+        }
+
+        // 同步更新持久化分组列表
+        for g in data.groups.iter_mut() {
+            if g.trim().eq_ignore_ascii_case(old) {
+                *g = new_name.clone();
+            }
+        }
+        if !data.groups.iter().any(|g| g.trim().eq_ignore_ascii_case(&new_name)) {
+            data.groups.push(new_name.clone());
+        }
+
+        // 去重
+        let mut deduped = Vec::new();
+        for g in &data.groups {
+            let trimmed = g.trim();
+            if !trimmed.is_empty() && !deduped.iter().any(|item: &String| item.eq_ignore_ascii_case(trimmed)) {
+                deduped.push(trimmed.to_string());
+            }
+        }
+        data.groups = deduped;
+
+        self.persist()?;
+        Ok(count)
+    }
+
+    /// 解散/清空已有自定义分组（将组内账号转为未分组）
+    pub fn delete_account_group(&mut self, group: &str) -> Result<usize, VaultError> {
+        let data = self.data.as_mut().ok_or(VaultError::NotUnlocked)?;
+        let now = current_timestamp();
+        let target = group.trim();
+        let mut count = 0;
+
+        for acc in data.accounts.iter_mut() {
+            if acc.group.trim().eq_ignore_ascii_case(target) {
+                acc.group.clear();
+                acc.updated_at = now;
+                count += 1;
+            }
+        }
+
+        // 从持久化分组列表中彻底移除
+        data.groups.retain(|g| !g.trim().eq_ignore_ascii_case(target));
+
+        self.persist()?;
+        Ok(count)
+    }
+
     /// 导出为 ---- 分隔的标准文本格式
     pub fn export_accounts_text(&self, account_type: &str) -> Result<String, VaultError> {
         let data = self.data.as_ref().ok_or(VaultError::NotUnlocked)?;
@@ -299,7 +534,7 @@ impl VaultManager {
             if !account_type.is_empty() && account_type != "All" && acc.account_type != account_type {
                 continue;
             }
-            if acc.account_type == "Google" || !acc.recovery_email.is_empty() || !acc.reg_year.is_empty() || !acc.reg_region.is_empty() {
+            let mut line = if acc.account_type == "Google" || !acc.recovery_email.is_empty() || !acc.reg_year.is_empty() || !acc.reg_region.is_empty() {
                 let mut parts = vec![
                     acc.account_email.clone(),
                     acc.password.clone(),
@@ -315,14 +550,18 @@ impl VaultManager {
                         break;
                     }
                 }
-                lines.push(parts.join("----"));
+                parts.join("----")
             } else {
                 let mut parts = vec![acc.account_email.clone(), acc.password.clone()];
                 if !acc.two_factor_secret.is_empty() {
                     parts.push(acc.two_factor_secret.clone());
                 }
-                lines.push(parts.join("----"));
+                parts.join("----")
+            };
+            if !acc.group.trim().is_empty() {
+                line.push_str(&format!("----[分组:{}]", acc.group.trim()));
             }
+            lines.push(line);
         }
         Ok(lines.join("\n"))
     }
@@ -449,6 +688,28 @@ mod tests {
         assert_eq!(acc.twofa_modified, false);
         assert_eq!(acc.initial_two_factor_secret, "");
         assert_eq!(acc.node_locked, false);
+        assert_eq!(acc.group, "");
+    }
+
+    #[test]
+    fn test_account_custom_grouping() {
+        let json_with_group = r#"{
+            "id": "grp-1",
+            "account_email": "team@gmail.com",
+            "password": "pwd",
+            "group": "开发测试组"
+        }"#;
+        let acc: GoogleAccount = serde_json::from_str(json_with_group).unwrap();
+        assert_eq!(acc.group, "开发测试组");
+
+        let json_with_alias = r#"{
+            "id": "grp-2",
+            "account_email": "alias@gmail.com",
+            "password": "pwd",
+            "category": "海外主号"
+        }"#;
+        let acc_alias: GoogleAccount = serde_json::from_str(json_with_alias).unwrap();
+        assert_eq!(acc_alias.group, "海外主号");
     }
 
     #[test]
@@ -503,5 +764,116 @@ mod tests {
         assert!(changed.node_locked);
 
         let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_batch_set_group_and_rename_and_delete() {
+        let temp_dir = std::env::temp_dir().join(format!("test_vault_batch_group_{}", Uuid::new_v4()));
+        fs::create_dir_all(&temp_dir).unwrap();
+        let vault_file = temp_dir.join("test.vault");
+        let password = "master_password_test";
+
+        let mut mgr = VaultManager::new();
+        mgr.create_vault(&vault_file, password).unwrap();
+
+        // 插入3个无分组账号 (模拟已有持久化数据)
+        let acc1 = mgr.create_account(GoogleAccount {
+            account_email: "acc1@gmail.com".to_string(),
+            password: "p1".to_string(),
+            ..Default::default()
+        }).unwrap();
+        let acc2 = mgr.create_account(GoogleAccount {
+            account_email: "acc2@gmail.com".to_string(),
+            password: "p2".to_string(),
+            ..Default::default()
+        }).unwrap();
+        let acc3 = mgr.create_account(GoogleAccount {
+            account_email: "acc3@gmail.com".to_string(),
+            password: "p3".to_string(),
+            ..Default::default()
+        }).unwrap();
+
+        // 1. 批量将 acc1 和 acc2 设为 "开发测试" 分组
+        let count = mgr.batch_set_account_group(&[acc1.id.clone(), acc2.id.clone()], "开发测试").unwrap();
+        assert_eq!(count, 2);
+        let list = mgr.list_accounts().unwrap();
+        assert_eq!(list.iter().find(|a| a.id == acc1.id).unwrap().group, "开发测试");
+        assert_eq!(list.iter().find(|a| a.id == acc2.id).unwrap().group, "开发测试");
+        assert_eq!(list.iter().find(|a| a.id == acc3.id).unwrap().group, "");
+
+        // 2. 重命名分组 "开发测试" -> "研发专线"
+        let renamed = mgr.rename_account_group("开发测试", "研发专线").unwrap();
+        assert_eq!(renamed, 2);
+        let list2 = mgr.list_accounts().unwrap();
+        assert_eq!(list2.iter().find(|a| a.id == acc1.id).unwrap().group, "研发专线");
+        assert_eq!(list2.iter().find(|a| a.id == acc2.id).unwrap().group, "研发专线");
+
+        // 3. 解散/删除分组 "研发专线"
+        let deleted = mgr.delete_account_group("研发专线").unwrap();
+        assert_eq!(deleted, 2);
+        let list3 = mgr.list_accounts().unwrap();
+        assert_eq!(list3.iter().find(|a| a.id == acc1.id).unwrap().group, "");
+        assert_eq!(list3.iter().find(|a| a.id == acc2.id).unwrap().group, "");
+
+        // 4. 显式创建空分组并持久化测试
+        let groups = mgr.create_group("学生组").unwrap();
+        assert!(groups.contains(&"学生组".to_string()));
+        let list_g = mgr.list_groups().unwrap();
+        assert!(list_g.contains(&"学生组".to_string()));
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_migrate_vault_schema_v1_to_v2() {
+        let mut raw = serde_json::json!({
+            "version": 1,
+            "accounts": [
+                {
+                    "id": "acc-old-1",
+                    "account_email": "old@gmail.com",
+                    "password": "secret_pwd",
+                    "two_factor_secret": "JBSWY3DPEHPK3PXP"
+                }
+            ]
+        });
+
+        let migrated = migrate_vault_schema(&mut raw).expect("迁移应成功");
+        assert!(migrated, "应返回已迁移");
+        assert_eq!(raw["version"], 2);
+        assert!(raw["groups"].is_array());
+
+        let accounts = raw["accounts"].as_array().unwrap();
+        assert_eq!(accounts[0]["initial_two_factor_secret"], "JBSWY3DPEHPK3PXP");
+        assert_eq!(accounts[0]["group"], "");
+        assert_eq!(accounts[0]["node_locked"], false);
+    }
+
+    #[test]
+    fn test_migrate_vault_schema_reject_future_version() {
+        let mut future_raw = serde_json::json!({
+            "version": 999,
+            "accounts": []
+        });
+
+        let err = migrate_vault_schema(&mut future_raw);
+        assert!(err.is_err());
+        match err.unwrap_err() {
+            VaultError::UnsupportedSchemaVersion(v) => assert_eq!(v, 999),
+            other => panic!("预期 UnsupportedSchemaVersion，得到: {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_migrate_vault_schema_v2_noop() {
+        let mut v2_raw = serde_json::json!({
+            "version": 2,
+            "accounts": [],
+            "groups": ["VIP"]
+        });
+
+        let migrated = migrate_vault_schema(&mut v2_raw).expect("v2 应该成功");
+        assert!(!migrated, "已是 v2 无需迁移");
+        assert_eq!(v2_raw["version"], 2);
     }
 }

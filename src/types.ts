@@ -19,6 +19,7 @@ export interface GoogleAccount {
   proxy_url: string;
   proxy_node: string;
   node_locked: boolean;
+  group?: string;
   created_at: number;
   updated_at: number;
 }
@@ -31,10 +32,36 @@ export interface VaultStatus {
   account_count: number;
 }
 
+export interface VaultFileMetadata {
+  raw_path: string;
+  absolute_path: string;
+  file_name: string;
+  parent_dir: string;
+  exists: boolean;
+  is_file: boolean;
+  size_bytes: number;
+  formatted_size: string;
+  modified_at: string | null;
+  is_valid_vault: boolean;
+  is_dir_writable: boolean;
+}
+
 export interface TotpResult {
   code: string;
   remaining_seconds: number;
   period: number;
+}
+
+export interface AppVersionInfo {
+  version: string;
+  formatted_version: string;
+  git_hash: string;
+  build_time: string;
+  platform: string;
+  platform_suffix: string;
+  container_version: number;
+  vault_schema_version: number;
+  capabilities: string[];
 }
 
 export interface ProxyPortInfo {
@@ -51,9 +78,19 @@ export interface ProxyNode {
   delay?: number | null;
 }
 
+export interface DetectedClientInfo {
+  id: string;
+  name: string;
+  category: string;
+  is_running: boolean;
+  config_found: boolean;
+  matched_processes: string[];
+}
+
 export interface SystemProxyInfo {
   enabled: boolean;
   server: string;
+  pac_url?: string | null;
 }
 
 export interface ProxyEnvironment {
@@ -63,6 +100,7 @@ export interface ProxyEnvironment {
   ports: ProxyPortInfo[];
   nodes: ProxyNode[];
   active_node: string;
+  detected_clients?: DetectedClientInfo[];
 }
 
 export interface LaunchResult {
@@ -75,6 +113,16 @@ export interface LaunchResult {
 }
 
 export type ViewMode = 'compact' | 'full' | 'table';
+
+export type SortMode =
+  | 'group'
+  | 'name_asc'
+  | 'name_desc'
+  | 'email_asc'
+  | 'email_desc'
+  | 'time_desc'
+  | 'time_asc'
+  | 'status';
 
 export interface UsageInfo {
   duration_days: number;

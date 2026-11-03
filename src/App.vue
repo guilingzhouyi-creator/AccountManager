@@ -15,7 +15,16 @@
         <div class="nav-brand">
           <div class="nav-logo">🔐</div>
           <div>
-            <div class="brand-title">Google & ChatGPT 智能账号管理器</div>
+            <div class="brand-title-row">
+              <span class="brand-title">Google & ChatGPT 智能账号管理器</span>
+              <span
+                v-if="appVersion"
+                class="brand-version-chip"
+                :title="`版本号: ${appVersion.formatted_version}\n构建时间: ${appVersion.build_time}\nGit 提交: ${appVersion.git_hash}`"
+              >
+                {{ appVersion.formatted_version }}
+              </span>
+            </div>
             <div class="vault-info">
               <span class="status-dot"></span>
               <span class="vault-path mono" :title="vaultStatus.vault_path || ''">
@@ -102,8 +111,8 @@
           <button class="btn-secondary" @click="showLogModal = true" title="查看系统运行日志与诊断信息">
             📋 日志
           </button>
-          <button class="btn-secondary btn-lock" @click="handleLock" title="锁定并安全擦除内存密钥">
-            🔒 锁定
+          <button class="btn-secondary btn-logout" @click="handleLogout" title="安全锁定保险箱并返回登录解锁页">
+            🚪 退出到登录页
           </button>
         </div>
       </header>
@@ -128,6 +137,51 @@
           </div>
         </div>
 
+        <!-- 自定义分组筛选 -->
+        <div class="filter-group">
+          <span class="filter-label">分组:</span>
+          <div class="chip-group">
+            <button
+              type="button"
+              class="chip-btn"
+              :class="{ active: selectedGroup === 'ALL' }"
+              @click="selectedGroup = 'ALL'"
+            >
+              全部分组
+              <span class="chip-count">{{ accounts.length }}</span>
+            </button>
+            <GroupBadge
+              v-if="ungroupedCount > 0"
+              name="未分组"
+              :is-ungrouped="true"
+              :count="ungroupedCount"
+              :active="selectedGroup === '__UNGROUPED__'"
+              :interactive="true"
+              size="md"
+              @click="selectedGroup = '__UNGROUPED__'"
+            />
+            <GroupBadge
+              v-for="grp in customGroupsWithCounts"
+              :key="grp.name"
+              :name="grp.name"
+              :count="grp.count"
+              :active="selectedGroup === grp.name"
+              :interactive="true"
+              size="md"
+              @click="selectedGroup = grp.name"
+            />
+            <!-- 分组管理中心 -->
+            <button
+              type="button"
+              class="chip-btn btn-manage-groups"
+              @click="showGroupManagerModal = true"
+              title="打开分组管理中心（新建、改名、解散分组）"
+            >
+              ⚙️ 管理分组
+            </button>
+          </div>
+        </div>
+
         <!-- 使用状态筛选 -->
         <div class="filter-group">
           <span class="filter-label">状态:</span>
@@ -142,6 +196,46 @@
             >
               {{ s.label }}
             </button>
+          </div>
+        </div>
+
+        <!-- 排序方式选择器 -->
+        <div class="filter-group sort-filter-group" ref="sortDropdownRef">
+          <span class="filter-label">排序:</span>
+          <div class="custom-sort-dropdown">
+            <button
+              type="button"
+              class="sort-trigger-btn"
+              :class="{ 'is-open': isSortMenuOpen }"
+              @click.stop="isSortMenuOpen = !isSortMenuOpen"
+              title="切换账号排列顺序"
+            >
+              <span class="sort-icon">{{ currentSortOption.icon }}</span>
+              <span class="sort-text">{{ currentSortOption.label }}</span>
+              <span class="sort-caret">▾</span>
+            </button>
+
+            <transition name="popover-fade">
+              <div v-if="isSortMenuOpen" class="sort-popover-menu" @click.stop>
+                <div class="sort-popover-header">
+                  <span>选择列表排序规则</span>
+                  <button type="button" class="btn-popover-close" @click="isSortMenuOpen = false">✕</button>
+                </div>
+                <div class="sort-popover-body">
+                  <div
+                    v-for="opt in SORT_OPTIONS"
+                    :key="opt.value"
+                    class="sort-popover-item"
+                    :class="{ 'is-active': selectedSortMode === opt.value }"
+                    @click="setSortMode(opt.value)"
+                  >
+                    <span class="opt-icon">{{ opt.icon }}</span>
+                    <span class="opt-label">{{ opt.label }}</span>
+                    <span v-if="selectedSortMode === opt.value" class="opt-check">✓</span>
+                  </div>
+                </div>
+              </div>
+            </transition>
           </div>
         </div>
 
@@ -196,9 +290,18 @@
         <AccountTable
           v-else-if="viewMode === 'table'"
           :accounts="filteredAccounts"
+          :selected-ids="selectedAccountIds"
+          :existing-groups="existingGroupNames"
+          :sort-mode="selectedSortMode"
+          @sort-change="setSortMode"
           @edit="openEditModal"
           @delete="confirmDelete"
           @open-proxy="openAccountProxyModal"
+          @filter-group="handleFilterGroup"
+          @toggle-select="handleToggleSelect"
+          @toggle-select-all="handleToggleSelectAll"
+          @quick-update-group="handleQuickUpdateGroup"
+          @open-group-manager="showGroupManagerModal = true"
         />
 
         <!-- 卡片视图 (紧凑 / 完整) -->
@@ -208,21 +311,72 @@
             :key="acc.id"
             :account="acc"
             :mode="viewMode"
+            :countdown="globalCountdown"
+            :selected="selectedAccountIds.has(acc.id)"
+            :existing-groups="existingGroupNames"
             @edit="openEditModal"
             @delete="confirmDelete"
             @open-proxy="openAccountProxyModal"
+            @filter-group="handleFilterGroup"
+            @toggle-select="handleToggleSelect"
+            @quick-update-group="handleQuickUpdateGroup"
+            @open-group-manager="showGroupManagerModal = true"
           />
         </div>
       </main>
     </div>
 
+    <!-- 底部悬浮批量操作栏 -->
+    <transition name="slide-up">
+      <div v-if="selectedAccountIds.size > 0" class="batch-action-bar">
+        <div class="batch-bar-left">
+          <span class="batch-count-tag">
+            已选 <strong>{{ selectedAccountIds.size }}</strong> 个账号
+          </span>
+          <button type="button" class="btn-batch-link" @click="handleSelectAllFiltered">
+            全选当前筛选 ({{ filteredAccounts.length }})
+          </button>
+          <button type="button" class="btn-batch-link" @click="clearSelection">
+            取消选择
+          </button>
+        </div>
+        <div class="batch-bar-actions">
+          <div class="batch-group-selector">
+            <span class="batch-selector-label">🏷️ 批量设置分组:</span>
+            <AccountGroupSelect
+              mode="button"
+              placement="top"
+              placeholder="选择目标分组..."
+              :existing-groups="existingGroupNames"
+              @change="handleBatchAssignGroup"
+              @open-manager="showGroupManagerModal = true"
+            />
+          </div>
+          <button type="button" class="btn-batch-delete" @click="handleBatchDelete">
+            🗑️ 批量删除 ({{ selectedAccountIds.size }})
+          </button>
+        </div>
+      </div>
+    </transition>
+
     <!-- 弹窗: 编辑/新增/智能粘贴 -->
     <AccountModal
       v-if="showAccountModal"
       :account="selectedAccount"
+      :existing-groups="existingGroupNames"
       @close="showAccountModal = false"
       @save="handleAccountSaved"
       @batch-save="handleBatchSaved"
+    />
+
+    <!-- 弹窗: 分组管理中心 -->
+    <GroupManagerModal
+      v-if="showGroupManagerModal"
+      :accounts="accounts"
+      @close="showGroupManagerModal = false"
+      @refresh="loadAccounts"
+      @filter="handleFilterGroup"
+      @toast="showToast"
     />
 
     <!-- 弹窗: 代理环境与节点绑定 -->
@@ -237,6 +391,7 @@
     <!-- 弹窗: 离线备份导出/导入 -->
     <ExportImportModal
       v-if="showExportModal"
+      :existing-groups="existingGroupNames"
       @close="showExportModal = false"
       @toast="showToast"
       @refresh="loadAccounts"
@@ -267,9 +422,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onUnmounted } from 'vue';
-import type { GoogleAccount, VaultStatus, ViewMode } from './types';
+import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue';
+import type { GoogleAccount, VaultStatus, ViewMode, SortMode, AppVersionInfo } from './types';
 import { api } from './api';
+import { SORT_OPTIONS, sortAccounts } from './utils/sort';
 import VaultUnlock from './components/VaultUnlock.vue';
 import AccountCard from './components/AccountCard.vue';
 import AccountTable from './components/AccountTable.vue';
@@ -278,8 +434,15 @@ import ProxyNodeModal from './components/ProxyNodeModal.vue';
 import ExportImportModal from './components/ExportImportModal.vue';
 import OAuthModal from './components/OAuthModal.vue';
 import LogViewerModal from './components/LogViewerModal.vue';
+import GroupManagerModal from './components/GroupManagerModal.vue';
+import GroupBadge from './components/GroupBadge.vue';
+import AccountGroupSelect from './components/AccountGroupSelect.vue';
 
+const appVersion = ref<AppVersionInfo | null>(null);
 const showLogModal = ref(false);
+const showGroupManagerModal = ref(false);
+const selectedAccountIds = ref<Set<string>>(new Set());
+const persistentGroups = ref<string[]>([]);
 
 const vaultStatus = reactive<VaultStatus>({
   is_unlocked: false,
@@ -292,11 +455,47 @@ const searchQuery = ref('');
 const selectedPlatform = ref('ALL');
 const selectedStatus = ref('ALL');
 const viewMode = ref<ViewMode>('compact');
+const selectedSortMode = ref<SortMode>(
+  (localStorage.getItem('preferred_sort_mode') as SortMode) || 'group'
+);
+const isSortMenuOpen = ref(false);
+const sortDropdownRef = ref<HTMLElement | null>(null);
+
+function setSortMode(mode: SortMode) {
+  selectedSortMode.value = mode;
+  localStorage.setItem('preferred_sort_mode', mode);
+  isSortMenuOpen.value = false;
+}
+
+const currentSortOption = computed(() => {
+  return SORT_OPTIONS.find((o) => o.value === selectedSortMode.value) || SORT_OPTIONS[0];
+});
+
+function handleClickOutsideSort(e: MouseEvent) {
+  if (sortDropdownRef.value && !sortDropdownRef.value.contains(e.target as Node)) {
+    isSortMenuOpen.value = false;
+  }
+}
 
 const showAccountModal = ref(false);
 const showExportModal = ref(false);
 const showProxyModal = ref(false);
 const showOAuthModal = ref(false);
+
+const isAnyModalOpen = computed(() => {
+  return showAccountModal.value ||
+    showGroupManagerModal.value ||
+    showExportModal.value ||
+    showProxyModal.value ||
+    showOAuthModal.value ||
+    showLogModal.value;
+});
+
+watch(isAnyModalOpen, (_isOpen) => {
+  if (typeof document !== 'undefined') {
+    document.body.style.overflow = 'hidden';
+  }
+});
 const pendingOAuthUrl = ref<string | null>(null);
 let oauthPollTimer: number | null = null;
 const selectedAccount = ref<GoogleAccount | null>(null);
@@ -362,6 +561,126 @@ const statusTabs = [
   { label: '已停用', value: 'DEACTIVATED' },
 ];
 
+const selectedGroup = ref<string>('ALL');
+
+// 真实自定义分组列表（包含空账号的显式持久化分组与已分配给账号的分组）
+const customGroupsWithCounts = computed(() => {
+  const allSet = new Set<string>(persistentGroups.value);
+  for (const acc of accounts.value) {
+    const g = (acc.group && acc.group.trim()) || '';
+    if (g) allSet.add(g);
+  }
+  const counts: Record<string, number> = {};
+  for (const name of allSet) {
+    counts[name] = 0;
+  }
+  for (const acc of accounts.value) {
+    const g = (acc.group && acc.group.trim()) || '';
+    if (g && counts[g] !== undefined) {
+      counts[g] += 1;
+    }
+  }
+  return Array.from(allSet).map((name) => ({
+    name,
+    count: counts[name] || 0,
+  }));
+});
+
+const ungroupedCount = computed(() => {
+  return accounts.value.filter((a) => !a.group || !a.group.trim()).length;
+});
+
+const existingGroupNames = computed(() => {
+  return customGroupsWithCounts.value.map((g) => g.name);
+});
+
+function handleFilterGroup(groupName: string) {
+  selectedGroup.value = groupName;
+  showToast(`已筛选分组: ${groupName === '__UNGROUPED__' ? '未分组' : groupName}`);
+}
+
+function handleToggleSelect(id: string) {
+  const next = new Set(selectedAccountIds.value);
+  if (next.has(id)) {
+    next.delete(id);
+  } else {
+    next.add(id);
+  }
+  selectedAccountIds.value = next;
+}
+
+function handleToggleSelectAll() {
+  const currentFilteredIds = filteredAccounts.value.map((a) => a.id);
+  const isAllSelected = currentFilteredIds.length > 0 && currentFilteredIds.every((id) => selectedAccountIds.value.has(id));
+  const next = new Set(selectedAccountIds.value);
+  if (isAllSelected) {
+    for (const id of currentFilteredIds) {
+      next.delete(id);
+    }
+  } else {
+    for (const id of currentFilteredIds) {
+      next.add(id);
+    }
+  }
+  selectedAccountIds.value = next;
+}
+
+function handleSelectAllFiltered() {
+  const next = new Set(selectedAccountIds.value);
+  for (const a of filteredAccounts.value) {
+    next.add(a.id);
+  }
+  selectedAccountIds.value = next;
+}
+
+function clearSelection() {
+  selectedAccountIds.value = new Set();
+}
+
+async function handleBatchAssignGroup(targetGroup: string) {
+  if (selectedAccountIds.value.size === 0) return;
+  const finalGroup = targetGroup === '__UNGROUPED__' ? '' : targetGroup;
+
+  try {
+    const ids = Array.from(selectedAccountIds.value);
+    const count = await api.batchSetAccountGroup(ids, finalGroup);
+    showToast(`🎉 成功为 ${count} 个账号设置分组:「${finalGroup || '未分组'}」！`);
+    clearSelection();
+    await loadAccounts();
+  } catch (err: unknown) {
+    showToast(`批量分配分组失败: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+async function handleBatchDelete() {
+  const count = selectedAccountIds.value.size;
+  if (count === 0) return;
+  if (!confirm(`确定要彻底删除选中的 ${count} 个账号吗？此操作无法撤销！`)) return;
+
+  try {
+    for (const id of selectedAccountIds.value) {
+      await api.deleteAccount(id);
+    }
+    showToast(`已批量删除 ${count} 个账号`);
+    clearSelection();
+    await loadAccounts();
+  } catch (err: unknown) {
+    showToast(`批量删除失败: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+async function handleQuickUpdateGroup(accountId: string, newGroup: string) {
+  try {
+    await api.batchSetAccountGroup([accountId], newGroup);
+    const target = accounts.value.find((a) => a.id === accountId);
+    const name = target ? target.account_name || target.account_email : '账号';
+    showToast(`已更新「${name}」的分组为: ${newGroup || '未分组'}`);
+    await loadAccounts();
+  } catch (err: unknown) {
+    showToast(`更新分组失败: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 const shortVaultPath = computed(() => {
   if (!vaultStatus.vault_path) return '未加载';
   const parts = vaultStatus.vault_path.split(/[\\/]/);
@@ -375,7 +694,7 @@ function getPlatformCount(p: string) {
 
 const filteredAccounts = computed(() => {
   const q = searchQuery.value.trim().toLowerCase();
-  return accounts.value.filter((a) => {
+  const list = accounts.value.filter((a) => {
     // 1. 平台过滤
     if (selectedPlatform.value !== 'ALL') {
       if ((a.account_type || 'Google').toLowerCase() !== selectedPlatform.value.toLowerCase()) {
@@ -387,17 +706,31 @@ const filteredAccounts = computed(() => {
     if (selectedStatus.value === 'ACTIVE' && a.deactivated_date) return false;
     if (selectedStatus.value === 'DEACTIVATED' && !a.deactivated_date) return false;
 
-    // 3. 搜索匹配
+    // 3. 自定义分组过滤
+    if (selectedGroup.value === '__UNGROUPED__') {
+      if (a.group && a.group.trim()) return false;
+    } else if (selectedGroup.value !== 'ALL') {
+      const g = (a.group && a.group.trim()) || '';
+      if (g.toLowerCase() !== selectedGroup.value.toLowerCase()) {
+        return false;
+      }
+    }
+
+    // 4. 搜索匹配
     if (!q) return true;
     return (
       a.account_email.toLowerCase().includes(q) ||
       a.account_name.toLowerCase().includes(q) ||
+      (a.group && a.group.toLowerCase().includes(q)) ||
       (a.recovery_email && a.recovery_email.toLowerCase().includes(q)) ||
       (a.recovery_phone && a.recovery_phone.toLowerCase().includes(q)) ||
       (a.proxy_node && a.proxy_node.toLowerCase().includes(q)) ||
       (a.notes && a.notes.toLowerCase().includes(q))
     );
   });
+
+  // 5. 排序引擎（默认按分组邻近聚类，组内按名称序号自然排序）
+  return sortAccounts(list, selectedSortMode.value);
 });
 
 function setViewMode(mode: ViewMode) {
@@ -418,6 +751,10 @@ async function loadAccounts() {
     const list = await api.listAccounts();
     accounts.value = list;
     vaultStatus.account_count = list.length;
+    try {
+      const groups = await api.listGroups();
+      persistentGroups.value = groups;
+    } catch {}
   } catch (err: unknown) {
     showToast(`读取账号列表失败: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -478,14 +815,15 @@ async function handleLaunchOAuthFromModal(account: GoogleAccount, url: string) {
   }
 }
 
-async function handleLock() {
+async function handleLogout() {
   try {
     const status = await api.lockVault();
     Object.assign(vaultStatus, status);
     accounts.value = [];
-    showToast('保险箱已安全锁定，内存已擦除');
+    selectedAccount.value = null;
+    showToast('已安全退出到登录页');
   } catch (err: unknown) {
-    showToast(`锁定失败: ${err instanceof Error ? err.message : String(err)}`);
+    showToast(`退出失败: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -599,6 +937,12 @@ async function confirmDelete(id: string) {
 }
 
 onMounted(() => {
+  api.getAppVersionInfo().then((info) => {
+    appVersion.value = info;
+  }).catch((e) => {
+    console.warn('Failed to load version info', e);
+  });
+
   const savedMode = localStorage.getItem('preferred_view_mode') as ViewMode | null;
   if (savedMode && ['compact', 'full', 'table'].includes(savedMode)) {
     viewMode.value = savedMode;
@@ -635,9 +979,12 @@ onMounted(() => {
     const now = Math.floor(Date.now() / 1000);
     globalCountdown.value = 30 - (now % 30);
   }, 1000);
+
+  window.addEventListener('click', handleClickOutsideSort);
 });
 
 onUnmounted(() => {
+  window.removeEventListener('click', handleClickOutsideSort);
   if (countdownTimer !== null) clearInterval(countdownTimer);
   if (toastTimer !== null) clearTimeout(toastTimer);
   if (oauthPollTimer !== null) clearInterval(oauthPollTimer);
@@ -647,17 +994,23 @@ onUnmounted(() => {
 
 <style scoped>
 .app-container {
-  min-height: 100vh;
+  height: 100vh;
+  max-height: 100vh;
   background: var(--bg-main, #0f172a);
   color: var(--text-main, #f8fafc);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .workspace-layout {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  height: 100vh;
+  max-height: 100vh;
+  overflow: hidden;
+  flex: 1;
+  min-height: 0;
 }
 
 /* 顶栏 */
@@ -684,6 +1037,12 @@ onUnmounted(() => {
 .nav-logo {
   font-size: 1.8rem;
 }
+.brand-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .brand-title {
   font-weight: 800;
   font-size: 0.95rem;
@@ -691,6 +1050,30 @@ onUnmounted(() => {
   background: linear-gradient(135deg, #38bdf8, #818cf8);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
+}
+
+.brand-version-chip {
+  display: inline-flex;
+  align-items: center;
+  font-family: ui-monospace, Consolas, Monaco, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 9999px;
+  padding: 1px 7px;
+  line-height: 1.3;
+  letter-spacing: 0.4px;
+  user-select: none;
+  cursor: default;
+  transition: all 0.2s ease;
+}
+
+.brand-version-chip:hover {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.6);
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.25);
 }
 .vault-info {
   display: flex;
@@ -903,6 +1286,17 @@ onUnmounted(() => {
   background: rgba(255, 255, 255, 0.12);
   color: #fff;
 }
+.btn-logout {
+  background: rgba(244, 63, 94, 0.1) !important;
+  border-color: rgba(244, 63, 94, 0.35) !important;
+  color: #fda4af !important;
+  font-weight: 500;
+}
+.btn-logout:hover {
+  background: rgba(244, 63, 94, 0.22) !important;
+  border-color: #f43f5e !important;
+  color: #fff !important;
+}
 .btn-lock:hover {
   border-color: #f43f5e;
   color: #f43f5e;
@@ -959,6 +1353,106 @@ onUnmounted(() => {
   border-radius: 999px;
 }
 
+.btn-manage-groups {
+  border: 1px dashed #475569 !important;
+  color: #38bdf8 !important;
+  font-weight: 500;
+}
+.btn-manage-groups:hover {
+  background: rgba(56, 189, 248, 0.15) !important;
+  border-color: #38bdf8 !important;
+}
+
+/* 底部悬浮批量操作栏 */
+.batch-action-bar {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #0f172a;
+  border: 1px solid #38bdf8;
+  border-radius: 12px;
+  padding: 10px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  z-index: 1000;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), 0 0 15px rgba(56, 189, 248, 0.25);
+  min-width: 580px;
+}
+
+.batch-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.batch-count-tag {
+  font-size: 0.85rem;
+  color: #e2e8f0;
+}
+.batch-count-tag strong {
+  color: #38bdf8;
+  font-size: 1rem;
+}
+
+.btn-batch-link {
+  background: none;
+  border: none;
+  color: #94a3b8;
+  font-size: 0.78rem;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+.btn-batch-link:hover {
+  color: #38bdf8;
+  text-decoration: underline;
+}
+
+.batch-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.batch-group-selector {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.batch-selector-label {
+  font-size: 0.8rem;
+  color: #cbd5e1;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.btn-batch-delete {
+  background: rgba(244, 63, 94, 0.15);
+  border: 1px solid rgba(244, 63, 94, 0.4);
+  color: #fb7185;
+  border-radius: 6px;
+  padding: 5px 12px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.btn-batch-delete:hover {
+  background: #f43f5e;
+  color: #fff;
+}
+
+.slide-up-enter-active, .slide-up-leave-active {
+  transition: all 0.25s ease-out;
+}
+.slide-up-enter-from, .slide-up-leave-to {
+  opacity: 0;
+  transform: translate(-50%, 20px);
+}
+
 .view-mode-selector {
   display: flex;
   background: rgba(15, 23, 42, 0.7);
@@ -986,7 +1480,9 @@ onUnmounted(() => {
 /* 主体内容 */
 .main-content {
   flex: 1;
-  padding: 20px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px;
 }
 
 .empty-state {
@@ -1001,13 +1497,156 @@ onUnmounted(() => {
 .empty-title { font-size: 1.15rem; font-weight: 700; color: #f8fafc; }
 .empty-desc { font-size: 0.85rem; color: #64748b; margin-top: 6px; margin-bottom: 18px; }
 
+/* 排序下拉框 */
+.sort-filter-group {
+  position: relative;
+}
+
+.custom-sort-dropdown {
+  position: relative;
+  display: inline-block;
+}
+
+.sort-trigger-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-color, #334155);
+  color: #cbd5e1;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.sort-trigger-btn:hover,
+.sort-trigger-btn.is-open {
+  border-color: #38bdf8;
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.1);
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.15);
+}
+
+.sort-icon {
+  font-size: 0.82rem;
+}
+
+.sort-caret {
+  font-size: 0.68rem;
+  opacity: 0.7;
+  transition: transform 0.15s ease;
+}
+
+.sort-trigger-btn.is-open .sort-caret {
+  transform: rotate(180deg);
+}
+
+.sort-popover-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 1200;
+  width: 256px;
+  background: #0f172a;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 8px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.75), 0 0 1px rgba(56, 189, 248, 0.4);
+  overflow: hidden;
+  backdrop-filter: blur(8px);
+}
+
+.sort-popover-header {
+  padding: 7px 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid rgba(51, 65, 85, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+.btn-popover-close {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  font-size: 0.85rem;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s ease;
+}
+
+.btn-popover-close:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #f8fafc;
+}
+
+.sort-popover-body {
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sort-popover-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  color: #cbd5e1;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.sort-popover-item:hover {
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+}
+
+.sort-popover-item.is-active {
+  background: rgba(56, 189, 248, 0.18);
+  color: #38bdf8;
+  font-weight: 600;
+}
+
+.opt-icon {
+  font-size: 0.82rem;
+  flex-shrink: 0;
+}
+
+.opt-label {
+  flex: 1;
+  white-space: nowrap;
+}
+
+.opt-check {
+  font-size: 0.82rem;
+  font-weight: bold;
+  color: #34d399;
+  margin-left: 6px;
+  flex-shrink: 0;
+}
+
 .accounts-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
   gap: 16px;
 }
 .accounts-grid.grid-full {
-  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+  gap: 20px;
 }
 
 .mono { font-family: ui-monospace, Consolas, Monaco, monospace; }
