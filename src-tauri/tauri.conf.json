@@ -11,10 +11,11 @@
       {
         "label": "main",
         "title": "Google 账号管理保险箱",
-        "width": 1100,
-        "height": 760,
+        "width": 1280,
+        "height": 800,
         "minWidth": 900,
         "minHeight": 620,
+        "maximized": true,
         "center": true,
         "resizable": true,
         "theme": "Dark"

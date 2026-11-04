@@ -99,20 +99,20 @@
 
         <!-- 工具栏按钮 -->
         <div class="nav-actions">
-          <button class="btn-primary" @click="openCreateModal">
-            + 智能添加 / 粘贴
+          <button class="btn-primary" @click="openCreateModal" title="智能识别剪贴板或手动输入添加账号">
+            + 智能添加<span class="text-responsive"> / 粘贴</span>
           </button>
           <button class="btn-secondary" @click="openProxyEnvModal" title="探测本机 Clash / Mihomo 代理环境">
             🌐 代理探测
           </button>
-          <button class="btn-secondary" @click="showExportModal = true">
-            📦 备份 / 导入
+          <button class="btn-secondary" @click="showExportModal = true" title="备份与恢复加密保险箱或 JSON 数据">
+            📦 备份<span class="text-responsive"> / 导入</span>
           </button>
           <button class="btn-secondary" @click="showLogModal = true" title="查看系统运行日志与诊断信息">
             📋 日志
           </button>
           <button class="btn-secondary btn-logout" @click="handleLogout" title="安全锁定保险箱并返回登录解锁页">
-            🚪 退出到登录页
+            🚪 退出<span class="text-responsive">到登录页</span>
           </button>
         </div>
       </header>
@@ -1015,7 +1015,7 @@ onUnmounted(() => {
 
 /* 顶栏 */
 .top-nav {
-  height: 64px;
+  min-height: 64px;
   background: var(--bg-card, #1e293b);
   border-bottom: 1px solid var(--border-color, #334155);
   display: flex;
@@ -1026,27 +1026,32 @@ onUnmounted(() => {
   position: sticky;
   top: 0;
   z-index: 50;
+  box-sizing: border-box;
 }
 
 .nav-brand {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-width: 220px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .nav-logo {
   font-size: 1.8rem;
+  flex-shrink: 0;
 }
 .brand-title-row {
   display: flex;
   align-items: center;
   gap: 8px;
+  white-space: nowrap;
 }
 
 .brand-title {
   font-weight: 800;
   font-size: 0.95rem;
   letter-spacing: -0.3px;
+  white-space: nowrap;
   background: linear-gradient(135deg, #38bdf8, #818cf8);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -1055,6 +1060,8 @@ onUnmounted(() => {
 .brand-version-chip {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
   font-family: ui-monospace, Consolas, Monaco, monospace;
   font-size: 11px;
   font-weight: 700;
@@ -1081,6 +1088,10 @@ onUnmounted(() => {
   gap: 6px;
   font-size: 0.72rem;
   color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 280px;
 }
 .status-dot {
   width: 7px;
@@ -1105,6 +1116,8 @@ onUnmounted(() => {
   cursor: pointer;
   user-select: none;
   transition: all 0.2s ease;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .agy-status-pill:hover {
   background: rgba(255, 255, 255, 0.08);
@@ -1194,8 +1207,9 @@ onUnmounted(() => {
 
 /* 搜索栏 */
 .search-bar {
-  flex: 1;
-  max-width: 480px;
+  flex: 1 1 140px;
+  min-width: 110px;
+  max-width: 420px;
   position: relative;
   display: flex;
   align-items: center;
@@ -1242,6 +1256,8 @@ onUnmounted(() => {
   padding: 4px 10px;
   border-radius: 999px;
   font-size: 0.75rem;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .ring-progress {
   transform: rotate(-90deg);
@@ -1258,6 +1274,8 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .btn-primary {
   background: #0284c7;
@@ -1306,11 +1324,11 @@ onUnmounted(() => {
 .toolbar-sub {
   background: rgba(15, 23, 42, 0.4);
   border-bottom: 1px solid var(--border-color, #334155);
-  padding: 8px 20px;
+  padding: 8px 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 10px 14px;
   flex-wrap: wrap;
 }
 
@@ -1667,4 +1685,66 @@ onUnmounted(() => {
 }
 .fade-enter-active, .fade-leave-active { transition: opacity 0.25s, transform 0.25s; }
 .fade-enter-from, .fade-leave-to { opacity: 0; transform: translateY(10px); }
+
+/* 等比例自适应响应式适配断点 */
+@media (max-width: 1350px) {
+  .top-nav {
+    padding: 0 14px;
+    gap: 12px;
+  }
+  .search-bar {
+    max-width: 320px;
+  }
+  .nav-actions {
+    gap: 6px;
+  }
+  .btn-primary, .btn-secondary {
+    padding: 7px 11px;
+    font-size: 0.8rem;
+  }
+}
+
+@media (max-width: 1180px) {
+  .top-nav {
+    padding: 0 10px;
+    gap: 8px;
+  }
+  .nav-logo {
+    font-size: 1.5rem;
+  }
+  .brand-title {
+    font-size: 0.88rem;
+  }
+  .vault-info {
+    max-width: 190px;
+  }
+  .search-bar {
+    min-width: 100px;
+    max-width: 220px;
+  }
+  .text-responsive {
+    display: none;
+  }
+  .btn-primary, .btn-secondary {
+    padding: 6px 8px;
+    font-size: 0.76rem;
+  }
+  .agy-status-pill {
+    padding: 3px 8px;
+    font-size: 0.68rem;
+  }
+}
+
+@media (max-width: 980px) {
+  .brand-version-chip {
+    display: none;
+  }
+  .vault-info {
+    max-width: 140px;
+  }
+  .search-bar input {
+    font-size: 0.78rem;
+    padding: 6px 28px;
+  }
+}
 </style>

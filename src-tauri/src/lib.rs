@@ -12,11 +12,12 @@
 //!   - Human-Recoverable Operations Protocol:
 //!     - Standalone Fallback: Exposes headless vault access independently of Tauri runtime.
 //!   - Agent Quick Reference:
-//!     - Modules: `crypto`, `vault`, `proxy`, `browser`, `dialog`, `logger`, `shim`, `version`, `server`
+//!     - Modules: `crypto`, `vault`, `proxy`, `browser`, `dialog`, `logger`, `shim`, `version`, `server`, `window_state`
 
 pub mod dialog;
 pub mod logger;
 pub mod shim;
+pub mod window_state;
 #[cfg(feature = "desktop")]
 pub mod commands;
 pub mod browser;
@@ -31,6 +32,7 @@ pub mod version;
 pub use dialog::*;
 pub use logger::*;
 pub use shim::*;
+pub use window_state::*;
 #[cfg(feature = "desktop")]
 pub use commands::*;
 pub use browser::*;

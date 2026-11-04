@@ -629,20 +629,37 @@ fn main() {
             .setup(|app| {
                 log_info!("[INFO] Tauri setup callback executing...");
                 google_account_manager_core::server::set_tauri_app(app.handle().clone());
+
+                // 恢复先前调整过的视图，或首次启动应用时默认全屏 (最大化)
+                use tauri::Manager;
+                if let Some(main_window) = app.get_webview_window("main") {
+                    let win = main_window.as_ref().window();
+                    google_account_manager_core::window_state::apply_saved_state_or_default(&win);
+                }
+
                 log_info!("[INFO] Tauri setup callback completed. 默认浏览器接管与 OAuth 拦截套件已激活。");
                 Ok(())
             })
-            .on_window_event(|_window, event| {
-                if let tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed = event {
-                    #[cfg(target_os = "windows")]
-                    {
-                        log_info!("[INFO] 窗口关闭/销毁事件触发，还原 Windows 默认浏览器为 Microsoft Edge...");
-                        let _ = google_account_manager_core::shim::restore_default_browser();
+            .on_window_event(|window, event| {
+                match event {
+                    tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Moved(_) => {
+                        google_account_manager_core::window_state::track_window_geometry(window);
                     }
-                    #[cfg(not(target_os = "windows"))]
-                    {
-                        log_info!("[INFO] 窗口关闭/销毁事件触发，系统原生默认浏览器保持不变");
+                    tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed => {
+                        // 保存当前调整过的视图状态（尺寸、位置、是否最大化）
+                        google_account_manager_core::window_state::save_current_window_state(window);
+
+                        #[cfg(target_os = "windows")]
+                        {
+                            log_info!("[INFO] 窗口关闭/销毁事件触发，还原 Windows 默认浏览器为 Microsoft Edge...");
+                            let _ = google_account_manager_core::shim::restore_default_browser();
+                        }
+                        #[cfg(not(target_os = "windows"))]
+                        {
+                            log_info!("[INFO] 窗口关闭/销毁事件触发，系统原生默认浏览器保持不变");
+                        }
                     }
+                    _ => {}
                 }
             })
             .manage(shared_vault)

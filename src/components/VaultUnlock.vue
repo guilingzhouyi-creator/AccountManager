@@ -763,46 +763,56 @@ async function executeCreateVault() {
 <style scoped>
 .unlock-container {
   display: flex;
-  align-items: center;
   justify-content: center;
+  align-items: flex-start;
   min-height: 100vh;
-  padding: 24px;
+  height: 100%;
+  width: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  box-sizing: border-box;
+  padding: 24px 16px;
 }
 
 .unlock-card {
+  margin: auto;
   background-color: var(--bg-secondary);
   border: 1px solid var(--border-color);
   border-radius: 16px;
   width: 100%;
   max-width: 530px;
-  padding: 32px 30px;
+  padding: 26px 28px;
   box-shadow: 0 24px 48px rgba(0, 0, 0, 0.5);
+  box-sizing: border-box;
+  flex-shrink: 0;
 }
 
 .brand-header {
   text-align: center;
-  margin-bottom: 22px;
+  margin-bottom: 16px;
 }
 
 .logo-badge {
   display: inline-flex;
-  padding: 12px;
+  padding: 10px;
   background: rgba(56, 189, 248, 0.1);
   color: var(--accent);
   border-radius: 12px;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 
 .brand-header h1 {
   font-size: 20px;
   font-weight: 700;
   color: var(--text-main);
-  margin-bottom: 6px;
+  margin: 0;
+  white-space: nowrap;
 }
 
 .subtitle {
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--text-muted);
+  margin-top: 4px;
 }
 
 .mode-tabs {
@@ -810,7 +820,7 @@ async function executeCreateVault() {
   background-color: var(--bg-input);
   border-radius: 8px;
   padding: 4px;
-  margin-bottom: 18px;
+  margin-bottom: 14px;
   border: 1px solid rgba(51, 65, 85, 0.4);
 }
 
@@ -836,7 +846,7 @@ async function executeCreateVault() {
 .form-body {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 
 /* 密码箱快捷发现与切换中心 */
@@ -892,16 +902,16 @@ async function executeCreateVault() {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 190px;
+  max-height: 165px;
   overflow-y: auto;
-  padding-right: 2px;
+  padding-right: 4px;
 }
 
 .discovered-vault-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 9px 12px;
+  padding: 7px 10px;
   background: rgba(30, 41, 59, 0.45);
   border: 1px solid rgba(51, 65, 85, 0.5);
   border-radius: 8px;
@@ -1650,5 +1660,30 @@ async function executeCreateVault() {
 
 .footer-version-tag:hover {
   color: #94a3b8;
+}
+
+@media (max-height: 740px) {
+  .unlock-container {
+    padding: 12px 16px;
+  }
+  .unlock-card {
+    padding: 20px 24px;
+  }
+  .brand-header {
+    margin-bottom: 12px;
+  }
+  .logo-badge {
+    padding: 8px;
+    margin-bottom: 6px;
+  }
+  .brand-header h1 {
+    font-size: 18px;
+  }
+  .discovered-vault-list {
+    max-height: 135px;
+  }
+  .form-body {
+    gap: 10px;
+  }
 }
 </style>
