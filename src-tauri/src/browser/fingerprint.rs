@@ -1,0 +1,161 @@
+//! Module: Anti-Association Browser Hardware Fingerprint Generator
+//! File Path: src-tauri/src/browser/fingerprint.rs
+//! Architecture Role: Fingerprint Synthesis & Canvas/WebGL Sandbox Engine
+//! Dependencies & Triggers:
+//!   - Triggered when configuring isolated browser environments.
+//!   - Uses SHA-256 for deterministic pseudo-random hardware parameter sampling.
+//! Responsibilities:
+//!   - Deterministically map account ID and salt to hardware attributes (GPU, CPU, RAM).
+//!   - Generate Canvas, WebGL, AudioContext entropy seeds.
+//!   - Assemble consistent Chromium User-Agent and viewport combinations.
+//! Exit Semantics & Design Rationale:
+//!   - Strictly deterministic: identical inputs yield identical hardware fingerprints.
+//!   - Agent Quick Reference:
+//!     - Primary functions: `generate_fingerprint_config()`
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+pub const GPU_PROFILES: [(&str, &str, &str); 12] = [
+    ("Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11 vs_5_0 ps_5_0, D3D11)", "RTX 4070"),
+    ("Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Ti Direct3D11 vs_5_0 ps_5_0, D3D11)", "RTX 4060 Ti"),
+    ("Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 Direct3D11 vs_5_0 ps_5_0, D3D11)", "RTX 3080"),
+    ("Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 Direct3D11 vs_5_0 ps_5_0, D3D11)", "RTX 3070"),
+    ("Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 SUPER Direct3D11 vs_5_0 ps_5_0, D3D11)", "RTX 4080S"),
+    ("Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Ti Direct3D11 vs_5_0 ps_5_0, D3D11)", "RTX 3060 Ti"),
+    ("Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 SUPER Direct3D11 vs_5_0 ps_5_0, D3D11)", "RTX 4070S"),
+    ("Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce RTX 3090 Direct3D11 vs_5_0 ps_5_0, D3D11)", "RTX 3090"),
+    ("Google Inc. (AMD)", "ANGLE (AMD, AMD Radeon RX 7800 XT Direct3D11 vs_5_0 ps_5_0, D3D11)", "RX 7800 XT"),
+    ("Google Inc. (AMD)", "ANGLE (AMD, AMD Radeon RX 6800 XT Direct3D11 vs_5_0 ps_5_0, D3D11)", "RX 6800 XT"),
+    ("Google Inc. (AMD)", "ANGLE (AMD, AMD Radeon RX 7900 GRE Direct3D11 vs_5_0 ps_5_0, D3D11)", "RX 7900 GRE"),
+    ("Google Inc. (Intel)", "ANGLE (Intel, Intel(R) Arc(TM) A770 Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)", "Arc A770"),
+];
+
+pub const CPU_OPTIONS: [u32; 5] = [8, 12, 16, 20, 24];
+pub const MEMORY_OPTIONS: [u32; 3] = [8, 16, 32];
+pub const SCREEN_OPTIONS: [(u32, u32); 6] = [
+    (1920, 1080),
+    (2560, 1440),
+    (1920, 1200),
+    (2560, 1600),
+    (3440, 1440),
+    (3840, 2160),
+];
+pub const CHROME_VERSIONS: [&str; 7] = [
+    "131.0.6778.86",
+    "131.0.6778.140",
+    "132.0.6834.84",
+    "132.0.6834.111",
+    "133.0.6943.54",
+    "133.0.6943.99",
+    "134.0.6998.45",
+];
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FingerprintConfig {
+    pub profile_code: String,
+    pub webgl_vendor: String,
+    pub webgl_renderer: String,
+    pub gpu_short: String,
+    pub cpu_cores: u32,
+    pub memory_gb: u32,
+    pub screen_width: u32,
+    pub screen_height: u32,
+    pub screen: String,
+    pub chrome_version: String,
+    pub user_agent: String,
+    pub canvas_seed: u64,
+    pub audio_seed: u64,
+    pub proxy: String,
+    pub proxy_node: String,
+    pub node_locked: bool,
+}
+
+pub fn generate_fingerprint_config(
+    account_id: &str,
+    account_email: &str,
+    proxy: Option<&str>,
+    proxy_node: Option<&str>,
+    node_locked: bool,
+    salt: &str,
+) -> FingerprintConfig {
+    let trimmed_email = account_email.trim().to_lowercase();
+    let seed_str = format!("KeyVault-FP-{account_id}-{trimmed_email}-{salt}");
+    let mut hasher = Sha256::new();
+    hasher.update(seed_str.as_bytes());
+    let digest = hasher.finalize();
+
+    let gpu_idx = (u16::from_be_bytes([digest[0], digest[1]]) as usize) % GPU_PROFILES.len();
+    let cpu_idx = (digest[2] as usize) % CPU_OPTIONS.len();
+    let mem_idx = (digest[3] as usize) % MEMORY_OPTIONS.len();
+    let scr_idx = (digest[4] as usize) % SCREEN_OPTIONS.len();
+    let ver_idx = (digest[5] as usize) % CHROME_VERSIONS.len();
+
+    let (vendor, renderer, gpu_short) = GPU_PROFILES[gpu_idx];
+    let cpu_cores = CPU_OPTIONS[cpu_idx];
+    let memory_gb = MEMORY_OPTIONS[mem_idx];
+    let (scr_w, scr_h) = SCREEN_OPTIONS[scr_idx];
+    let chrome_ver = CHROME_VERSIONS[ver_idx];
+
+    let canvas_seed =
+        ((u32::from_be_bytes([digest[8], digest[9], digest[10], digest[11]]) as u64) % 900_000)
+            + 100_001;
+    let audio_seed =
+        ((u32::from_be_bytes([digest[12], digest[13], digest[14], digest[15]]) as u64) % 900_000)
+            + 100_001;
+
+    let ua = format!(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{chrome_ver} Safari/537.36"
+    );
+
+    let code_suffix = if let Ok(num) = account_id.parse::<u64>() {
+        format!("{num:03}")
+    } else if account_id.len() >= 4 {
+        account_id[..4].to_uppercase()
+    } else {
+        account_id.to_uppercase()
+    };
+
+    FingerprintConfig {
+        profile_code: format!("FP-{code_suffix}"),
+        webgl_vendor: vendor.to_string(),
+        webgl_renderer: renderer.to_string(),
+        gpu_short: gpu_short.to_string(),
+        cpu_cores,
+        memory_gb,
+        screen_width: scr_w,
+        screen_height: scr_h,
+        screen: format!("{scr_w}x{scr_h}"),
+        chrome_version: chrome_ver.to_string(),
+        user_agent: ua,
+        canvas_seed,
+        audio_seed,
+        proxy: proxy.unwrap_or("").trim().to_string(),
+        proxy_node: proxy_node.unwrap_or("").trim().to_string(),
+        node_locked,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_fingerprint_deterministic_generation() {
+        let fp1 = generate_fingerprint_config("101", "alpha@gmail.com", None, None, false, "salt1");
+        let fp2 = generate_fingerprint_config("101", "alpha@gmail.com", None, None, false, "salt1");
+
+        // Same inputs must yield completely identical fingerprints
+        assert_eq!(fp1, fp2);
+        assert_eq!(fp1.profile_code, "FP-101");
+        assert!(fp1.cpu_cores >= 8 && fp1.cpu_cores <= 24);
+        assert!(fp1.memory_gb == 8 || fp1.memory_gb == 16 || fp1.memory_gb == 32);
+        assert!(fp1.canvas_seed >= 100_001 && fp1.canvas_seed <= 1_000_001);
+        assert!(fp1.user_agent.contains(&fp1.chrome_version));
+
+        // Different salt / id / email must yield different hardware profiles
+        let fp3 = generate_fingerprint_config("102", "beta@gmail.com", None, None, false, "salt1");
+        assert_ne!(fp1.profile_code, fp3.profile_code);
+        assert!(fp1.canvas_seed != fp3.canvas_seed || fp1.audio_seed != fp3.audio_seed);
+    }
+}
