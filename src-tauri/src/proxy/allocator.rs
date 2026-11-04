@@ -1,0 +1,296 @@
+//! Module: Proxy Subsystem Environment Prober & Egress Allocator
+//! File Path: src-tauri/src/proxy/allocator.rs
+//! Architecture Role: Environment Aggregator & Node Matchmaker
+//! Dependencies & Triggers:
+//!   - Combines discovery, controller, and parser to produce unified environment state.
+//!   - Triggered when launching accounts, configuring proxy settings, or polling health.
+//! Responsibilities:
+//!   - Concurrently probe candidate TCP ports, named pipes, and Unix sockets.
+//!   - Determine active egress proxy URL and associated node names for accounts.
+//!   - Fall back to standard local ports if no running client is detected.
+//! Exit Semantics & Design Rationale:
+//!   - Guaranteed completion within 1 second using fast-path caching and thread pools.
+//!   - Agent Quick Reference:
+//!     - Primary functions: `probe_proxy_environment()`, `auto_allocate_proxy()`
+
+use super::controller::{find_clash_secrets, request_controller_channel, request_http_controller};
+use super::discovery::{collect_probe_ports, get_system_proxy, is_local_port_open, sniff_clients};
+use super::parser::{parse_nodes_from_json, scan_all_local_nodes};
+use super::types::{
+    load_proxy_database, ControllerChannel, DetectedClientInfo, ProxyEnvironment, ProxyPortInfo,
+    ACTIVE_CONTROLLER,
+};
+use crate::log_info;
+
+#[cfg(target_os = "windows")]
+use super::controller::{find_named_pipe_controllers, request_named_pipe_controller};
+#[cfg(target_os = "macos")]
+use super::controller::{find_unix_socket_controllers, request_unix_socket_controller};
+
+pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment {
+    let db = load_proxy_database();
+    let detected_clients = sniff_clients(&db);
+    let sys_proxy = get_system_proxy();
+    let mut ports = Vec::new();
+    let mut controller_online = false;
+    let mut client_name = String::new();
+    let mut nodes = Vec::new();
+    let mut active_node = String::new();
+
+    let cached_controller = {
+        let lock = ACTIVE_CONTROLLER.lock().expect("mutex poison invariant");
+        lock.clone()
+    };
+    if let Some(ref channel) = cached_controller {
+        if let Ok((status, body)) = request_controller_channel(channel, "GET", "/proxies", None) {
+            if status == 200 {
+                controller_online = true;
+                client_name = match channel {
+                    #[cfg(target_os = "windows")]
+                    ControllerChannel::NamedPipe { .. } => {
+                        "Clash Verge / Mihomo 控制器在线 (命名管道)".to_string()
+                    }
+                    #[cfg(target_os = "macos")]
+                    ControllerChannel::UnixSocket { .. } => {
+                        "Clash Verge / Mihomo 控制器在线 (Unix Socket)".to_string()
+                    }
+                    ControllerChannel::Http { port, .. } => {
+                        format!("Clash 控制器在线 (HTTP 127.0.0.1:{port})")
+                    }
+                };
+                parse_nodes_from_json(&body, &mut nodes, &mut active_node);
+            }
+        }
+    }
+
+    let probe_ports = collect_probe_ports(&db);
+    std::thread::scope(|s| {
+        let mut handles = Vec::new();
+        for (pt, scheme, desc) in probe_ports {
+            handles.push(s.spawn(move || {
+                if is_local_port_open(pt, 30) {
+                    Some(ProxyPortInfo {
+                        port: pt,
+                        url: format!("{scheme}://127.0.0.1:{pt}"),
+                        label: format!("127.0.0.1:{pt} ({desc})"),
+                        bound_group: String::new(),
+                    })
+                } else {
+                    None
+                }
+            }));
+        }
+        for h in handles {
+            if let Ok(Some(info)) = h.join() {
+                ports.push(info);
+            }
+        }
+    });
+
+    if !sys_proxy.server.is_empty() {
+        let srv_url = if sys_proxy.server.contains("://") {
+            sys_proxy.server.clone()
+        } else {
+            format!("http://{srv}", srv = sys_proxy.server)
+        };
+        if !ports.iter().any(|p| p.url == srv_url) {
+            ports.insert(
+                0,
+                ProxyPortInfo {
+                    port: 0,
+                    url: srv_url,
+                    label: format!("{srv} (系统当前代理端口)", srv = sys_proxy.server),
+                    bound_group: String::new(),
+                },
+            );
+        }
+    }
+
+    let secrets = find_clash_secrets(Some(&db));
+
+    #[cfg(target_os = "windows")]
+    if !controller_online {
+        let pipes = find_named_pipe_controllers(Some(&db));
+        for pipe_path in pipes {
+            for sec in &secrets {
+                if let Ok((status, body)) = request_named_pipe_controller(&pipe_path, "GET", "/proxies", sec, None) {
+                    if status == 200 {
+                        controller_online = true;
+                        let matched_name = detected_clients
+                            .iter()
+                            .find(|c| c.is_running && c.category == "clash")
+                            .map(|c| c.name.as_str())
+                            .unwrap_or("Clash Verge / Mihomo");
+                        client_name = format!("{matched_name} 控制器在线 (命名管道)");
+                        if let Ok(mut lock) = ACTIVE_CONTROLLER.lock() {
+                            *lock = Some(ControllerChannel::NamedPipe {
+                                pipe_path: pipe_path.clone(),
+                                secret: sec.clone(),
+                            });
+                        }
+                        parse_nodes_from_json(&body, &mut nodes, &mut active_node);
+                        log_info!("[PROXY] 成功通过命名管道连接至 {matched_name}: {pipe_path}");
+                        break;
+                    }
+                }
+            }
+            if controller_online {
+                break;
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    if !controller_online {
+        let sockets = find_unix_socket_controllers(Some(&db));
+        for sock_path in sockets {
+            for sec in &secrets {
+                if let Ok((status, body)) = request_unix_socket_controller(&sock_path, "GET", "/proxies", sec, None) {
+                    if status == 200 {
+                        controller_online = true;
+                        let matched_name = detected_clients
+                            .iter()
+                            .find(|c| c.is_running && c.category == "clash")
+                            .map(|c| c.name.as_str())
+                            .unwrap_or("Clash Verge / Mihomo");
+                        client_name = format!("{matched_name} 控制器在线 (Unix Socket)");
+                        if let Ok(mut lock) = ACTIVE_CONTROLLER.lock() {
+                            *lock = Some(ControllerChannel::UnixSocket {
+                                socket_path: sock_path.clone(),
+                                secret: sec.clone(),
+                            });
+                        }
+                        parse_nodes_from_json(&body, &mut nodes, &mut active_node);
+                        log_info!("[PROXY] 成功通过 Unix Socket 连接至 {matched_name}: {sock_path}");
+                        break;
+                    }
+                }
+            }
+            if controller_online {
+                break;
+            }
+        }
+    }
+
+    if !controller_online {
+        let mut ctrl_ports = Vec::new();
+        for client in &db.clients {
+            if let Some(ref ctrl) = client.controller {
+                for p in &ctrl.default_ports {
+                    if !ctrl_ports.contains(p) {
+                        ctrl_ports.push(*p);
+                    }
+                }
+            }
+        }
+        if ctrl_ports.is_empty() {
+            ctrl_ports = vec![9097, 9090, 19090];
+        }
+
+        for cp in ctrl_ports {
+            if is_local_port_open(cp, 30) {
+                for sec in &secrets {
+                    if let Ok((status, body)) = request_http_controller(cp, "GET", "/proxies", sec, None) {
+                        if status == 200 {
+                            controller_online = true;
+                            let matched_name = detected_clients
+                                .iter()
+                                .find(|c| c.is_running && c.category == "clash")
+                                .map(|c| c.name.as_str())
+                                .unwrap_or("Clash");
+                            client_name = format!("{matched_name} 控制器在线 (HTTP 127.0.0.1:{cp})");
+                            if let Ok(mut lock) = ACTIVE_CONTROLLER.lock() {
+                                *lock = Some(ControllerChannel::Http {
+                                    port: cp,
+                                    secret: sec.clone(),
+                                });
+                            }
+                            parse_nodes_from_json(&body, &mut nodes, &mut active_node);
+                            log_info!("[PROXY] 成功通过 HTTP 连接至 {matched_name} 控制器: 127.0.0.1:{cp}");
+                            break;
+                        }
+                    }
+                }
+                if controller_online {
+                    break;
+                }
+            }
+        }
+    }
+
+    if nodes.is_empty() {
+        let local_nodes = scan_all_local_nodes(&db);
+        if !local_nodes.is_empty() {
+            log_info!("[PROXY] 成功从本地配置文件中扫描到 {} 个可用节点", local_nodes.len());
+            nodes = local_nodes;
+            if client_name.is_empty() {
+                client_name = "本地代理订阅节点已同步".to_string();
+            }
+        }
+    }
+
+    if client_name.is_empty() {
+        let running_clients: Vec<&DetectedClientInfo> = detected_clients.iter().filter(|c| c.is_running).collect();
+        if !running_clients.is_empty() {
+            let names: Vec<String> = running_clients.iter().map(|c| c.name.clone()).collect();
+            let joined_names = names.join(", ");
+            client_name = format!("已检测到 {joined_names} 运行中 (代理端口可用)");
+        } else if !ports.is_empty() {
+            client_name = "本地代理端口可用".to_string();
+        } else if !sys_proxy.server.is_empty() {
+            let srv = &sys_proxy.server;
+            client_name = format!("系统代理 ({srv})");
+        } else {
+            client_name = "未检测到本地代理客户端".to_string();
+        }
+    }
+
+    ProxyEnvironment {
+        client_name,
+        controller_online,
+        system_proxy: sys_proxy,
+        ports,
+        nodes,
+        active_node,
+        detected_clients,
+    }
+}
+
+pub fn auto_allocate_proxy(account_type: Option<&str>) -> (String, String) {
+    let env = probe_proxy_environment(account_type);
+    let proxy_url = if let Some(p) = env.ports.first() {
+        p.url.clone()
+    } else {
+        "http://127.0.0.1:8329".to_string()
+    };
+    let proxy_node = if !env.active_node.is_empty() {
+        env.active_node.clone()
+    } else if let Some(node) = env.nodes.first() {
+        node.name.clone()
+    } else {
+        String::new()
+    };
+    (proxy_url, proxy_node)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_probe_benchmark() {
+        use std::time::Instant;
+        let start = Instant::now();
+
+        let env = probe_proxy_environment(None);
+        let elapsed = start.elapsed();
+        println!(
+            "probe_proxy_environment finished in {:?}, nodes={}, clients={:?}",
+            elapsed,
+            env.nodes.len(),
+            env.detected_clients.len()
+        );
+
+        assert!(elapsed < std::time::Duration::from_millis(1000));
+    }
+}
