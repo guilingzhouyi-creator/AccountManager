@@ -723,3 +723,4 @@ mod tests {
         assert_eq!(decode_chunked_body(plain), "{\"status\":\"ok\"}");
     }
 }
+

@@ -1,0 +1,225 @@
+name: Release Packaging & Multi-Platform Distribution
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release Tag to build (e.g. v0.1.0)'
+        required: false
+        default: 'v0.1.0'
+      prerelease:
+        description: 'Mark as pre-release'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  quality-gate:
+    name: Industrial Quality Gate & Verification
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Codebase
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js (v22 for native TypeScript strip-types)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Setup Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Install Frontend Dependencies
+        run: npm install
+
+      - name: Checkout Auto Review Engine
+        run: |
+          git clone --depth 1 https://github.com/guilingzhouyi-creator/vscode-extensions.git ../vscode-extensions
+          cd ../vscode-extensions/auto-refactor
+          npm install
+          npm run build
+        shell: bash
+
+      - name: Run Auto Review Quality Gate
+        run: npm run review:gate
+
+      - name: Run Frontend Tests (21/21 assertions)
+        run: npm test
+
+      - name: Run Rust Core Security & Vault Tests (65/65 assertions)
+        run: cargo test --no-default-features --manifest-path src-tauri/Cargo.toml
+
+  build-windows:
+    name: Build & Package Windows (Installer, Portable & Standalone)
+    needs: quality-gate
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Codebase
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Setup Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Install Dependencies
+        run: npm install
+
+      - name: Run Windows Packaging Pipeline
+        run: node scripts/build-platform.mjs --platform=windows
+
+      - name: Upload Windows Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release-artifacts
+          path: dist-release/windows/*
+          retention-days: 7
+
+  build-macos:
+    name: Build & Package macOS Universal 2 (.app, tar.gz & Binaries)
+    needs: quality-gate
+    runs-on: macos-14
+    steps:
+      - name: Checkout Codebase
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Setup Rust Toolchain (Universal Targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+
+      - name: Install Dependencies
+        run: npm install
+
+      - name: Run macOS Packaging Pipeline
+        run: node scripts/build-platform.mjs --platform=macos
+
+      - name: Package macOS .app Zip Bundle
+        run: |
+          cd dist-release/macos
+          if [ -d "GoogleAccountManager-m.app" ]; then
+            zip -r -q GoogleAccountManager-m-macOS.zip GoogleAccountManager-m.app
+          fi
+
+      - name: Upload macOS Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-release-artifacts
+          path: dist-release/macos/*
+          retention-days: 7
+
+  publish-release:
+    name: Consolidate & Publish GitHub Release
+    needs: [build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Codebase
+        uses: actions/checkout@v4
+
+      - name: Download Windows Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-release-artifacts
+          path: downloaded/windows
+
+      - name: Download macOS Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-release-artifacts
+          path: downloaded/macos
+
+      - name: Consolidate Distribution Assets & Checksums
+        id: consolidate
+        run: |
+          mkdir -p release-assets
+
+          # 拷贝 Windows 制品
+          cp downloaded/windows/*setup.exe release-assets/ 2>/dev/null || true
+          cp downloaded/windows/*.zip release-assets/ 2>/dev/null || true
+          cp downloaded/windows/Google-Account-Manager-w.exe release-assets/ 2>/dev/null || true
+
+          # 拷贝 macOS 制品
+          cp downloaded/macos/*.tar.gz release-assets/ 2>/dev/null || true
+          cp downloaded/macos/*.zip release-assets/ 2>/dev/null || true
+          cp downloaded/macos/Google-Account-Manager-m release-assets/ 2>/dev/null || true
+          cp downloaded/macos/GoogleAccountManager-m release-assets/ 2>/dev/null || true
+
+          # 生成全平台统一 SHA256SUMS.txt
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+          cd ..
+
+          # 确定版本标签
+          TAG_NAME="${{ github.event.inputs.tag_name }}"
+          if [ -z "$TAG_NAME" ]; then
+            TAG_NAME="${{ github.ref_name }}"
+          fi
+          echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Generate Release Notes
+        run: |
+          TAG="${{ steps.consolidate.outputs.tag_name }}"
+          cat << EOF > RELEASE_NOTES.md
+## Google & ChatGPT 智能账号管理保险箱 Release ($TAG)
+
+🎉 工业级单文件本地加密存储、零网络外联、银行级安全账号管理保险箱！
+
+### 📦 发行制品与安装指引
+
+#### 🪟 Windows (x64)
+- **官方安装向导（推荐）**: \`Google-Account-Manager-${TAG}-windows-x64-setup.exe\`
+  - 双击即可安装至标准应用目录，自动生成开始菜单与桌面图标，支持控制面板一键卸载。
+- **全量绿色便携包**: \`Google-Account-Manager-${TAG}-windows-x64.zip\`
+  - 解压即用，内附 \`快捷方式创建助手.bat\` 与使用说明书。
+- **单文件免安装启动器**: \`Google-Account-Manager-w.exe\`
+  - 零依赖自解压自愈启动器，单文件开箱即用。
+
+#### 🍏 macOS (Universal 2 - Apple Silicon & Intel)
+- **macOS 原生双击应用包**: \`GoogleAccountManager-m-macOS.zip\`
+  - 解压后即可拖入 \`/Applications\` 使用，内置原生 Aqua 界面。
+- **Universal 2 综合分发包**: \`Google-Account-Manager-m.tar.gz\`
+  - 包含原生 \`.app\` 捆绑包与双架构命令行二进制。
+
+---
+
+### 🔒 安全审计与 SHA-256 校验和
+
+所有发行二进制与安装包均经过严格哈希计算，可在下载后比对完整性：
+
+\`\`\`text
+EOF
+          cat release-assets/SHA256SUMS.txt >> RELEASE_NOTES.md
+          cat << 'EOF' >> RELEASE_NOTES.md
+\`\`\`
+EOF
+
+      - name: Publish to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.consolidate.outputs.tag_name }}
+          name: Google Account Manager ${{ steps.consolidate.outputs.tag_name }}
+          body_path: RELEASE_NOTES.md
+          files: release-assets/*
+          prerelease: ${{ github.event.inputs.prerelease || false }}
+          draft: false

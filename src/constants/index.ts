@@ -41,3 +41,4 @@ export const STORAGE_KEYS = {
   SORT_MODE: 'gam_sort_mode',
   WINDOW_GEOMETRY: 'gam_window_geometry',
 } as const;
+

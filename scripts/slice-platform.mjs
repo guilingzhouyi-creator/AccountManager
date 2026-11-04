@@ -130,6 +130,7 @@ function sliceForWindows(outDir) {
       "vue": "^3.5.13"
     },
     devDependencies: {
+      "@tauri-apps/cli": "^2.1.0",
       "@vitejs/plugin-vue": "^5.2.1",
       "typescript": "^5.7.2",
       "vite": "^6.0.1",
@@ -143,6 +144,7 @@ function sliceForWindows(outDir) {
 name = "google-account-manager-windows"
 version = "0.1.0"
 edition = "2021"
+default-run = "GoogleAccountManager-w"
 
 [lib]
 name = "google_account_manager_core"
@@ -314,6 +316,7 @@ function sliceForMacOS(outDir) {
       "vue": "^3.5.13"
     },
     devDependencies: {
+      "@tauri-apps/cli": "^2.1.0",
       "@vitejs/plugin-vue": "^5.2.1",
       "typescript": "^5.7.2",
       "vite": "^6.0.1",
@@ -327,6 +330,7 @@ function sliceForMacOS(outDir) {
 name = "google-account-manager-macos"
 version = "0.1.0"
 edition = "2021"
+default-run = "GoogleAccountManager-m"
 
 [lib]
 name = "google_account_manager_core"
