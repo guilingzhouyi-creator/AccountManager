@@ -1,3 +1,25 @@
+//! Module: Vault Storage & Account State Manager
+//! File Path: src-tauri/src/vault.rs
+//! Architecture Role: Domain Repository & Vault Lifecycle Orchestrator
+//! Dependencies & Triggers:
+//!   - Interacts with `crypto.rs` for AES-256-GCM / Argon2id encryption.
+//!   - Commanded by `commands.rs` for CRUD operations on Google accounts.
+//!   - Uses atomic file writes (temporary file + rename) for safe persistence.
+//! Responsibilities:
+//!   - Manage vault lifecycle: creation, unlock, lock, auto-lock timeouts, and persistence.
+//!   - Maintain thread-safe in-memory cache of decrypted `VaultData`.
+//!   - Enforce atomicity on disk writes to prevent partial-write file corruption.
+//!   - Clear memory encryption keys via zeroize upon lock or drop.
+//! Exit Semantics & Design Rationale:
+//!   - Operations fail with explicit `VaultError` enums without partial disk corruption.
+//!   - Human-Recoverable Operations Protocol:
+//!     - Atomic Write Failure: Temporary files (`.tmp`) can be inspected if disk crashed mid-write.
+//!     - Backup Generation: Writes to `.bak` before modifying existing vault files.
+//!   - Agent Quick Reference:
+//!     - Primary struct: `VaultManager`
+//!     - Status inquiry: `get_status() -> VaultStatus`
+//!     - Persistence: `save_to_file()` using atomic swap
+
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -877,3 +899,4 @@ mod tests {
         assert_eq!(v2_raw["version"], 2);
     }
 }
+

@@ -1,3 +1,21 @@
+//! Module: Application Version & Release Metadata Manifest
+//! File Path: src-tauri/src/version.rs
+//! Architecture Role: Release Instrumentation & Telemetry Metadata
+//! Dependencies & Triggers:
+//!   - Ingests compile-time environment variables (`CARGO_PKG_VERSION`, `GIT_HASH`, `BUILD_TIME`).
+//!   - Queried by diagnostics (`logger.rs`), UI version badge (`commands.rs`), and licensing.
+//! Responsibilities:
+//!   - Supply strongly-typed application version and platform-specific suffix (`-w` / `-m`).
+//!   - Provide container format version and vault schema migration markers.
+//!   - Enumerate platform capabilities (DPAPI, Keychain, Proxy Injection, WebKit/WebView2).
+//! Exit Semantics & Design Rationale:
+//!   - Pure metadata accessor functions with zero heap allocation on fast paths.
+//!   - Human-Recoverable Operations Protocol:
+//!     - Schema Incompatibility: Exposes vault schema version to inform migration tooling.
+//!   - Agent Quick Reference:
+//!     - Public struct: `AppVersionInfo`
+//!     - Primary entrypoint: `get_version_info()`
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -150,4 +168,5 @@ mod tests {
         assert!(!info.capabilities.is_empty());
     }
 }
+
 

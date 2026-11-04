@@ -1,3 +1,21 @@
+/**
+ * Module: Global TypeScript Data Model & IPC Interface Contracts
+ * File Path: src/types.ts
+ * Architecture Role: Presentation Layer Data Contracts & Type Schema
+ * Dependencies & Triggers:
+ *   - Shared across Vue 3 components, Pinia stores, and API clients.
+ *   - Accurately mirrors Rust `models.rs` and `version.rs` serde schemas.
+ * Responsibilities:
+ *   - Declare strongly-typed interfaces for accounts, vault status, TOTP, and version info.
+ *   - Define contracts for browser profiles, proxy nodes, and diagnostic states.
+ * Exit Semantics & Design Rationale:
+ *   - Type-only module: compiled away at build time with zero runtime overhead.
+ *   - Human-Recoverable Operations Protocol:
+ *     - Structural typing ensures compatibility when optional fields are missing.
+ *   - Agent Quick Reference:
+ *     - Core interfaces: `GoogleAccount`, `VaultStatus`, `TotpResult`, `AppVersionInfo`
+ */
+
 export interface GoogleAccount {
   id: string;
   account_type: string; // "Google" | "ChatGPT" | "Other"
@@ -129,3 +147,4 @@ export interface UsageInfo {
   status_label: string;
   color: string;
 }
+

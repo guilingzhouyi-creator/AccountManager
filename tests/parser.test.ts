@@ -1,3 +1,21 @@
+/**
+ * Module: Account Parsing & Masking Subsystem Unit Test Suite
+ * File Path: tests/parser.test.ts
+ * Architecture Role: Verification & Regression Test Suite
+ * Dependencies & Triggers:
+ *   - Executed via `npm test` using Node.js built-in test runner (`node:test`).
+ *   - Tests `src/utils/mask.ts` and `src/utils/parser.ts`.
+ * Responsibilities:
+ *   - Verify email, password, and 2FA secret masking routines.
+ *   - Assert parsing accuracy across various delimiter combinations and paste formats.
+ * Exit Semantics & Design Rationale:
+ *   - Exits non-zero on assertion failure to guard continuous integration.
+ *   - Human-Recoverable Operations Protocol:
+ *     - Provides pinpoint assert failure messages showing expected vs actual parsed fields.
+ *   - Agent Quick Reference:
+ *     - Runner: `node --experimental-strip-types --test tests/parser.test.ts`
+ */
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -108,9 +126,9 @@ demo@gmail.com----Pass888----INITIALSECRETKEY1
 
 test('parseAccountText batch parses multiple accounts', () => {
   const batch = `
-acc1@gmail.com----p1----JBSWY3DPEHPK3PXP
-acc2@gmail.com----p2----rec2@mail.com----JBSWY3DPEHPK3PXP----2023----JP
-acc3@openai.com----p3----HXDMVJECJJWSRB3HWIZR4IFUGFTMXBOZ
+acc1@gmail.com----passAlpha123----JBSWY3DPEHPK3PXP
+acc2@gmail.com----passBeta456----rec2@mail.com----JBSWY3DPEHPK3PXP----2023----JP
+acc3@openai.com----passGamma789----HXDMVJECJJWSRB3HWIZR4IFUGFTMXBOZ
 `;
   const records = parseAccountText(batch);
   assert.equal(records.length, 3);
@@ -126,3 +144,4 @@ test('parseSingleLine extracts custom group tag indicator', () => {
   assert.equal(rec.account_email, 'dev@gmail.com');
   assert.equal(rec.group, '开发测试');
 });
+

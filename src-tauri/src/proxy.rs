@@ -1,3 +1,20 @@
+//! Module: Local Proxy Client & Node Discovery Subsystem
+//! File Path: src-tauri/src/proxy.rs
+//! Architecture Role: Network Virtualization & Upstream Proxy Integrator
+//! Dependencies & Triggers:
+//!   - Interacts with local proxy cores (Clash Verge, Clash for Windows, v2rayN, Sing-box).
+//!   - Triggered by `browser.rs` and frontend proxy management commands.
+//! Responsibilities:
+//!   - Auto-discover local running proxy client instances via port scanning and config lookup.
+//!   - Query external REST APIs of Clash/Sing-box for active node lists and latency.
+//!   - Perform health checking and proxy port connectivity testing.
+//! Exit Semantics & Design Rationale:
+//!   - Fail-tolerant: unreachable local proxy APIs return fallback direct mode gracefully.
+//!   - Human-Recoverable Operations Protocol:
+//!     - Proxy Client Port Changed: Auto-scans standard port ranges (7890-7897, 9090, 9097, 10808).
+//!   - Agent Quick Reference:
+//!     - Primary functions: `detect_running_proxy_clients()`, `query_clash_nodes()`
+
 use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -2063,3 +2080,4 @@ mod tests {
         assert!(vr.unix_sockets.contains(&"/tmp/verge-mihomo.sock".to_string()));
     }
 }
+

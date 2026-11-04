@@ -1,3 +1,20 @@
+//! Module: Universal Standalone Portable Launcher
+//! File Path: src-tauri/src/bin/standalone.rs
+//! Architecture Role: Standalone Distribution Wrapper & Zero-Install Bootstrapper
+//! Dependencies & Triggers:
+//!   - Executable entrypoint for `Google-Account-Manager-w` (Windows) / `Google-Account-Manager-m` (macOS).
+//!   - Embeds the core GUI binary and runtime assets.
+//! Responsibilities:
+//!   - Verify cache directory integrity and extract embedded payload on first run or version update.
+//!   - Transparently forward command-line arguments to the underlying core binary.
+//!   - Supervise child process lifetime and propagate process exit status.
+//! Exit Semantics & Design Rationale:
+//!   - Directly inherits the core application's exit code upon child termination.
+//!   - Human-Recoverable Operations Protocol:
+//!     - Payload Extraction Failure: Fallback to existing extracted binary if hash matches.
+//!   - Agent Quick Reference:
+//!     - Extraction cache: `%LOCALAPPDATA%/GoogleAccountManager/bin/` or `~/.cache/GoogleAccountManager/bin/`
+
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 use std::env;
@@ -144,3 +161,4 @@ fn main() {
         println!("Google Account Manager standalone launcher ({})", google_account_manager_core::version::get_formatted_version());
     }
 }
+

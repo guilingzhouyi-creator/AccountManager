@@ -1,3 +1,21 @@
+//! Module: System Default Browser Shim & URL Protocol Interceptor
+//! File Path: src-tauri/src/shim.rs
+//! Architecture Role: OS Integration & OAuth URL Relay Interceptor
+//! Dependencies & Triggers:
+//!   - Interacts with Windows Registry (`winreg`) / macOS `defaultbrowser` / Linux `xdg-settings`.
+//!   - Triggered during OAuth capture workflows when Antigravity Studio initiates authentication.
+//! Responsibilities:
+//!   - Save original default browser handler configuration in local backup state.
+//!   - Register Google Account Manager as default HTTP/HTTPS protocol handler temporarily.
+//!   - Cleanly restore original browser handler upon exit, unregistration, or crash recovery.
+//! Exit Semantics & Design Rationale:
+//!   - Idempotent and failsafe: system default browser is always restored on process exit.
+//!   - Human-Recoverable Operations Protocol:
+//!     - Abnormal Crash: State file `browser_backup.json` preserves previous browser for restoration.
+//!   - Agent Quick Reference:
+//!     - Registration: `register_as_default_browser()`
+//!     - Restoration: `restore_default_browser()`
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -563,3 +581,4 @@ mod tests {
         assert!(found.is_none());
     }
 }
+

@@ -1,3 +1,21 @@
+/**
+ * Module: Account Collation & Natural Sort Unit Test Suite
+ * File Path: tests/sort.test.ts
+ * Architecture Role: Verification & Regression Test Suite
+ * Dependencies & Triggers:
+ *   - Executed via `npm test` using Node.js built-in test runner (`node:test`).
+ *   - Tests `src/utils/sort.ts`.
+ * Responsibilities:
+ *   - Assert natural alphanumeric comparison across embedded numerals and Chinese characters.
+ *   - Verify group-first clustering, ascending/descending names, and active status sorting.
+ * Exit Semantics & Design Rationale:
+ *   - Exits non-zero on assertion failure to guard continuous integration.
+ *   - Human-Recoverable Operations Protocol:
+ *     - Provides pinpoint assert failure messages comparing resulting list orders.
+ *   - Agent Quick Reference:
+ *     - Runner: `node --experimental-strip-types --test tests/sort.test.ts`
+ */
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sortAccounts, naturalCompare } from '../src/utils/sort.ts';

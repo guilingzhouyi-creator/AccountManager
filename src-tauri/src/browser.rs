@@ -1,3 +1,22 @@
+//! Module: Browser Isolation & Fingerprint Injector Subsystem
+//! File Path: src-tauri/src/browser.rs
+//! Architecture Role: Runtime Environment Virtualization & Process Launcher
+//! Dependencies & Triggers:
+//!   - Commanded by `commands::launch_account_browser()` from frontend.
+//!   - Uses `proxy.rs` to detect proxy nodes and inject local proxy bypass rules.
+//!   - Spawns Chromium (Google Chrome / Microsoft Edge / Brave) with dedicated user data dir.
+//! Responsibilities:
+//!   - Deterministic browser fingerprint synthesis based on account UUID and node profile.
+//!   - Generate Canvas, WebGL, AudioContext, Geolocation, and Client Hints overrides.
+//!   - Construct isolated Chromium CLI parameters (flags, proxy, extensions, user-data-dir).
+//! Exit Semantics & Design Rationale:
+//!   - Browser spawn returns child PID on success or detailed OS process error.
+//!   - Human-Recoverable Operations Protocol:
+//!     - Profile Locking: Orphaned `SingletonLock` symlinks/files are detected and cleaned.
+//!     - Browser Missing: Fallback discovery scans Chrome, Edge, Brave, and standard system paths.
+//!   - Agent Quick Reference:
+//!     - Primary functions: `launch_isolated_browser()`, `generate_fingerprint_config()`
+
 use std::path::{Path, PathBuf};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -1174,3 +1193,4 @@ mod tests {
         assert!(final_url.contains("hl="));
     }
 }
+

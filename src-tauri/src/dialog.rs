@@ -1,3 +1,21 @@
+//! Module: Native OS Dialogs & Vault File Discovery
+//! File Path: src-tauri/src/dialog.rs
+//! Architecture Role: Platform Dialog Abstraction & Path Resolver
+//! Dependencies & Triggers:
+//!   - Interacts with Win32 `comdlg32` / macOS AppKit NSOpenPanel / POSIX zenity.
+//!   - Triggered by file selection, save dialogs, and vault auto-discovery.
+//! Responsibilities:
+//!   - Present native file pickers and directory choosers without heavy GUI dependencies.
+//!   - Resolve absolute vs relative vault paths with fallback to `~/.google_account_manager/`.
+//!   - Inspect file headers and discover existing `.vault` databases across standard directories.
+//! Exit Semantics & Design Rationale:
+//!   - Returns `Option<String>`: `None` if user canceled dialog, `Some(path)` on valid selection.
+//!   - Human-Recoverable Operations Protocol:
+//!     - Path Resolution: Auto-normalizes non-standard slashes and appends `.vault` extension.
+//!   - Agent Quick Reference:
+//!     - File pickers: `pick_vault_file_dialog()`, `save_vault_file_dialog()`
+//!     - Discovery: `discover_vault_files()`
+
 use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
@@ -461,4 +479,5 @@ mod tests {
         assert!(meta.is_dir_writable);
     }
 }
+
 

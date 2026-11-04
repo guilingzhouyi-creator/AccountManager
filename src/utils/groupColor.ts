@@ -1,3 +1,20 @@
+/**
+ * Module: Deterministic Group Color & Visual Theming Palette
+ * File Path: src/utils/groupColor.ts
+ * Architecture Role: Presentation Utility & Visual Tag Styling
+ * Dependencies & Triggers:
+ *   - Consumed by `GroupBadge.vue`, `AccountGroupSelect.vue`, and table row renderers.
+ * Responsibilities:
+ *   - Deterministically map account group strings to pleasing dark-theme palette colors via hashing.
+ *   - Generate CSS style declarations for inline active/hover badges.
+ * Exit Semantics & Design Rationale:
+ *   - Pure deterministic hash function: guarantees identical group colors across UI re-renders.
+ *   - Human-Recoverable Operations Protocol:
+ *     - Blank Group Names: Seamlessly maps to default neutral slate theme.
+ *   - Agent Quick Reference:
+ *     - Primary exports: `getGroupTheme()`, `getGroupBadgeStyle()`, `GroupTheme`
+ */
+
 export interface GroupTheme {
   bg: string;
   border: string;
@@ -152,3 +169,4 @@ export function getGroupBadgeStyle(groupName?: string, isActive?: boolean): Reco
     boxShadow: isActive ? `0 0 10px ${theme.shadow}` : 'none',
   };
 }
+

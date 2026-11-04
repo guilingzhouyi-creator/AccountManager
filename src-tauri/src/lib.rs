@@ -1,3 +1,19 @@
+//! Module: Google Account Manager Core Library Facade
+//! File Path: src-tauri/src/lib.rs
+//! Architecture Role: Domain Core & Subsystem Re-export Layer
+//! Dependencies & Triggers:
+//!   - Root of the `google_account_manager_core` library crate.
+//!   - Consumed by desktop binary (`main.rs`), standalone CLI (`standalone.rs`), and unit tests.
+//! Responsibilities:
+//!   - Expose unified API surfaces for crypto, vault, proxy, browser, logger, dialog, and versioning.
+//!   - Govern conditional compilation features (`desktop` vs headless core).
+//! Exit Semantics & Design Rationale:
+//!   - Zero-overhead re-exports; defines crate-level module visibility.
+//!   - Human-Recoverable Operations Protocol:
+//!     - Standalone Fallback: Exposes headless vault access independently of Tauri runtime.
+//!   - Agent Quick Reference:
+//!     - Modules: `crypto`, `vault`, `proxy`, `browser`, `dialog`, `logger`, `shim`, `version`, `server`
+
 pub mod dialog;
 pub mod logger;
 pub mod shim;
@@ -25,3 +41,4 @@ pub use server::*;
 pub use totp::*;
 pub use vault::*;
 pub use version::*;
+

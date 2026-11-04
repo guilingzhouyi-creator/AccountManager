@@ -1,3 +1,20 @@
+//! Module: Account & Vault Data Models Schema
+//! File Path: src-tauri/src/models.rs
+//! Architecture Role: Domain Entities & Data Serialization Contracts
+//! Dependencies & Triggers:
+//!   - Serialized to encrypted JSON payload in `vault.rs`.
+//!   - Passed across IPC boundaries via Tauri commands and Vue stores.
+//! Responsibilities:
+//!   - Define schema for Google/ChatGPT/Other accounts (`AccountEntity` / `GoogleAccount`).
+//!   - Enforce backward-compatible serde attributes (aliased field names, default fallbacks).
+//!   - Model vault metadata, TOTP calculation results, and runtime proxy configurations.
+//! Exit Semantics & Design Rationale:
+//!   - Schema versioning handles field additions without breaking existing encrypted vaults.
+//!   - Human-Recoverable Operations Protocol:
+//!     - Field Missing: All non-essential fields use `#[serde(default)]` to prevent deserialization failure.
+//!   - Agent Quick Reference:
+//!     - Primary structs: `GoogleAccount`, `VaultData`, `VaultStatus`, `TotpResult`
+
 use serde::{Deserialize, Serialize};
 
 fn default_account_type() -> String {
@@ -152,3 +169,4 @@ pub struct VaultStatus {
     pub vault_path: Option<String>,
     pub account_count: usize,
 }
+

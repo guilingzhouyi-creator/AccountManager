@@ -1,3 +1,24 @@
+//! Module: Cryptographic Engine & Key Derivation Core
+//! File Path: src-tauri/src/crypto.rs
+//! Architecture Role: Security Kernel & Data Protection Core
+//! Dependencies & Triggers:
+//!   - Invoked by `vault.rs` during vault creation, unlock, and re-encryption.
+//!   - Utilizes `aes-gcm` (AES-256-GCM) and `argon2` (Argon2id) algorithms.
+//!   - Direct platform entropy integration via Win32 `BCryptGenRandom` or `/dev/urandom`.
+//! Responsibilities:
+//!   - Secure key derivation from user master password with calibrated work factors.
+//!   - Authenticated encryption with associated data (AEAD) to detect payload tampering.
+//!   - Ephemeral memory hygiene using `zeroize` on key material upon disposal.
+//! Exit Semantics & Design Rationale:
+//!   - All cryptographic operations return strongly-typed `Result<T, CryptoError>`.
+//!   - Decryption failure never leaks timing information or specific internal errors.
+//!   - Human-Recoverable Operations Protocol:
+//!     - Corrupted Header: Magic bytes `GACV` and version can be inspected via hex editor.
+//!     - Key Loss: Argon2id salt (32 bytes) is stored in the header for offline recovery attempts.
+//!   - Agent Quick Reference:
+//!     - Magic bytes: `b"GACV"`
+//!     - Primary functions: `encrypt_vault()`, `decrypt_vault()`, `derive_key()`
+
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
 use argon2::{Algorithm, Argon2, Params, Version};
@@ -246,3 +267,4 @@ mod tests {
         assert!(matches!(result, Err(CryptoError::DecryptionFailed)));
     }
 }
+

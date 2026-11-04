@@ -1,3 +1,21 @@
+//! Module: Local Embedded OAuth HTTP Relay & IPC Daemon
+//! File Path: src-tauri/src/server.rs
+//! Architecture Role: IPC Loopback Server & OAuth Interceptor Bridge
+//! Dependencies & Triggers:
+//!   - Spawns background thread listening on loopback TCP port (default 18923).
+//!   - Triggered when CLI `--oauth-proxy` forwards captured URLs from the browser shim.
+//! Responsibilities:
+//!   - Serve loopback HTTP endpoints (`/oauth/request`, `/oauth/pending`, `/status`).
+//!   - Coordinate pending OAuth redirect URLs between CLI instances and GUI windows.
+//!   - Provide non-blocking shutdown and graceful connection draining.
+//! Exit Semantics & Design Rationale:
+//!   - Bind error handling: If port 18923 is occupied, probes alternative ports or connects to existing server.
+//!   - Human-Recoverable Operations Protocol:
+//!     - Port Conflict: Attempts socket ping to check if existing GAM instance is responsive.
+//!   - Agent Quick Reference:
+//!     - Start server: `start_background_server()`
+//!     - OAuth state: `set_pending_oauth_url()`, `get_pending_oauth_url()`
+
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -682,3 +700,4 @@ mod tests {
         assert!(p.to_string_lossy().ends_with("accounts.vault"));
     }
 }
+

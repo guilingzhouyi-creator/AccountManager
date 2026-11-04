@@ -1,3 +1,19 @@
+//! Module: RFC 6238 TOTP Two-Factor Authenticator Engine
+//! File Path: src-tauri/src/totp.rs
+//! Architecture Role: Cryptographic Authentication & 2FA Token Calculator
+//! Dependencies & Triggers:
+//!   - Uses `hmac` (HMAC-SHA1) and `data-encoding` Base32.
+//!   - Invoked every second by UI and background auto-fill for active accounts.
+//! Responsibilities:
+//!   - Sanitize Base32 secrets (normalize case, remove spaces/dashes, pad '=').
+//!   - Calculate 6-digit TOTP code and remaining seconds in current 30s step.
+//! Exit Semantics & Design Rationale:
+//!   - Safe error handling: Returns `TotpError` rather than panicking on invalid secrets.
+//!   - Human-Recoverable Operations Protocol:
+//!     - Secret Format Errors: `sanitize_base32` handles common user copy-paste spacing artifacts.
+//!   - Agent Quick Reference:
+//!     - Primary entrypoint: `get_current_totp(secret: &str) -> Result<TotpResult, TotpError>`
+
 use std::time::{SystemTime, UNIX_EPOCH};
 use hmac::{Hmac, Mac};
 use sha1::Sha1;
@@ -135,3 +151,4 @@ mod tests {
         assert!(res.remaining_seconds <= 30);
     }
 }
+
