@@ -1,0 +1,146 @@
+{
+  "$schema": "../../vscode-extensions/auto-refactor/config.schema.json",
+  "commentLevel": "standard",
+  "securityLevel": "full",
+  "format": "text",
+  "failOnIssue": false,
+  "include": [
+    "src/**/*.ts",
+    "src-tauri/src/**/*.rs",
+    "src-tauri/build.rs",
+    "scripts/**/*.mjs",
+    "vite.config.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "dist-release",
+    "dist-packages",
+    "src-tauri/target",
+    "src/assets/**",
+    "tests/**",
+    ".git"
+  ],
+  "thresholds": {
+    "magicNumberMin": 10,
+    "duplicateLiteralThreshold": 4,
+    "hardcodedStringMinLength": 30,
+    "fileLinesWarn": 1500,
+    "fileLinesFail": 3000,
+    "effectiveLocWarn": 1200,
+    "effectiveLocFail": 2500,
+    "fileFunctionsWarn": 40,
+    "complexityWarn": 20,
+    "complexityFail": 40
+  },
+  "analyzers": {
+    "constants": {
+      "enabled": true,
+      "options": {
+        "magicNumberMin": 10,
+        "duplicateLiteralThreshold": 4,
+        "hardcodedStringMinLength": 30
+      }
+    },
+    "complexity": {
+      "enabled": true,
+      "options": {
+        "complexityWarn": 20,
+        "complexityFail": 40
+      }
+    },
+    "large-file": {
+      "enabled": true,
+      "options": {
+        "fileLinesWarn": 1500,
+        "fileLinesFail": 3000,
+        "fileFunctionsWarn": 40,
+        "effectiveLocWarn": 1200,
+        "effectiveLocFail": 2500
+      }
+    },
+    "comments": {
+      "enabled": true,
+      "options": {
+        "level": "standard",
+        "requireHeader": true,
+        "enableLanguageGovernance": false
+      }
+    },
+    "governance": {
+      "enabled": true
+    },
+    "hygiene": {
+      "enabled": true,
+      "severity": "warning"
+    },
+    "security": {
+      "enabled": true,
+      "severity": "warning"
+    },
+    "rust-modern": {
+      "enabled": true,
+      "severity": "warning"
+    },
+    "ts-modern": {
+      "enabled": true,
+      "severity": "warning"
+    }
+  },
+  "suppressions": [
+    {
+      "matchSymbol": "handle_api_request",
+      "matchAnalyzer": "complexity",
+      "matchRule": "high-complexity",
+      "downgradeTo": "warning",
+      "reason": "Loopback HTTP daemon routing table with multiple API route endpoints."
+    },
+    {
+      "matchSymbol": "infer_geo_from_node",
+      "matchAnalyzer": "complexity",
+      "matchRule": "high-complexity",
+      "downgradeTo": "warning",
+      "reason": "Heuristic geographic location detector matching country codes and regions."
+    },
+    {
+      "matchSymbol": "probe_proxy_environment",
+      "matchAnalyzer": "complexity",
+      "matchRule": "high-complexity",
+      "downgradeTo": "warning",
+      "reason": "Multi-client local proxy environment detector."
+    },
+    {
+      "matchSymbol": "find_chromium_executable",
+      "matchAnalyzer": "complexity",
+      "matchRule": "high-complexity",
+      "downgradeTo": "warning",
+      "reason": "Multi-path Chromium browser scanner across registry and known directories."
+    },
+    {
+      "matchSymbol": "run_cli",
+      "matchAnalyzer": "complexity",
+      "matchRule": "high-complexity",
+      "downgradeTo": "warning",
+      "reason": "Command line argument dispatcher and launcher coordinator."
+    },
+    {
+      "matchSymbol": "main",
+      "matchAnalyzer": "complexity",
+      "matchRule": "high-complexity",
+      "downgradeTo": "warning",
+      "reason": "Application bootstrap, argument handling, and event loop orchestration."
+    },
+    {
+      "matchFile": "src-tauri/src/proxy.rs",
+      "matchAnalyzer": "large-file",
+      "downgradeTo": "warning",
+      "reason": "Proxy database schemas, client port detection tables, and Clash node response decoders consolidated in domain module for locality of reference."
+    },
+    {
+      "matchFile": "src-tauri/src/browser.rs",
+      "matchAnalyzer": "large-file",
+      "downgradeTo": "warning",
+      "reason": "Chromium fingerprint profile tables and launch arguments consolidated to prevent cross-module dispersion."
+    }
+  ]
+}

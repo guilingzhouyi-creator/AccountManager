@@ -1,12 +1,20 @@
 #!/usr/bin/env node
-
 /**
- * Platform Slicing Engine (平台切分引擎)
- * ----------------------------------------------------
- * 实现“一份源码，两份产品”核心战略：
- * 从统一的主仓库源码中，自动化提取、隔离、裁剪并输出不同平台的独立构建源码包：
- * - Windows 构建源码: dist-packages/source-windows/
- * - macOS 构建源码:   dist-packages/source-macos/
+ * Module: Multi-Platform Source Slicing & Packaging Engine
+ * File Path: scripts/slice-platform.mjs
+ * Architecture Role: Release Engineering & Artifact Isolation Pipeline
+ * Dependencies & Triggers:
+ *   - Triggered via `npm run slice:w`, `npm run slice:m`, or `npm run slice:all`.
+ * Responsibilities:
+ *   - Split unified single codebase into isolated Windows (`source-windows`) and macOS (`source-macos`) trees.
+ *   - Customize platform-specific `tauri.conf.json`, `Cargo.toml`, and target binaries.
+ *   - Enforce "-w" (Windows) and "-m" (macOS) naming invariants across targets and bundles.
+ * Exit Semantics & Design Rationale:
+ *   - Exit 0: All platform slices generated and validated.
+ *   - Human-Recoverable Operations Protocol:
+ *     - Slicing Errors: Cleanly deletes output directory before attempting regeneration.
+ *   - Agent Quick Reference:
+ *     - Output paths: `dist-packages/source-windows/`, `dist-packages/source-macos/`
  */
 
 import fs from 'node:fs';

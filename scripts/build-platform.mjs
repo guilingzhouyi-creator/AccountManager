@@ -1,16 +1,21 @@
 #!/usr/bin/env node
-
 /**
- * Platform Build & Package Script (平台构建与发布封装脚本)
- * ----------------------------------------------------
- * 构建带 -w / -m 后缀的目标平台产物，并归档至 dist-release/ 目录:
- * - dist-release/windows/Google-Account-Manager-w.exe
- * - dist-release/windows/GoogleAccountManager-w.exe
- * - dist-release/windows/WebView2Loader.dll
- * - dist-release/macos/GoogleAccountManager-m.app
- * - dist-release/macos/GoogleAccountManager-m
- * - dist-release/macos/Google-Account-Manager-m
- * - dist-release/macos/Google-Account-Manager-m.tar.gz
+ * Module: Multi-Platform Build & Release Packaging Automator
+ * File Path: scripts/build-platform.mjs
+ * Architecture Role: Release Tooling & Production Packaging Pipeline
+ * Dependencies & Triggers:
+ *   - Triggered via `npm run build:w` (Windows) or `npm run build:m` (macOS).
+ *   - Calls Tauri CLI, Cargo, and platform archiving utilities.
+ * Responsibilities:
+ *   - Build release binaries for Windows (with -w suffix) and macOS (with -m suffix).
+ *   - Generate release manifests (`RELEASE_INFO.json`) with SHA-256 integrity checksums.
+ *   - Archive binaries and applications into `dist-release/{windows,macos}/`.
+ * Exit Semantics & Design Rationale:
+ *   - Fails fast with non-zero exit code on build or checksum errors.
+ *   - Human-Recoverable Operations Protocol:
+ *     - Build Failure: Cleans partial outputs to prevent shipping incomplete bundles.
+ *   - Agent Quick Reference:
+ *     - Output dirs: `dist-release/windows/`, `dist-release/macos/`
  */
 
 import fs from 'node:fs';

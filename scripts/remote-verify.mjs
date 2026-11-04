@@ -1,10 +1,20 @@
 #!/usr/bin/env node
-
 /**
- * Remote Linux Verification & Sync Runner (远端 Linux 同步与验证执行器)
- * ----------------------------------------------------
- * 通过 SSH 自动化将切分好的 macOS 纯净源码同步至云端 Linux 容器环境，
- * 执行真实非 Windows 环境下的单元测试与苹果架构 (aarch64/x86_64 darwin) 交叉编译检查。
+ * Module: Remote Linux Verification & Sync Runner
+ * File Path: scripts/remote-verify.mjs
+ * Architecture Role: Remote Verification & Cross-Platform CI Pipeline
+ * Dependencies & Triggers:
+ *   - Triggered via `npm run remote:sync`, `npm run remote:test`, or `npm run remote:verify`.
+ *   - Connects to remote Linux runner via SSH (port 2222).
+ * Responsibilities:
+ *   - Synchronize sliced macOS source code to isolated remote workspace (`/data/workspace/google-account-manager`).
+ *   - Run unit tests and cross-compilation checks under non-Windows POSIX environment.
+ * Exit Semantics & Design Rationale:
+ *   - Exit 0: Remote tests and cross-checks passed cleanly.
+ *   - Human-Recoverable Operations Protocol:
+ *     - Network/SSH Timeout: Re-tryable command with non-destructive rsync semantics.
+ *   - Agent Quick Reference:
+ *     - Remote host: `ibssh_jgzat7ocfg4cmtio5kha7mkj2m@ssh.instabox.sh:2222`
  */
 
 import fs from 'node:fs';

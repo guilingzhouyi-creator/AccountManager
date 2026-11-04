@@ -9,3 +9,6 @@ dist-release
 *.exe
 *.dll
 *.log
+.auto-refactor-cache
+.auto-refactor/report.*
+
