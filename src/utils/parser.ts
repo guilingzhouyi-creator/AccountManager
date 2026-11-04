@@ -215,8 +215,8 @@ function splitTokens(line: string): string[] {
   let parts: string[] = [];
   if (line.includes('---')) {
     parts = line.split(/-{3,}/).map((p) => p.trim());
-  } else if (line.includes('|')) {
-    parts = line.split('|').map((p) => p.trim());
+  } else if (line.includes(PIPE_DELIMITER)) {
+    parts = line.split(PIPE_DELIMITER).map((p) => p.trim());
   } else if (line.includes('\t')) {
     parts = line.split('\t').map((p) => p.trim());
   } else {
@@ -356,11 +356,11 @@ function stitchBrokenLines(rawLines: string[]): string[] {
 
     if (isStandaloneDate || isNew2fa) {
       stitched.push(ln);
-    } else if ((ln.startsWith('---') || ln.startsWith('|')) && stitched.length > 0) {
+    } else if ((ln.startsWith('---') || ln.startsWith(PIPE_DELIMITER)) && stitched.length > 0) {
       stitched[stitched.length - 1] += ln;
     } else if (
       stitched.length > 0 &&
-      (stitched[stitched.length - 1].endsWith('---') || stitched[stitched.length - 1].endsWith('|'))
+      (stitched[stitched.length - 1].endsWith('---') || stitched[stitched.length - 1].endsWith(PIPE_DELIMITER))
     ) {
       stitched[stitched.length - 1] += ln;
     } else {
