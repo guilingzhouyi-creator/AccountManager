@@ -19,7 +19,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { execSync, spawn } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -35,13 +35,22 @@ const REMOTE_PROJECT_ROOT = '/data/workspace/google-account-manager';
 const REMOTE_DIR = `${REMOTE_PROJECT_ROOT}/source-macos`;
 const REMOTE_RELEASE_DIR = `${REMOTE_PROJECT_ROOT}/dist-release/macos`;
 
-const SSH_CMD_PREFIX = `ssh -p ${SSH_PORT} -o StrictHostKeyChecking=no ${SSH_USER}@${SSH_HOST}`;
+function safeRun(cmd, args, options = {}) {
+  const result = spawnSync(cmd, args, {
+    stdio: 'inherit',
+    cwd: ROOT_DIR,
+    ...options,
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    throw new Error(`Command ${cmd} ${args.join(' ')} failed with exit code ${result.status}`);
+  }
+  return result;
+}
 
 function runRemoteCommand(cmdStr) {
   console.log(`\n📡 [远程执行] ${cmdStr}`);
-  return execSync(`${SSH_CMD_PREFIX} "${cmdStr.replace(/"/g, '\\"')}"`, {
-    stdio: 'inherit'
-  });
+  return safeRun('ssh', ['-p', String(SSH_PORT), '-o', 'StrictHostKeyChecking=no', `${SSH_USER}@${SSH_HOST}`, cmdStr]);
 }
 
 function syncSource() {
@@ -54,10 +63,7 @@ function syncSource() {
   const macSourceDir = path.join(ROOT_DIR, 'dist-packages', 'source-macos');
   if (!fs.existsSync(macSourceDir)) {
     console.log(`⚠️ 未检测到切分源码，正在自动触发切分...`);
-    execSync(`node "${path.join(__dirname, 'slice-platform.mjs')}" --platform=macos`, {
-      cwd: ROOT_DIR,
-      stdio: 'inherit'
-    });
+    safeRun(process.execPath, [path.join(__dirname, 'slice-platform.mjs'), '--platform=macos']);
   }
 
   // 1. 创建远端目标目录
@@ -68,13 +74,11 @@ function syncSource() {
   console.log(`📦 2. 流式打包并传输源码...`);
   const archivePath = path.join(ROOT_DIR, 'dist-packages', 'source-macos.tar.gz');
   try {
-    execSync(`tar -czf "${archivePath}" -C "${macSourceDir}" .`, { stdio: 'inherit' });
+    safeRun('tar', ['-czf', archivePath, '-C', macSourceDir, '.']);
     console.log(`  -> 本地压缩完成: source-macos.tar.gz`);
 
     console.log(`🚀 3. SCP 传输压缩包...`);
-    execSync(`scp -P ${SSH_PORT} -o StrictHostKeyChecking=no "${archivePath}" ${SSH_USER}@${SSH_HOST}:${REMOTE_DIR}/source.tar.gz`, {
-      stdio: 'inherit'
-    });
+    safeRun('scp', ['-P', String(SSH_PORT), '-o', 'StrictHostKeyChecking=no', archivePath, `${SSH_USER}@${SSH_HOST}:${REMOTE_DIR}/source.tar.gz`]);
 
     console.log(`📂 4. 远端解压...`);
     runRemoteCommand(`cd ${REMOTE_DIR} && tar -xzf source.tar.gz && rm source.tar.gz`);

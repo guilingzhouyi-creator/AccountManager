@@ -68,20 +68,29 @@ function parseCliArgs(argv) {
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (arg === '--engine') {
-      explicitEngine = args[++i];
-    } else if (arg.startsWith('--engine=')) {
-      explicitEngine = arg.slice(9);
-    } else if (arg === '--gate') {
-      isGate = true;
-    } else if (arg === '--strict') {
-      isStrict = true;
-    } else if (arg === '--update-baseline') {
-      updateBaseline = true;
-    } else if (arg === '--format') {
-      format = args[++i] || 'text';
-    } else {
-      extraArgs.push(arg);
+    switch (arg) {
+      case '--gate':
+        isGate = true;
+        break;
+      case '--strict':
+        isStrict = true;
+        break;
+      case '--update-baseline':
+        updateBaseline = true;
+        break;
+      case '--engine':
+        explicitEngine = args[++i];
+        break;
+      case '--format':
+        format = args[++i] || 'text';
+        break;
+      default:
+        if (arg.startsWith('--engine=')) {
+          explicitEngine = arg.slice(9);
+        } else {
+          extraArgs.push(arg);
+        }
+        break;
     }
   }
 

@@ -21,7 +21,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -34,7 +34,21 @@ const SSH_PORT = 2222;
 const REMOTE_PROJECT_ROOT = '/data/workspace/google-account-manager';
 const REMOTE_DIR = `${REMOTE_PROJECT_ROOT}/source-macos`;
 const REMOTE_RELEASE_DIR = `${REMOTE_PROJECT_ROOT}/dist-release/macos`;
-const SSH_CMD_PREFIX = `ssh -p ${SSH_PORT} -o StrictHostKeyChecking=no ${SSH_USER}@${SSH_HOST}`;
+
+function safeRun(cmd, args, options = {}) {
+  const isWindowsCmd = process.platform === 'win32' && (cmd.endsWith('.cmd') || cmd.endsWith('.bat') || cmd === 'npm' || cmd === 'npx');
+  const result = spawnSync(cmd, args, {
+    stdio: 'inherit',
+    cwd: ROOT_DIR,
+    shell: isWindowsCmd,
+    ...options,
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    throw new Error(`Command ${cmd} ${args.join(' ')} failed with exit code ${result.status}`);
+  }
+  return result;
+}
 
 function getSha256(filePath) {
   if (!fs.existsSync(filePath)) return 'N/A';
@@ -57,31 +71,19 @@ function buildWindows() {
 
   // 1. 确保已切分 Windows 源码
   console.log(`📦 [1/4] 执行平台切分，同步 Windows 源码...`);
-  execSync(`node "${path.join(__dirname, 'slice-platform.mjs')}" --platform=windows`, {
-    cwd: ROOT_DIR,
-    stdio: 'inherit'
-  });
+  safeRun(process.execPath, [path.join(__dirname, 'slice-platform.mjs'), '--platform=windows']);
 
   // 2. 构建前端静态资源
   console.log(`\n🎨 [2/4] 构建 Vite 前端资源 (dist/)...`);
-  execSync('npm run build', {
-    cwd: ROOT_DIR,
-    stdio: 'inherit'
-  });
+  safeRun(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'build']);
 
   // 3. 编译 Windows 二进制产物
   const tauriDir = path.join(ROOT_DIR, 'src-tauri');
   console.log(`\n⚙️ [3/4] 编译核心应用 GoogleAccountManager-w.exe (含内嵌前端与 Win32 资源)...`);
-  execSync('cargo build --release --bin GoogleAccountManager-w', {
-    cwd: tauriDir,
-    stdio: 'inherit'
-  });
+  safeRun('cargo', ['build', '--release', '--bin', 'GoogleAccountManager-w'], { cwd: tauriDir });
 
   console.log(`\n⚙️ [3/4] 编译免安装独立启动器 Google-Account-Manager-w.exe...`);
-  execSync('cargo build --release --bin Google-Account-Manager-w --no-default-features', {
-    cwd: tauriDir,
-    stdio: 'inherit'
-  });
+  safeRun('cargo', ['build', '--release', '--bin', 'Google-Account-Manager-w', '--no-default-features'], { cwd: tauriDir });
 
   // 4. 封装归档至 dist-release/windows/
   console.log(`\n🚚 [4/4] 归档封装产物至 dist-release/windows/...`);
@@ -128,7 +130,8 @@ function buildWindows() {
   const standaloneExe = path.join(releaseDist, 'Google-Account-Manager-w.exe');
   if (fs.existsSync(standaloneExe)) {
     try {
-      const verOut = execSync(`"${standaloneExe}" --version`, { encoding: 'utf-8' }).trim();
+      const verProc = spawnSync(standaloneExe, ['--version'], { encoding: 'utf-8' });
+      const verOut = (verProc.stdout || '').trim();
       console.log(`\n🔍 [自检] 独立启动器版本自检输出: [${verOut}]`);
       if (verOut === 'v0.1.0w') {
         console.log(`✨ 版本号精准符合规范: v0.1.0w`);
@@ -150,17 +153,11 @@ function buildMacOS() {
 
   // 1. 切分 macOS 源码包
   console.log(`📦 [1/5] 执行平台切分，生成 macOS 专属纯净源码...`);
-  execSync(`node "${path.join(__dirname, 'slice-platform.mjs')}" --platform=macos`, {
-    cwd: ROOT_DIR,
-    stdio: 'inherit'
-  });
+  safeRun(process.execPath, [path.join(__dirname, 'slice-platform.mjs'), '--platform=macos']);
 
   // 2. 同步源码至远端构建机
   console.log(`\n🔄 [2/5] 同步切分源码至远端交叉编译构建集群...`);
-  execSync(`node "${path.join(__dirname, 'remote-verify.mjs')}" sync`, {
-    cwd: ROOT_DIR,
-    stdio: 'inherit'
-  });
+  safeRun(process.execPath, [path.join(__dirname, 'remote-verify.mjs'), 'sync']);
 
   // 3. 在远端执行双架构编译与 Universal 2 二进制合并
   console.log(`\n⚙️ [3/5] 云端编译 Apple Silicon (arm64) 与 Intel (x86_64) 二进制，并生成 Universal 2 镜像...`);
@@ -174,7 +171,7 @@ function buildMacOS() {
     `lipo -create src-tauri/target/aarch64-apple-darwin/release/GoogleAccountManager-m src-tauri/target/x86_64-apple-darwin/release/GoogleAccountManager-m -output src-tauri/target/release_universal_GoogleAccountManager-m`
   ].join(' && ');
 
-  execSync(`${SSH_CMD_PREFIX} "${remoteBuildCmd}"`, { stdio: 'inherit' });
+  safeRun('ssh', ['-p', String(SSH_PORT), '-o', 'StrictHostKeyChecking=no', `${SSH_USER}@${SSH_HOST}`, remoteBuildCmd]);
 
   // 4. 组装 macOS 原生 .app 捆绑包与单文件归档
   console.log(`\n📦 [4/5] 远端组装 GoogleAccountManager-m.app 捆绑包与 tar.gz 分发包...`);
@@ -218,16 +215,14 @@ EOF`,
     `cd ${REMOTE_RELEASE_DIR} && tar -czf Google-Account-Manager-m.tar.gz GoogleAccountManager-m Google-Account-Manager-m GoogleAccountManager-m.app`
   ].join(' && ');
 
-  execSync(`${SSH_CMD_PREFIX} "${assembleCmd}"`, { stdio: 'inherit' });
+  safeRun('ssh', ['-p', String(SSH_PORT), '-o', 'StrictHostKeyChecking=no', `${SSH_USER}@${SSH_HOST}`, assembleCmd]);
 
   // 5. 拉取封装产物回本地 dist-release/macos/
   console.log(`\n🚚 [5/5] 回传 macOS 封装产物至本地 dist-release/macos/...`);
   const releaseDist = path.join(ROOT_DIR, 'dist-release', 'macos');
   fs.mkdirSync(releaseDist, { recursive: true });
 
-  execSync(`scp -P ${SSH_PORT} -r -o StrictHostKeyChecking=no ${SSH_USER}@${SSH_HOST}:${REMOTE_RELEASE_DIR}/* "${releaseDist}/"`, {
-    stdio: 'inherit'
-  });
+  safeRun('scp', ['-P', String(SSH_PORT), '-r', '-o', 'StrictHostKeyChecking=no', `${SSH_USER}@${SSH_HOST}:${REMOTE_RELEASE_DIR}/*`, `${releaseDist}/`]);
 
   // 更新本地 RELEASE_INFO.json
   const artifacts = [

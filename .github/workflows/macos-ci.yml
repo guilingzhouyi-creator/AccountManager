@@ -27,6 +27,14 @@ jobs:
       - name: Install Frontend Dependencies
         run: npm install
 
+      - name: Checkout Auto Review Engine
+        run: |
+          git clone --depth 1 https://github.com/guilingzhouyi-creator/vscode-extensions.git ../vscode-extensions
+          cd ../vscode-extensions/auto-refactor && npm install && npm run build
+
+      - name: Run Auto Review Quality Gate
+        run: npm run review:gate
+
       - name: Run Frontend Tests
         run: npm test
 
