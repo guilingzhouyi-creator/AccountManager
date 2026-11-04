@@ -22,15 +22,16 @@
  */
 
 import { normalizeSecret } from './mask.ts';
+import { TIME_CONSTANTS, DATE_BOUNDS, DELIMITERS, ACCOUNT_TYPES } from '../constants/index.ts';
 
-const TYPE_GOOGLE = 'Google';
-const TYPE_CHATGPT = 'ChatGPT';
-const GMAIL_DOMAIN = '@gmail.com';
-const MS_PER_DAY = 1000 * 60 * 60 * 24;
-const MAX_MONTH = 12;
-const MAX_DAY = 31;
-const PAD_ZERO = '0';
-const PIPE_DELIMITER = '|';
+const TYPE_GOOGLE = ACCOUNT_TYPES.GOOGLE;
+const TYPE_CHATGPT = ACCOUNT_TYPES.CHATGPT;
+const GMAIL_DOMAIN = ACCOUNT_TYPES.GMAIL_DOMAIN;
+const MS_PER_DAY = TIME_CONSTANTS.MS_PER_DAY;
+const MAX_MONTH = DATE_BOUNDS.MAX_MONTH;
+const MAX_DAY = DATE_BOUNDS.MAX_DAY;
+const PAD_ZERO = DATE_BOUNDS.PAD_ZERO;
+const PIPE_DELIMITER = DELIMITERS.PIPE;
 
 /**
  * Parsed account record data contract holding credentials, 2FA, and metadata.

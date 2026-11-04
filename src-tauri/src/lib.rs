@@ -14,6 +14,7 @@
 //!   - Agent Quick Reference:
 //!     - Modules: `crypto`, `vault`, `proxy`, `browser`, `dialog`, `logger`, `shim`, `version`, `server`, `window_state`, `paths`
 
+pub mod constants;
 pub mod dialog;
 pub mod logger;
 pub mod paths;
@@ -30,6 +31,7 @@ pub mod totp;
 pub mod vault;
 pub mod version;
 
+pub use constants::*;
 pub use dialog::*;
 pub use logger::*;
 pub use paths::*;
