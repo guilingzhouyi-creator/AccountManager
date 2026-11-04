@@ -86,10 +86,10 @@ pub fn get_default_vault_file_path() -> PathBuf {
 }
 
 pub fn start_http_server(vault: SharedVault, port: u16, static_dir: Option<PathBuf>) -> Result<(), String> {
-    let addr = format!("127.0.0.1:{}", port);
-    let listener = TcpListener::bind(&addr).map_err(|e| format!("Failed to bind {}: {}", addr, e))?;
+    let addr = format!("127.0.0.1:{port}");
+    let listener = TcpListener::bind(&addr).map_err(|e| format!("Failed to bind {addr}: {e}"))?;
 
-    println!(">>> 本地持久化后端服务已启动: http://{}", addr);
+    println!(">>> 本地持久化后端服务已启动: http://{addr}");
 
     let dist_dir = static_dir.or_else(find_dist_dir);
 
@@ -217,7 +217,7 @@ fn handle_api_request(
 ) {
     match path {
         "/api/get_vault_status" => {
-            let mgr = vault.lock().unwrap();
+            let mgr = vault.lock().expect("mutex poison invariant");
             send_json_response(stream, 200, &mgr.get_status());
         }
         "/api/get_default_vault_path" => {
@@ -260,7 +260,7 @@ fn handle_api_request(
             let p_str = val.get("path").and_then(|v| v.as_str()).unwrap_or("");
             let pwd = val.get("password").and_then(|v| v.as_str()).unwrap_or("");
             let p = crate::dialog::resolve_vault_path(p_str);
-            let mut mgr = vault.lock().unwrap();
+            let mut mgr = vault.lock().expect("mutex poison invariant");
             match mgr.create_vault(&p, pwd) {
                 Ok(()) => send_json_response(stream, 200, &mgr.get_status()),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -271,19 +271,19 @@ fn handle_api_request(
             let p_str = val.get("path").and_then(|v| v.as_str()).unwrap_or("");
             let pwd = val.get("password").and_then(|v| v.as_str()).unwrap_or("");
             let p = crate::dialog::resolve_vault_path(p_str);
-            let mut mgr = vault.lock().unwrap();
+            let mut mgr = vault.lock().expect("mutex poison invariant");
             match mgr.unlock_vault(&p, pwd) {
                 Ok(_) => send_json_response(stream, 200, &mgr.get_status()),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
             }
         }
         "/api/lock_vault" => {
-            let mut mgr = vault.lock().unwrap();
+            let mut mgr = vault.lock().expect("mutex poison invariant");
             mgr.lock_vault();
             send_json_response(stream, 200, &mgr.get_status());
         }
         "/api/list_accounts" => {
-            let mgr = vault.lock().unwrap();
+            let mgr = vault.lock().expect("mutex poison invariant");
             match mgr.list_accounts() {
                 Ok(accs) => send_json_response(stream, 200, &accs),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -294,13 +294,13 @@ fn handle_api_request(
             let acc_val = val.get("account").unwrap_or(&val);
             match serde_json::from_value::<GoogleAccount>(acc_val.clone()) {
                 Ok(acc) => {
-                    let mut mgr = vault.lock().unwrap();
+                    let mut mgr = vault.lock().expect("mutex poison invariant");
                     match mgr.create_account(acc) {
                         Ok(saved) => send_json_response(stream, 200, &saved),
                         Err(e) => send_error_response(stream, 400, &e.to_string()),
                     }
                 }
-                Err(e) => send_error_response(stream, 400, &format!("Invalid account data: {}", e)),
+                Err(e) => send_error_response(stream, 400, &format!("Invalid account data: {e}")),
             }
         }
         "/api/update_account" => {
@@ -308,19 +308,19 @@ fn handle_api_request(
             let acc_val = val.get("account").unwrap_or(&val);
             match serde_json::from_value::<GoogleAccount>(acc_val.clone()) {
                 Ok(acc) => {
-                    let mut mgr = vault.lock().unwrap();
+                    let mut mgr = vault.lock().expect("mutex poison invariant");
                     match mgr.update_account(acc) {
                         Ok(saved) => send_json_response(stream, 200, &saved),
                         Err(e) => send_error_response(stream, 400, &e.to_string()),
                     }
                 }
-                Err(e) => send_error_response(stream, 400, &format!("Invalid account data: {}", e)),
+                Err(e) => send_error_response(stream, 400, &format!("Invalid account data: {e}")),
             }
         }
         "/api/delete_account" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let id = val.get("id").and_then(|v| v.as_str()).unwrap_or("");
-            let mut mgr = vault.lock().unwrap();
+            let mut mgr = vault.lock().expect("mutex poison invariant");
             match mgr.delete_account(id) {
                 Ok(()) => send_json_response(stream, 200, &serde_json::json!({ "ok": true })),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -331,13 +331,13 @@ fn handle_api_request(
             let records_val = val.get("records").unwrap_or(&val);
             match serde_json::from_value::<Vec<GoogleAccount>>(records_val.clone()) {
                 Ok(records) => {
-                    let mut mgr = vault.lock().unwrap();
+                    let mut mgr = vault.lock().expect("mutex poison invariant");
                     match mgr.batch_import_accounts(records) {
                         Ok(count) => send_json_response(stream, 200, &count),
                         Err(e) => send_error_response(stream, 400, &e.to_string()),
                     }
                 }
-                Err(e) => send_error_response(stream, 400, &format!("Invalid batch data: {}", e)),
+                Err(e) => send_error_response(stream, 400, &format!("Invalid batch data: {e}")),
             }
         }
         "/api/batch_set_account_group" => {
@@ -347,7 +347,7 @@ fn handle_api_request(
                 .and_then(|v| serde_json::from_value(v.clone()).ok())
                 .unwrap_or_default();
             let group = val.get("group").and_then(|v| v.as_str()).unwrap_or("");
-            let mut mgr = vault.lock().unwrap();
+            let mut mgr = vault.lock().expect("mutex poison invariant");
             match mgr.batch_set_account_group(&ids, group) {
                 Ok(count) => send_json_response(stream, 200, &count),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -363,7 +363,7 @@ fn handle_api_request(
                 .or_else(|| val.get("newGroup"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            let mut mgr = vault.lock().unwrap();
+            let mut mgr = vault.lock().expect("mutex poison invariant");
             match mgr.rename_account_group(old_group, new_group) {
                 Ok(count) => send_json_response(stream, 200, &count),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -372,7 +372,7 @@ fn handle_api_request(
         "/api/delete_account_group" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let group = val.get("group").and_then(|v| v.as_str()).unwrap_or("");
-            let mut mgr = vault.lock().unwrap();
+            let mut mgr = vault.lock().expect("mutex poison invariant");
             match mgr.delete_account_group(group) {
                 Ok(count) => send_json_response(stream, 200, &count),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -381,14 +381,14 @@ fn handle_api_request(
         "/api/create_group" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let group = val.get("group").and_then(|v| v.as_str()).unwrap_or("");
-            let mut mgr = vault.lock().unwrap();
+            let mut mgr = vault.lock().expect("mutex poison invariant");
             match mgr.create_group(group) {
                 Ok(groups) => send_json_response(stream, 200, &groups),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
             }
         }
         "/api/list_groups" => {
-            let mgr = vault.lock().unwrap();
+            let mgr = vault.lock().expect("mutex poison invariant");
             match mgr.list_groups() {
                 Ok(groups) => send_json_response(stream, 200, &groups),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -397,14 +397,14 @@ fn handle_api_request(
         "/api/export_accounts_text" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let acc_type = val.get("account_type").and_then(|v| v.as_str()).unwrap_or("");
-            let mgr = vault.lock().unwrap();
+            let mgr = vault.lock().expect("mutex poison invariant");
             match mgr.export_accounts_text(acc_type) {
                 Ok(text) => send_json_response(stream, 200, &text),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
             }
         }
         "/api/export_accounts_json" => {
-            let mgr = vault.lock().unwrap();
+            let mgr = vault.lock().expect("mutex poison invariant");
             match mgr.export_accounts_json() {
                 Ok(text) => send_json_response(stream, 200, &text),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -413,7 +413,7 @@ fn handle_api_request(
         "/api/import_accounts_json" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let text = val.get("json_content").and_then(|v| v.as_str()).unwrap_or("");
-            let mut mgr = vault.lock().unwrap();
+            let mut mgr = vault.lock().expect("mutex poison invariant");
             match mgr.import_accounts_json(text) {
                 Ok(count) => send_json_response(stream, 200, &count),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -442,7 +442,7 @@ fn handle_api_request(
                         Err(e) => send_error_response(stream, 400, &e),
                     }
                 }
-                Err(e) => send_error_response(stream, 400, &format!("Invalid account data: {}", e)),
+                Err(e) => send_error_response(stream, 400, &format!("Invalid account data: {e}")),
             }
         }
         "/api/get_pending_oauth" => {
@@ -508,7 +508,7 @@ fn handle_api_request(
             let level_str = val.get("level").and_then(|v| v.as_str()).unwrap_or("info");
             let msg = val.get("message").and_then(|v| v.as_str()).unwrap_or("");
             let ctx = val.get("context").and_then(|v| v.as_str()).unwrap_or("frontend");
-            let full_msg = if ctx.is_empty() { msg.to_string() } else { format!("[{}] {}", ctx, msg) };
+            let full_msg = if ctx.is_empty() { msg.to_string() } else { format!("[{ctx}] {msg}") };
             match level_str.to_lowercase().as_str() {
                 "error" => log_error!("[FE] {}", full_msg),
                 "warn" => log_warn!("[FE] {}", full_msg),
@@ -525,7 +525,10 @@ fn handle_api_request(
         }
         "/api/switch_clash_node" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
-            let port = val.get("controller_port").and_then(|v| v.as_u64()).unwrap_or(9090) as u16;
+            let port = val.get("controller_port")
+                .and_then(|v| v.as_u64())
+                .and_then(|p| u16::try_from(p).ok())
+                .unwrap_or(9090);
             let secret = val.get("secret").and_then(|v| v.as_str());
             let group = val.get("group").and_then(|v| v.as_str()).unwrap_or("");
             let node = val.get("node").and_then(|v| v.as_str()).unwrap_or("");
@@ -541,7 +544,7 @@ fn handle_api_request(
             let p_url = val.get("proxy_url").or_else(|| val.get("proxyUrl")).and_then(|v| v.as_str()).unwrap_or("");
             let p_node = val.get("proxy_node").or_else(|| val.get("proxyNode")).and_then(|v| v.as_str()).unwrap_or("");
             let locked = val.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
-            let mut mgr = vault.lock().unwrap();
+            let mut mgr = vault.lock().expect("mutex poison invariant");
             match mgr.bind_account_proxy_node(id, p_url, p_node, locked) {
                 Ok(acc) => {
                     if !p_node.trim().is_empty() {
@@ -556,7 +559,7 @@ fn handle_api_request(
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let id = val.get("account_id").and_then(|v| v.as_str()).unwrap_or("");
             let locked = val.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
-            let mut mgr = vault.lock().unwrap();
+            let mut mgr = vault.lock().expect("mutex poison invariant");
             match mgr.set_account_node_lock(id, locked) {
                 Ok(acc) => send_json_response(stream, 200, &acc),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -564,7 +567,10 @@ fn handle_api_request(
         }
         "/api/get_recent_logs" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
-            let lines = val.get("lines").and_then(|v| v.as_u64()).unwrap_or(200) as usize;
+            let lines = val.get("lines")
+                .and_then(|v| v.as_u64())
+                .and_then(|l| usize::try_from(l).ok())
+                .unwrap_or(200);
             let logs = crate::logger::read_recent_logs(lines);
             send_json_response(stream, 200, &logs);
         }
@@ -583,10 +589,11 @@ fn handle_api_request(
         "/api/get_log_stats" => {
             let path = crate::logger::default_log_path();
             let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+            let size_mb = (size as f64) / (1024.0 * 1024.0);
             send_json_response(stream, 200, &serde_json::json!({
                 "path": path.to_string_lossy(),
                 "size_bytes": size,
-                "size_mb": format!("{:.2} MB", size as f64 / (1024.0 * 1024.0)),
+                "size_mb": format!("{size_mb:.2} MB"),
                 "exists": path.exists()
             }));
         }
@@ -598,7 +605,7 @@ fn handle_api_request(
             }));
         }
         _ => {
-            send_error_response(stream, 404, &format!("API endpoint not found: {}", path));
+            send_error_response(stream, 404, &format!("API endpoint not found: {path}"));
         }
     }
 }
@@ -639,10 +646,9 @@ fn serve_static_file(stream: &mut TcpStream, path: &str, dist_dir: &Path) {
     };
 
     if let Ok(content) = std::fs::read(&file_path) {
+        let content_len = content.len();
         let header = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
-            mime,
-            content.len()
+            "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {content_len}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
         );
         let _ = stream.write_all(header.as_bytes());
         let _ = stream.write_all(&content);
@@ -659,11 +665,9 @@ fn send_json_response<T: serde::Serialize>(stream: &mut TcpStream, status: u16, 
         204 => "No Content",
         _ => "Status",
     };
+    let body_len = json_bytes.len();
     let header = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS, PUT, DELETE\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nConnection: close\r\n\r\n",
-        status,
-        status_text,
-        json_bytes.len()
+        "HTTP/1.1 {status} {status_text}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {body_len}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS, PUT, DELETE\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nConnection: close\r\n\r\n"
     );
     let _ = stream.write_all(header.as_bytes());
     let _ = stream.write_all(&json_bytes);
@@ -671,11 +675,10 @@ fn send_json_response<T: serde::Serialize>(stream: &mut TcpStream, status: u16, 
 
 fn send_error_response(stream: &mut TcpStream, status: u16, message: &str) {
     let err_json = serde_json::json!({ "error": message });
-    let json_bytes = serde_json::to_vec(&err_json).unwrap();
+    let json_bytes = serde_json::to_vec(&err_json).unwrap_or_else(|_| b"{}".to_vec());
+    let body_len = json_bytes.len();
     let header = format!(
-        "HTTP/1.1 {} Error\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS, PUT, DELETE\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nConnection: close\r\n\r\n",
-        status,
-        json_bytes.len()
+        "HTTP/1.1 {status} Error\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {body_len}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS, PUT, DELETE\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nConnection: close\r\n\r\n"
     );
     let _ = stream.write_all(header.as_bytes());
     let _ = stream.write_all(&json_bytes);

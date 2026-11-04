@@ -581,7 +581,8 @@ impl VaultManager {
                 parts.join("----")
             };
             if !acc.group.trim().is_empty() {
-                line.push_str(&format!("----[分组:{}]", acc.group.trim()));
+                let grp = acc.group.trim();
+                line.push_str(&format!("----[分组:{grp}]"));
             }
             lines.push(line);
         }
@@ -594,18 +595,16 @@ fn atomic_write_file(target_path: &Path, content: &[u8]) -> Result<(), std::io::
     if let Some(parent) = target_path.parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent)
-                .map_err(|e| std::io::Error::new(e.kind(), format!("create_dir_all failed on {:?}: {}", parent, e)))?;
+                .map_err(|e| std::io::Error::new(e.kind(), format!("create_dir_all failed on {parent:?}: {e}")))?;
         }
     }
 
-    let tmp_path = target_path.with_extension(format!(
-        "tmp_{}",
-        Uuid::new_v4().to_string().replace('-', "")
-    ));
+    let uuid_str = Uuid::new_v4().to_string().replace('-', "");
+    let tmp_path = target_path.with_extension(format!("tmp_{uuid_str}"));
 
     {
         let mut file = File::create(&tmp_path)
-            .map_err(|e| std::io::Error::new(e.kind(), format!("File::create failed on {:?}: {}", tmp_path, e)))?;
+            .map_err(|e| std::io::Error::new(e.kind(), format!("File::create failed on {tmp_path:?}: {e}")))?;
         file.write_all(content)?;
         file.sync_all()?;
     }
@@ -616,7 +615,7 @@ fn atomic_write_file(target_path: &Path, content: &[u8]) -> Result<(), std::io::
     }
 
     fs::rename(&tmp_path, target_path)
-        .map_err(|e| std::io::Error::new(e.kind(), format!("fs::rename failed from {:?} to {:?}: {}", tmp_path, target_path, e)))?;
+        .map_err(|e| std::io::Error::new(e.kind(), format!("fs::rename failed from {tmp_path:?} to {target_path:?}: {e}")))?;
     Ok(())
 }
 
@@ -626,10 +625,11 @@ mod tests {
 
     #[test]
     fn test_vault_lifecycle_crud() {
+        let test_uuid = Uuid::new_v4();
         let temp_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("target")
             .join("tmp_test")
-            .join(format!("gac_test_{}", Uuid::new_v4()));
+            .join(format!("gac_test_{test_uuid}"));
         let vault_file = temp_dir.join("test.vault");
         let password = "MySecureMasterKey!2026";
 
@@ -736,7 +736,8 @@ mod tests {
 
     #[test]
     fn test_account_node_lock_policy() {
-        let temp_dir = std::env::temp_dir().join(format!("test_vault_lock_{}", Uuid::new_v4()));
+        let lock_uuid = Uuid::new_v4();
+        let temp_dir = std::env::temp_dir().join(format!("test_vault_lock_{lock_uuid}"));
         fs::create_dir_all(&temp_dir).unwrap();
         let vault_file = temp_dir.join("test.vault");
         let password = "master_password_test";
@@ -790,7 +791,8 @@ mod tests {
 
     #[test]
     fn test_batch_set_group_and_rename_and_delete() {
-        let temp_dir = std::env::temp_dir().join(format!("test_vault_batch_group_{}", Uuid::new_v4()));
+        let batch_uuid = Uuid::new_v4();
+        let temp_dir = std::env::temp_dir().join(format!("test_vault_batch_group_{batch_uuid}"));
         fs::create_dir_all(&temp_dir).unwrap();
         let vault_file = temp_dir.join("test.vault");
         let password = "master_password_test";

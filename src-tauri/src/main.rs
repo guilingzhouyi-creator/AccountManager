@@ -45,16 +45,16 @@ fn post_local_http(port: u16, path: &str, body: &str) -> Result<String, String> 
     use std::io::{Read, Write};
     use std::net::{SocketAddr, TcpStream};
     use std::time::Duration;
-    let addr: SocketAddr = format!("127.0.0.1:{}", port)
+    let addr: SocketAddr = format!("127.0.0.1:{port}")
         .parse()
-        .map_err(|e| format!("Invalid addr: {}", e))?;
+        .map_err(|e| format!("Invalid addr: {e}"))?;
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(500))
-        .map_err(|e| format!("Connect failed: {}", e))?;
+        .map_err(|e| format!("Connect failed: {e}"))?;
     let _ = stream.set_read_timeout(Some(Duration::from_millis(1500)));
     let _ = stream.set_write_timeout(Some(Duration::from_millis(1500)));
+    let body_len = body.len();
     let req = format!(
-        "POST {} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        path, port, body.len(), body
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {body_len}\r\nConnection: close\r\n\r\n{body}"
     );
     stream.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
     let mut buf = Vec::new();
@@ -325,11 +325,10 @@ fn show_message_dialog(title: &str, message: &str, is_error: bool) {
 #[cfg(all(target_os = "macos", feature = "desktop"))]
 fn show_message_dialog(title: &str, message: &str, is_error: bool) {
     let icon_type = if is_error { "stop" } else { "note" };
+    let clean_msg = message.replace('"', "\\\"");
+    let clean_title = title.replace('"', "\\\"");
     let script = format!(
-        "display dialog \"{}\" with title \"{}\" buttons {{\"确定\"}} default button \"确定\" with icon {}",
-        message.replace('"', "\\\""),
-        title.replace('"', "\\\""),
-        icon_type
+        "display dialog \"{clean_msg}\" with title \"{clean_title}\" buttons {{\"确定\"}} default button \"确定\" with icon {icon_type}"
     );
     let _ = std::process::Command::new("osascript")
         .arg("-e")
@@ -713,7 +712,7 @@ fn main() {
                 let _ = google_account_manager_core::shim::restore_default_browser();
             }
             Err(e) => {
-                let err_msg = format!("桌面程序启动遇到异常:\n{}\n\n若提示资源在使用中，请检查任务管理器中是否有残留的 WebView2 或 GoogleAccountManager 进程。", e);
+                let err_msg = format!("桌面程序启动遇到异常:\n{e}\n\n若提示资源在使用中，请检查任务管理器中是否有残留的 WebView2 或 GoogleAccountManager 进程。");
                 log_error!("[ERROR] {}", err_msg);
                 let _ = std::fs::write("crash.log", &err_msg);
                 let _ = google_account_manager_core::shim::restore_default_browser();
