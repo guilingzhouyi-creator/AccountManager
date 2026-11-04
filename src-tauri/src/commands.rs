@@ -35,7 +35,7 @@ pub fn get_vault_status(state: State<'_, AppState>) -> Result<VaultStatus, Strin
 
 #[tauri::command]
 pub fn get_default_vault_path() -> Result<String, String> {
-    let path = crate::dialog::get_default_vault_path_buf();
+    let path = crate::paths::get_default_vault_path_buf();
     Ok(path.to_string_lossy().to_string())
 }
 
@@ -223,12 +223,7 @@ pub fn launch_browser(
 ) -> Result<crate::browser::LaunchResult, String> {
     let dir = match data_dir {
         Some(d) if !d.trim().is_empty() => PathBuf::from(d),
-        _ => {
-            let home = std::env::var("USERPROFILE")
-                .or_else(|_| std::env::var("HOME"))
-                .unwrap_or_else(|_| ".".into());
-            PathBuf::from(home).join(".google_account_manager")
-        }
+        _ => crate::paths::get_app_home_dir(),
     };
     crate::browser::launch_account_browser_with_url(&account, &dir, target_url.as_deref())
 }

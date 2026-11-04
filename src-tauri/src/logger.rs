@@ -371,15 +371,11 @@ impl FileLogger {
 }
 
 pub fn default_log_path() -> PathBuf {
-    if let Some(home) = dirs_home() {
-        home.join(".google_account_manager").join("logs").join("app.log")
-    } else {
-        PathBuf::from("logs").join("app.log")
-    }
+    crate::paths::get_default_log_path()
 }
 
 pub fn default_log_dir() -> PathBuf {
-    default_log_path().parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("logs"))
+    crate::paths::get_logs_dir()
 }
 
 fn dirs_home() -> Option<PathBuf> {
@@ -474,10 +470,8 @@ pub fn install_panic_hook() {
         log_entry(LogLevel::Error, "panic_handler", 0, &panic_msg);
 
         // 单独落盘 crash.log 供快速定位
-        if let Some(home) = dirs_home() {
-            let crash_path = home.join(".google_account_manager").join("logs").join("crash.log");
-            let _ = fs::write(&crash_path, &panic_msg);
-        }
+        let crash_path = crate::paths::get_crash_log_path();
+        let _ = fs::write(&crash_path, &panic_msg);
         let _ = fs::write("crash.log", &panic_msg);
 
         // 继续调用默认 hook 输出到终端/调试器

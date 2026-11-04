@@ -376,21 +376,18 @@ pub fn load_proxy_database() -> ProxyDatabase {
         }
     });
 
-    let home_var = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME"));
-    if let Ok(home) = home_var {
-        let custom_path = PathBuf::from(home).join(".google_account_manager").join("proxy_db.json");
-        if custom_path.exists() {
-            if let Ok(content) = std::fs::read_to_string(&custom_path) {
-                if let Ok(custom_db) = serde_json::from_str::<ProxyDatabase>(&content) {
-                    for client in custom_db.clients {
-                        if let Some(existing) = db.clients.iter_mut().find(|c| c.id == client.id) {
-                            *existing = client;
-                        } else {
-                            db.clients.push(client);
-                        }
+    let custom_path = crate::paths::get_proxy_db_path();
+    if custom_path.exists() {
+        if let Ok(content) = std::fs::read_to_string(&custom_path) {
+            if let Ok(custom_db) = serde_json::from_str::<ProxyDatabase>(&content) {
+                for client in custom_db.clients {
+                    if let Some(existing) = db.clients.iter_mut().find(|c| c.id == client.id) {
+                        *existing = client;
+                    } else {
+                        db.clients.push(client);
                     }
-                    log_info!("[PROXY] 成功加载外部 proxy_db 扩充库: {}", custom_path.display());
                 }
+                log_info!("[PROXY] 成功加载外部 proxy_db 扩充库: {}", custom_path.display());
             }
         }
     }
@@ -514,11 +511,12 @@ pub fn sniff_clients(db: &ProxyDatabase) -> Vec<DetectedClientInfo> {
         }
     }
 
-    // Sort: running clients first, then config_found
+    // 确定性排序：优先运行中客户端，其次具有配置文件的客户端，最后按客户端名称字典序
     detected.sort_by(|a, b| {
         b.is_running
             .cmp(&a.is_running)
             .then_with(|| b.config_found.cmp(&a.config_found))
+            .then_with(|| a.name.cmp(&b.name))
     });
 
     detected

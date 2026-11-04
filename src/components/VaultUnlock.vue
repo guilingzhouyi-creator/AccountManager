@@ -351,6 +351,12 @@
 import { ref, computed, onMounted } from 'vue';
 import { api } from '../api';
 import type { VaultFileMetadata, AppVersionInfo } from '../types';
+import {
+  normalizePath,
+  arePathsEqual,
+  getFileName,
+  sortVaultMetadata,
+} from '../utils/path';
 
 defineProps<{
   hasPendingOAuth?: boolean;
@@ -443,27 +449,49 @@ async function refreshDiscoveredVaults() {
   }
 }
 
-// 汇总所有可切换的密码箱（合并用户目录扫描项 + 本地历史项 + 当前选定文件）
+// 汇总所有可切换的密码箱（合并用户目录扫描项 + 本地历史项 + 当前选定文件），并执行多维确定性排序
 const allAvailableVaults = computed<VaultFileMetadata[]>(() => {
   const map = new Map<string, VaultFileMetadata>();
 
   // 1. 已扫描到的文件
   for (const v of discoveredVaults.value) {
-    map.set(v.absolute_path.toLowerCase(), v);
+    const key = normalizePath(v.absolute_path).toLowerCase();
+    map.set(key, v);
   }
 
-  // 2. 当前选中的元数据（如果存在且有效）
-  if (metadata.value && metadata.value.exists) {
-    const key = metadata.value.absolute_path.toLowerCase();
+  // 2. 本地历史最近使用过的保险箱 (若尚未在列表中则智能补全)
+  for (const p of recentPaths.value) {
+    if (!p) continue;
+    const key = normalizePath(p).toLowerCase();
     if (!map.has(key)) {
-      map.set(key, metadata.value);
+      const fn = getFileName(p);
+      map.set(key, {
+        raw_path: p,
+        file_name: fn,
+        absolute_path: p,
+        parent_dir: '',
+        exists: true,
+        is_file: true,
+        size_bytes: 0,
+        formatted_size: '历史',
+        modified_at: null,
+        is_valid_vault: true,
+        is_dir_writable: true,
+      });
     }
   }
 
-  // 3. 如果列表中尚无数据，但有默认路径，构造成一条
+  // 3. 当前选中的元数据（如果存在且有效）
+  if (metadata.value && metadata.value.exists) {
+    const key = normalizePath(metadata.value.absolute_path).toLowerCase();
+    map.set(key, metadata.value);
+  }
+
+  // 4. 如果列表中尚无数据，但有默认路径，构造成一条
   if (map.size === 0 && defaultVaultPath.value) {
     const fn = getFileName(defaultVaultPath.value);
-    map.set(defaultVaultPath.value.toLowerCase(), {
+    const key = normalizePath(defaultVaultPath.value).toLowerCase();
+    map.set(key, {
       raw_path: defaultVaultPath.value,
       file_name: fn,
       absolute_path: defaultVaultPath.value,
@@ -478,22 +506,18 @@ const allAvailableVaults = computed<VaultFileMetadata[]>(() => {
     });
   }
 
-  return Array.from(map.values());
+  // 多维度确定性排序：当前选定 > 存在性 > 修改时间倒序 > 自然文件名
+  return sortVaultMetadata(Array.from(map.values()), vaultPath.value);
 });
 
 const isDefaultPath = computed(() => {
   if (!vaultPath.value || !defaultVaultPath.value) return false;
-  return vaultPath.value.trim().toLowerCase() === defaultVaultPath.value.trim().toLowerCase();
+  return arePathsEqual(vaultPath.value, defaultVaultPath.value);
 });
-
-function getFileName(p: string): string {
-  const parts = p.split(/[\\/]/);
-  return parts[parts.length - 1] || p;
-}
 
 function isCurrentPath(p: string): boolean {
   if (!vaultPath.value) return false;
-  return p.trim().toLowerCase() === vaultPath.value.trim().toLowerCase();
+  return arePathsEqual(p, vaultPath.value);
 }
 
 // 用户在多密码箱切换栏中点击某个密码箱
@@ -764,9 +788,9 @@ async function executeCreateVault() {
 .unlock-container {
   display: flex;
   justify-content: center;
-  align-items: flex-start;
+  align-items: center;
+  align-items: safe center;
   min-height: 100vh;
-  height: 100%;
   width: 100%;
   overflow-y: auto;
   overflow-x: hidden;
@@ -775,7 +799,7 @@ async function executeCreateVault() {
 }
 
 .unlock-card {
-  margin: auto;
+  margin: 0 auto;
   background-color: var(--bg-secondary);
   border: 1px solid var(--border-color);
   border-radius: 16px;

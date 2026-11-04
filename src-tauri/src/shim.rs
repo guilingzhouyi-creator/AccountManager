@@ -156,13 +156,7 @@ pub struct BrowserHijackState {
 }
 
 pub fn get_hijack_state_file() -> PathBuf {
-    let base = std::env::var("LOCALAPPDATA")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .or_else(|_| std::env::var("HOME"))
-        .unwrap_or_else(|_| ".".into());
-    PathBuf::from(base)
-        .join(".google_account_manager")
-        .join("browser_hijack_active.json")
+    crate::paths::get_browser_hijack_state_path()
 }
 
 pub fn register_shim_protocol() -> Result<String, String> {

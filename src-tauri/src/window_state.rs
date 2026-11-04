@@ -4,7 +4,7 @@
 //! Dependencies & Triggers:
 //!   - Invoked during Tauri setup (`setup` lifecycle hook) to apply saved geometry.
 //!   - Invoked on window events (`CloseRequested`, `Destroyed`, `Resized`, `Moved`).
-//!   - Coordinates with `dialog::get_default_vault_dir` to read/write `window_state.json`.
+//!   - Coordinates with `paths::get_app_home_dir` to read/write `window_state.json`.
 //! Responsibilities:
 //!   - Persist window position, dimensions, and maximization state between user sessions.
 //!   - Guarantee first-launch default view is maximized (fullscreen desktop experience).
@@ -19,7 +19,6 @@
 //!     - Core API: `apply_saved_state_or_default`, `save_current_window_state`
 
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
 
 #[cfg(feature = "desktop")]
 use std::sync::Mutex;
@@ -71,11 +70,6 @@ impl Default for WindowState {
 #[cfg(feature = "desktop")]
 static LAST_NORMAL_GEOMETRY: Mutex<Option<(i32, i32, u32, u32)>> = Mutex::new(None);
 
-/// 获取窗口持久化配置文件的绝对存储路径
-pub fn get_window_state_path() -> PathBuf {
-    crate::dialog::get_default_vault_dir().join("window_state.json")
-}
-
 /// 对读取或传入的窗口几何数据进行防御性边界校验
 pub fn sanitize_geometry(state: &mut WindowState) {
     if state.width < MIN_WINDOW_WIDTH {
@@ -95,7 +89,7 @@ pub fn sanitize_geometry(state: &mut WindowState) {
 /// 从磁盘读取保存的历史窗口状态。
 /// 若文件不存在则返回 None（明确表示首次启动）；若解析失败则返回 None 并记录警告。
 pub fn load_window_state() -> Option<WindowState> {
-    let path = get_window_state_path();
+    let path = crate::paths::get_window_state_path();
     if !path.exists() {
         return None;
     }
@@ -122,7 +116,7 @@ pub fn load_window_state() -> Option<WindowState> {
 
 /// 将窗口状态原子持久化保存至磁盘
 pub fn save_window_state(state: &WindowState) -> Result<(), String> {
-    let path = get_window_state_path();
+    let path = crate::paths::get_window_state_path();
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }

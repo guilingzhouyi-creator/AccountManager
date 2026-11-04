@@ -426,6 +426,7 @@ import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue';
 import type { GoogleAccount, VaultStatus, ViewMode, SortMode, AppVersionInfo } from './types';
 import { api } from './api';
 import { SORT_OPTIONS, sortAccounts } from './utils/sort';
+import { formatDisplayPath } from './utils/path';
 import VaultUnlock from './components/VaultUnlock.vue';
 import AccountCard from './components/AccountCard.vue';
 import AccountTable from './components/AccountTable.vue';
@@ -682,9 +683,7 @@ async function handleQuickUpdateGroup(accountId: string, newGroup: string) {
 }
 
 const shortVaultPath = computed(() => {
-  if (!vaultStatus.vault_path) return '未加载';
-  const parts = vaultStatus.vault_path.split(/[\\/]/);
-  return parts.length > 2 ? `.../${parts.slice(-2).join('/')}` : vaultStatus.vault_path;
+  return formatDisplayPath(vaultStatus.vault_path);
 });
 
 function getPlatformCount(p: string) {

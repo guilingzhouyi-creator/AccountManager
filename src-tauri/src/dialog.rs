@@ -16,7 +16,7 @@
 //!     - File pickers: `pick_vault_file_dialog()`, `save_vault_file_dialog()`
 //!     - Discovery: `discover_vault_files()`
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -36,39 +36,7 @@ pub struct VaultFileMetadata {
 
 /// 解析保险箱路径：如果是相对路径或仅文件名，则自动以默认用户数据目录 (~/.google_account_manager/) 为基准，并确保具有 .vault 扩展名
 pub fn resolve_vault_path(input: &str) -> PathBuf {
-    let trimmed = input.trim();
-    if trimmed.is_empty() {
-        return get_default_vault_path_buf();
-    }
-
-    let p = Path::new(trimmed);
-    let mut resolved = if p.is_absolute() {
-        p.to_path_buf()
-    } else {
-        // 相对路径或纯文件名：以用户的 ~/.google_account_manager 为基准
-        let default_dir = get_default_vault_dir();
-        default_dir.join(p)
-    };
-
-    // 确保有 .vault 扩展名
-    if resolved.extension().is_none() {
-        resolved.set_extension("vault");
-    }
-
-    resolved
-}
-
-pub fn get_default_vault_dir() -> PathBuf {
-    let home = std::env::var("USERPROFILE")
-        .or_else(|_| std::env::var("HOME"))
-        .unwrap_or_else(|_| ".".into());
-    let dir = PathBuf::from(home).join(".google_account_manager");
-    let _ = std::fs::create_dir_all(&dir);
-    dir
-}
-
-pub fn get_default_vault_path_buf() -> PathBuf {
-    get_default_vault_dir().join("accounts.vault")
+    crate::paths::normalize_vault_path(input)
 }
 
 pub fn get_vault_file_metadata(path_str: &str) -> VaultFileMetadata {
@@ -124,10 +92,15 @@ pub fn get_vault_file_metadata(path_str: &str) -> VaultFileMetadata {
         }
 
         // 校验是否为合法 Google 账号保险箱格式 (GAMV2 头部或至少包含 AES-GCM IV 盐值结构)
+        // 关键性能优化：仅读取文件前 64 字节特征头，避免整文件读入内存
         if size_bytes >= 32 {
-            if let Ok(header) = std::fs::read(&resolved) {
-                if header.starts_with(b"GAMV2") || header.len() >= 48 {
-                    is_valid_vault = true;
+            if let Ok(mut f) = std::fs::File::open(&resolved) {
+                use std::io::Read;
+                let mut header = [0u8; 64];
+                if let Ok(n) = f.read(&mut header) {
+                    if header.starts_with(b"GAMV2") || n >= 48 {
+                        is_valid_vault = true;
+                    }
                 }
             }
         }
@@ -203,7 +176,7 @@ pub fn reveal_in_explorer(path_str: &str) -> Result<(), String> {
 /// 扫描默认保险箱目录下的所有 .vault 文件，便于用户多保险箱切换登录
 pub fn discover_vault_files() -> Vec<VaultFileMetadata> {
     let mut files = Vec::new();
-    let dir = get_default_vault_dir();
+    let dir = crate::paths::get_app_home_dir();
     if let Ok(entries) = std::fs::read_dir(&dir) {
         for entry in entries.flatten() {
             let p = entry.path();
@@ -213,8 +186,8 @@ pub fn discover_vault_files() -> Vec<VaultFileMetadata> {
             }
         }
     }
-    // 按修改时间倒序排列
-    files.sort_by(|a, b| b.modified_at.cmp(&a.modified_at));
+    // 多维度确定性排序：存在性 > 修改时间倒序 > 自然文件名序号 > 绝对路径
+    crate::paths::sort_vault_metadata_list(&mut files);
     files
 }
 
@@ -274,7 +247,7 @@ pub fn pick_vault_file_dialog(initial_dir: Option<&str>) -> Option<String> {
 
         let init_dir_path = initial_dir
             .map(PathBuf::from)
-            .unwrap_or_else(get_default_vault_dir);
+            .unwrap_or_else(crate::paths::get_app_home_dir);
         let init_dir_wide: Vec<u16> = OsStr::new(&init_dir_path)
             .encode_wide()
             .chain(Some(0))
@@ -322,7 +295,7 @@ pub fn pick_vault_file_dialog(initial_dir: Option<&str>) -> Option<String> {
     {
         let init_dir = initial_dir
             .map(PathBuf::from)
-            .unwrap_or_else(get_default_vault_dir);
+            .unwrap_or_else(crate::paths::get_app_home_dir);
         let init_dir_str = init_dir.to_string_lossy();
 
         let script = format!(
@@ -370,7 +343,7 @@ pub fn save_vault_file_dialog(default_name: Option<&str>, initial_dir: Option<&s
 
         let init_dir_path = initial_dir
             .map(PathBuf::from)
-            .unwrap_or_else(get_default_vault_dir);
+            .unwrap_or_else(crate::paths::get_app_home_dir);
         let init_dir_wide: Vec<u16> = OsStr::new(&init_dir_path)
             .encode_wide()
             .chain(Some(0))
@@ -426,7 +399,7 @@ pub fn save_vault_file_dialog(default_name: Option<&str>, initial_dir: Option<&s
     {
         let init_dir = initial_dir
             .map(PathBuf::from)
-            .unwrap_or_else(get_default_vault_dir);
+            .unwrap_or_else(crate::paths::get_app_home_dir);
         let init_dir_str = init_dir.to_string_lossy();
         let def_name = default_name.unwrap_or("accounts.vault");
 

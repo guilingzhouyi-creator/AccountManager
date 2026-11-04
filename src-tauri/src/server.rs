@@ -82,12 +82,7 @@ pub fn notify_oauth_request(url: &str) {
 }
 
 pub fn get_default_vault_file_path() -> PathBuf {
-    let home = std::env::var("USERPROFILE")
-        .or_else(|_| std::env::var("HOME"))
-        .unwrap_or_else(|_| ".".into());
-    let dir = PathBuf::from(home).join(".google_account_manager");
-    let _ = std::fs::create_dir_all(&dir);
-    dir.join("accounts.vault")
+    crate::paths::get_default_vault_path_buf()
 }
 
 pub fn start_http_server(vault: SharedVault, port: u16, static_dir: Option<PathBuf>) -> Result<(), String> {
@@ -226,7 +221,7 @@ fn handle_api_request(
             send_json_response(stream, 200, &mgr.get_status());
         }
         "/api/get_default_vault_path" => {
-            let p = crate::dialog::get_default_vault_path_buf();
+            let p = crate::paths::get_default_vault_path_buf();
             send_json_response(stream, 200, &p.to_string_lossy().to_string());
         }
         "/api/pick_vault_file" => {
@@ -441,10 +436,7 @@ fn handle_api_request(
                 .and_then(|v| v.as_str());
             match serde_json::from_value::<GoogleAccount>(acc_val.clone()) {
                 Ok(acc) => {
-                    let home = std::env::var("USERPROFILE")
-                        .or_else(|_| std::env::var("HOME"))
-                        .unwrap_or_else(|_| ".".into());
-                    let dir = PathBuf::from(home).join(".google_account_manager");
+                    let dir = crate::paths::get_app_home_dir();
                     match crate::browser::launch_account_browser_with_url(&acc, &dir, target_url) {
                         Ok(res) => send_json_response(stream, 200, &res),
                         Err(e) => send_error_response(stream, 400, &e),

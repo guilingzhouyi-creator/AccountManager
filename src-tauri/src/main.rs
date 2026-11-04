@@ -280,10 +280,7 @@ struct SingleInstanceFileLock {
 impl SingleInstanceFileLock {
     fn acquire(name: &str) -> Option<Self> {
         use std::os::unix::io::AsRawFd;
-        let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-        let lock_dir = std::path::PathBuf::from(home).join(".google_account_manager");
-        let _ = std::fs::create_dir_all(&lock_dir);
-        let lock_path = lock_dir.join(format!("{}.lock", name));
+        let lock_path = google_account_manager_core::paths::get_lock_file_path(name);
 
         let file = std::fs::OpenOptions::new()
             .read(true)
@@ -600,13 +597,7 @@ fn main() {
         // 4. 隔离并配置专属 WebView2 用户数据目录，避免跨 exe 冲突 (Windows 专属)
         #[cfg(target_os = "windows")]
         {
-            let local_app_data = std::env::var("LOCALAPPDATA")
-                .or_else(|_| std::env::var("USERPROFILE"))
-                .unwrap_or_else(|_| ".".into());
-            let webview_dir = std::path::PathBuf::from(local_app_data)
-                .join(".google_account_manager")
-                .join("webview2_app");
-            let _ = std::fs::create_dir_all(&webview_dir);
+            let webview_dir = google_account_manager_core::paths::get_webview2_user_data_dir();
 
             // 设置当前进程独占的 WebView2 数据目录环境变量
             unsafe {
