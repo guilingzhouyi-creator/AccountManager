@@ -7,7 +7,8 @@
  *   - Uses native `Intl.Collator` for locale-sensitive natural collation.
  * Responsibilities:
  *   - Implement multi-mode sorting (group clustering, natural alphanumeric, timestamp, status).
- *   - Ensure stable sorting of numerical sequences inside strings (e.g. "Account 2" before "Account 10").
+ *   - Ensure stable sorting of numerical sequences inside strings
+ *     (e.g. "Account 2" before "Account 10").
  *   - Group accounts by custom tags with ungrouped items placed deterministically at the end.
  * Exit Semantics & Design Rationale:
  *   - Pure deterministic function: returns a new sorted array without mutating input slice.
@@ -19,6 +20,9 @@
 
 import type { GoogleAccount } from '../types';
 
+/**
+ * Supported sorting modes for account collections.
+ */
 export type SortMode =
   | 'group'
   | 'name_asc'
@@ -29,12 +33,18 @@ export type SortMode =
   | 'time_asc'
   | 'status';
 
+/**
+ * Sort selector option metadata including value, human-readable label, and UI icon.
+ */
 export interface SortOption {
   value: SortMode;
   label: string;
   icon: string;
 }
 
+/**
+ * Predefined sorting mode options for UI selectors.
+ */
 export const SORT_OPTIONS: SortOption[] = [
   { value: 'group', label: '分组优先 (邻近聚类 + 序号)', icon: '🏷️' },
   { value: 'name_asc', label: '名称序号 (1 → 9 / A → Z)', icon: '🔤' },
@@ -159,4 +169,3 @@ export function sortAccounts(accounts: GoogleAccount[], mode: SortMode): GoogleA
       return list;
   }
 }
-

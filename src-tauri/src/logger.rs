@@ -503,18 +503,14 @@ pub fn log_entry(level: LogLevel, file: &str, line: u32, message: &str) {
         }
     }
 
-    // 终极保底输出
+    // 标准控制台保底输出
     let timestamp = get_timestamp_string();
     let sanitized = sanitize_sensitive_data(message);
     let formatted = format!(
-        "[{}] [{}] [{}:{}] {}\n",
-        timestamp,
-        level.as_str(),
-        file,
-        line,
-        sanitized
+        "[{timestamp}] [{}] [{file}:{line}] {sanitized}\n",
+        level.as_str()
     );
-    print!("{}", formatted);
+    print!("{formatted}");
 }
 
 /// 读取近期 N 行日志（支持跨当前文件与最近备份文件），供界面诊断与自检

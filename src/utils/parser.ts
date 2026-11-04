@@ -11,11 +11,14 @@
  *   - Stitch multiline clipboard paste artifacts (broken lines, post-purchase notes).
  *   - Compute usage lifecycle metrics (`computeUsageInfo`).
  * Exit Semantics & Design Rationale:
- *   - Robust and fault-tolerant: never throws on malformed user inputs; returns `null` or best-effort parsed object.
+ *   - Robust and fault-tolerant: never throws on malformed user inputs;
+ *     returns `null` or best-effort parsed object.
  *   - Human-Recoverable Operations Protocol:
- *     - Malformed Text: Unrecognized extra fields are safely preserved in `notes` rather than discarded.
+ *     - Malformed Text: Unrecognized extra fields are safely preserved
+ *       in `notes` rather than discarded.
  *   - Agent Quick Reference:
- *     - Primary exports: `parseSingleLine()`, `parseAccountText()`, `computeUsageInfo()`, `normalizeDateStr()`
+ *     - Primary exports: `parseSingleLine()`, `parseAccountText()`,
+ *       `computeUsageInfo()`, `normalizeDateStr()`
  */
 
 import { normalizeSecret } from './mask.ts';
@@ -24,7 +27,14 @@ const TYPE_GOOGLE = 'Google';
 const TYPE_CHATGPT = 'ChatGPT';
 const GMAIL_DOMAIN = '@gmail.com';
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
+const MAX_MONTH = 12;
+const MAX_DAY = 31;
+const PAD_ZERO = '0';
+const PIPE_DELIMITER = '|';
 
+/**
+ * Parsed account record data contract holding credentials, 2FA, and metadata.
+ */
 export interface ParsedRecord {
   id?: string;
   account_type: string;
@@ -51,6 +61,9 @@ export interface ParsedRecord {
   updated_at?: number;
 }
 
+/**
+ * Account usage lifecycle metrics (active days, deactivation duration).
+ */
 export interface UsageInfo {
   status: 'active' | 'deactivated';
   statusLabel: string;
@@ -74,8 +87,8 @@ export function normalizeDateStr(val: string, defaultYear?: number): string {
     const y = parseInt(mFull[1], 10);
     const m = parseInt(mFull[2], 10);
     const d = parseInt(mFull[3], 10);
-    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
-      return `${y.toString().padStart(4, '0')}-${m.toString().padStart(2, '0')}-${d.toString().padStart(2, '0')}`;
+    if (m >= 1 && m <= MAX_MONTH && d >= 1 && d <= MAX_DAY) {
+      return `${y.toString().padStart(4, PAD_ZERO)}-${m.toString().padStart(2, PAD_ZERO)}-${d.toString().padStart(2, PAD_ZERO)}`;
     }
   }
 
@@ -84,8 +97,8 @@ export function normalizeDateStr(val: string, defaultYear?: number): string {
   if (mShort) {
     const m = parseInt(mShort[1], 10);
     const d = parseInt(mShort[2], 10);
-    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
-      return `${currentYear.toString().padStart(4, '0')}-${m.toString().padStart(2, '0')}-${d.toString().padStart(2, '0')}`;
+    if (m >= 1 && m <= MAX_MONTH && d >= 1 && d <= MAX_DAY) {
+      return `${currentYear.toString().padStart(4, PAD_ZERO)}-${m.toString().padStart(2, PAD_ZERO)}-${d.toString().padStart(2, PAD_ZERO)}`;
     }
   }
 
@@ -430,4 +443,3 @@ export function parseAccountText(rawText: string, defaultYear?: number): ParsedR
 
   return results;
 }
-
