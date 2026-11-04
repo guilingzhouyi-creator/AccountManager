@@ -11,7 +11,8 @@
 //! Exit Semantics & Design Rationale:
 //!   - Fail-soft fallback: defaults to fallback git hash and system epoch if git command is absent.
 //!   - Human-Recoverable Operations Protocol:
-//!     - Windows Resource Failures: Prints non-fatal warning so headless Linux/macOS builds succeed.
+//!     - Windows Resource Failures: Prints non-fatal warning so headless
+//!       Linux/macOS builds succeed.
 //!   - Agent Quick Reference:
 //!     - Target check: `target.contains("windows")`
 
@@ -72,10 +73,7 @@ fn get_utc_timestamp() -> String {
 
     let (year, month, day) = compute_calendar_date(days);
 
-    format!(
-        "{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC",
-        year, month, day, hours, mins, s
-    )
+    format!("{year:04}-{month:02}-{day:02} {hours:02}:{mins:02}:{s:02} UTC")
 }
 
 fn get_git_hash() -> String {
@@ -100,9 +98,9 @@ fn main() {
     let build_time = get_utc_timestamp();
     let target = std::env::var("TARGET").unwrap_or_else(|_| "unknown".to_string());
 
-    println!("cargo:rustc-env=GAM_BUILD_GIT_HASH={}", git_hash);
-    println!("cargo:rustc-env=GAM_BUILD_TIME={}", build_time);
-    println!("cargo:rustc-env=GAM_TARGET_TRIPLE={}", target);
+    println!("cargo:rustc-env=GAM_BUILD_GIT_HASH={git_hash}");
+    println!("cargo:rustc-env=GAM_BUILD_TIME={build_time}");
+    println!("cargo:rustc-env=GAM_TARGET_TRIPLE={target}");
     println!("cargo:rerun-if-changed=.git/HEAD");
 
     #[cfg(feature = "desktop")]
@@ -142,7 +140,7 @@ fn main() {
         res.set_version_info(tauri_winres::VersionInfo::PRODUCTVERSION, ver_u64);
 
         if let Err(e) = res.compile() {
-            eprintln!("Warning: Failed to compile windows resource: {}", e);
+            eprintln!("Warning: Failed to compile windows resource: {e}");
         }
     }
 }

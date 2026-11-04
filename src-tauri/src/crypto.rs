@@ -65,6 +65,9 @@ pub fn fill_random_bytes(buf: &mut [u8]) -> Result<(), CryptoError> {
     #[cfg(windows)]
     {
         const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 0x00000002;
+        // SAFETY: BCryptGenRandom is invoked with BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        // allowing a null algorithm handle. `buf.as_mut_ptr()` is valid for writing
+        // `buf.len()` bytes, guaranteed by the caller's mutable slice lifetime.
         let status = unsafe {
             BCryptGenRandom(
                 std::ptr::null_mut(),
@@ -77,8 +80,7 @@ pub fn fill_random_bytes(buf: &mut [u8]) -> Result<(), CryptoError> {
             Ok(())
         } else {
             Err(CryptoError::EncryptionFailed(format!(
-                "Windows 原生 BCryptGenRandom 失败: 0x{:08X}",
-                status
+                "Windows 原生 BCryptGenRandom 失败: 0x{status:08X}"
             )))
         }
     }

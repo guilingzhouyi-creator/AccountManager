@@ -248,12 +248,12 @@ pub fn submit_oauth_request(url: String) -> Result<(), String> {
 #[tauri::command]
 pub fn log_from_frontend(level: String, message: String, context: Option<String>) -> Result<(), String> {
     let ctx = context.unwrap_or_else(|| "frontend".to_string());
-    let full_msg = format!("[{}] {}", ctx, message);
+    let full_msg = format!("[{ctx}] {message}");
     match level.to_lowercase().as_str() {
-        "error" => log_error!("[FE] {}", full_msg),
-        "warn" => log_warn!("[FE] {}", full_msg),
-        "debug" => log_debug!("[FE] {}", full_msg),
-        _ => log_info!("[FE] {}", full_msg),
+        "error" => log_error!("[FE] {full_msg}"),
+        "warn" => log_warn!("[FE] {full_msg}"),
+        "debug" => log_debug!("[FE] {full_msg}"),
+        _ => log_info!("[FE] {full_msg}"),
     }
     Ok(())
 }

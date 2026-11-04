@@ -5,7 +5,8 @@
 //!   - Executable entrypoint for `Google-Account-Manager-w` (Windows) / `Google-Account-Manager-m` (macOS).
 //!   - Embeds the core GUI binary and runtime assets.
 //! Responsibilities:
-//!   - Verify cache directory integrity and extract embedded payload on first run or version update.
+//!   - Verify cache directory integrity and extract embedded payload on first run
+//!     or version update.
 //!   - Transparently forward command-line arguments to the underlying core binary.
 //!   - Supervise child process lifetime and propagate process exit status.
 //! Exit Semantics & Design Rationale:
@@ -59,7 +60,7 @@ fn compute_fingerprint(bytes: &[u8], version_str: &str) -> String {
             i += step;
         }
     }
-    format!("{}-{:016x}", version_str, hash)
+    format!("{version_str}-{hash:016x}")
 }
 
 fn main() {
@@ -67,7 +68,8 @@ fn main() {
 
     // 快速响应版本查询参数，无需解压即可极速输出规范版本号 (例如: v0.1.0w / v0.1.0m)
     if !args.is_empty() && matches!(args[0].as_str(), "--version" | "-v" | "version") {
-        println!("{}", google_account_manager_core::version::get_formatted_version());
+        let ver = google_account_manager_core::version::get_formatted_version();
+        println!("{ver}");
         return;
     }
 
@@ -158,7 +160,8 @@ fn main() {
 
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
-        println!("Google Account Manager standalone launcher ({})", google_account_manager_core::version::get_formatted_version());
+        let ver = google_account_manager_core::version::get_formatted_version();
+        println!("Google Account Manager standalone launcher ({ver})");
     }
 }
 

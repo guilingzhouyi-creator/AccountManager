@@ -60,11 +60,13 @@ pub fn get_vault_file_metadata(path_str: &str) -> VaultFileMetadata {
         if let Ok(meta) = std::fs::metadata(&resolved) {
             size_bytes = meta.len();
             if size_bytes < 1024 {
-                formatted_size = format!("{} B", size_bytes);
+                formatted_size = format!("{size_bytes} B");
             } else if size_bytes < 1024 * 1024 {
-                formatted_size = format!("{:.1} KB", size_bytes as f64 / 1024.0);
+                let kb = size_bytes as f64 / 1024.0;
+                formatted_size = format!("{kb:.1} KB");
             } else {
-                formatted_size = format!("{:.2} MB", size_bytes as f64 / (1024.0 * 1024.0));
+                let mb = size_bytes as f64 / (1024.0 * 1024.0);
+                formatted_size = format!("{mb:.2} MB");
             }
 
             if let Ok(modified) = meta.modified() {
@@ -86,7 +88,7 @@ pub fn get_vault_file_metadata(path_str: &str) -> VaultFileMetadata {
                     let d = doy - (153 * mp + 2) / 5 + 1;
                     let m = if mp < 10 { mp + 3 } else { mp - 9 };
                     let y = if m <= 2 { y + 1 } else { y };
-                    modified_at = Some(format!("{:04}-{:02}-{:02} {:02}:{:02}", y, m, d, hours, minutes));
+                    modified_at = Some(format!("{y:04}-{m:02}-{d:02} {hours:02}:{minutes:02}"));
                 }
             }
         }

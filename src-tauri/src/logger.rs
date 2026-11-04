@@ -8,12 +8,14 @@
 //! Responsibilities:
 //!   - Thread-safe zero-overhead synchronized file logging with atomic log rotation.
 //!   - Microsecond-precision scoped execution timing (`ScopedTimer`) for latency metrics.
-//!   - Multi-pattern credential redaction (passwords, 2FA seeds, Bearer tokens, cookies, auth codes).
+//!   - Multi-pattern credential redaction (passwords, 2FA seeds,
+//!     Bearer tokens, cookies, auth codes).
 //!   - Disk retention management (14-day automatic pruning and 50MB disk quota enforcement).
 //!   - Global panic hook interceptor recording stack backtraces into `crash.log`.
 //!   - Enterprise diagnostic bundle export for incident response and customer support.
 //! Exit Semantics & Design Rationale:
-//!   - Fail-soft: logging failures never abort critical business operations (falls back to console).
+//!   - Fail-soft: logging failures never abort critical business operations
+//!     (falls back to console).
 //!   - Sharing-violation resilience: recovers from Windows `ERROR_SHARING_VIOLATION` via truncate fallback.
 //!   - Human-Recoverable Operations Protocol:
 //!     - Disk Exhaustion: `clean_stale_logs` executes emergency purge of oldest backup files.
@@ -110,12 +112,9 @@ impl Drop for ScopedTimer {
         let elapsed_ms = elapsed.as_secs_f64() * 1000.0;
         let is_slow = self.threshold_ms.map_or(false, |limit| elapsed_ms > limit as f64);
         let level = if is_slow { LogLevel::Warn } else { LogLevel::Debug };
-        let msg = format!(
-            "[PERF] Operation '{}' completed in {:.2}ms{}",
-            self.name,
-            elapsed_ms,
-            if is_slow { " [SLOW - EXCEEDED BUDGET]" } else { "" }
-        );
+        let slow_tag = if is_slow { " [SLOW - EXCEEDED BUDGET]" } else { "" };
+        let op_name = self.name;
+        let msg = format!("[PERF] Operation '{op_name}' completed in {elapsed_ms:.2}ms{slow_tag}");
         log_entry(level, self.file, self.line, &msg);
     }
 }
@@ -299,8 +298,9 @@ impl FileLogger {
 
         // 轮转历史文件: app.4.log -> app.5.log, ..., app.log -> app.1.log
         for i in (1..MAX_BACKUP_FILES).rev() {
-            let from = self.file_path.with_extension(format!("{}.log", i));
-            let to = self.file_path.with_extension(format!("{}.log", i + 1));
+            let next_i = i + 1;
+            let from = self.file_path.with_extension(format!("{i}.log"));
+            let to = self.file_path.with_extension(format!("{next_i}.log"));
             if from.exists() {
                 let _ = fs::rename(&from, &to);
             }
@@ -309,7 +309,7 @@ impl FileLogger {
         let first_backup = self.file_path.with_extension("1.log");
         if let Err(e) = fs::rename(&self.file_path, &first_backup) {
             // 如果多进程独占导致重命名失败（ERROR_SHARING_VIOLATION），则记录异常并清空继续追加
-            eprintln!("[LOGGER] 日志文件轮转重命名异常: {}", e);
+            eprintln!("[LOGGER] 日志文件轮转重命名异常: {e}");
         }
 
         // 检查磁盘容量配额
@@ -333,21 +333,16 @@ impl FileLogger {
         let sanitized = sanitize_sensitive_data(raw_message);
         let timestamp = get_timestamp_string();
         let pid = std::process::id();
+        let lvl = level.as_str();
         let formatted = format!(
-            "[{}] [{}] [PID:{}] [{}:{}] {}\n",
-            timestamp,
-            level.as_str(),
-            pid,
-            file,
-            line,
-            sanitized
+            "[{timestamp}] [{lvl}] [PID:{pid}] [{file}:{line}] {sanitized}\n"
         );
 
         // 输出至终端（GUI模式下无控制台时自动静默）
         if level == LogLevel::Error {
-            eprint!("{}", formatted);
+            eprint!("{formatted}");
         } else {
-            print!("{}", formatted);
+            print!("{formatted}");
         }
 
         // 写入并立即强制落盘 (flush)，防止崩溃或掉电丢失尾部日志
@@ -394,7 +389,7 @@ pub fn clean_stale_logs(dir: &Path) -> Result<usize, String> {
     let now = SystemTime::now();
     let retention_duration = Duration::from_secs(MAX_RETENTION_DAYS * 86400);
 
-    let entries = fs::read_dir(dir).map_err(|e| format!("读取日志目录失败: {}", e))?;
+    let entries = fs::read_dir(dir).map_err(|e| format!("读取日志目录失败: {e}"))?;
     let mut log_files: Vec<(PathBuf, u64, SystemTime)> = Vec::new();
 
     for entry in entries.flatten() {
@@ -455,15 +450,16 @@ pub fn install_panic_hook() {
         };
 
         let location = if let Some(loc) = panic_info.location() {
-            format!("{}:{}", loc.file(), loc.line())
+            let f = loc.file();
+            let l = loc.line();
+            format!("{f}:{l}")
         } else {
             "unknown_location".to_string()
         };
 
         let backtrace = std::backtrace::Backtrace::capture();
         let panic_msg = format!(
-            "💥 [FATAL PANIC] 触发未捕获异常: {}\n位置: {}\n堆栈回溯:\n{}",
-            payload, location, backtrace
+            "💥 [FATAL PANIC] 触发未捕获异常: {payload}\n位置: {location}\n堆栈回溯:\n{backtrace}"
         );
 
         // 记录到全局日志中
@@ -865,7 +861,8 @@ mod tests {
 
     #[test]
     fn test_clean_stale_logs_policy() {
-        let temp_dir = std::env::temp_dir().join(format!("gam_retention_test_{}", std::process::id()));
+        let pid = std::process::id();
+        let temp_dir = std::env::temp_dir().join(format!("gam_retention_test_{pid}"));
         let _ = fs::remove_dir_all(&temp_dir);
         let _ = fs::create_dir_all(&temp_dir);
 
