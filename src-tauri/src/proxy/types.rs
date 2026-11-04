@@ -12,7 +12,6 @@
 //!   - Agent Quick Reference:
 //!     - Primary functions: `classify_node_region()`, `load_proxy_database()`
 
-use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
@@ -381,6 +380,7 @@ pub fn load_proxy_database() -> ProxyDatabase {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
 
     #[test]
     fn test_filter_valid_proxy_node_names() {
