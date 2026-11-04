@@ -1,3 +1,22 @@
+//! Module: Desktop Application Entrypoint & Lifecycle Supervisor
+//! File Path: src-tauri/src/main.rs
+//! Architecture Role: Presentation Host & Tauri Process Coordinator
+//! Dependencies & Triggers:
+//!   - Entry point for desktop binary `GoogleAccountManager-w` (Windows) / `GoogleAccountManager-m` (macOS).
+//!   - Handles CLI arguments (`--register-shim`, `--oauth-proxy`, `--standalone`, `--browser-open`).
+//!   - Instantiates Tauri runtime, sets up IPC handlers, and orchestrates graceful termination.
+//! Responsibilities:
+//!   - Parse command line flags and determine operating mode (GUI vs CLI shim vs background OAuth relay).
+//!   - Register all Tauri IPC command handlers for secure frontend invocations.
+//!   - Ensure browser shim registry is cleanly restored on process exit (`RunEvent::Exit`).
+//! Exit Semantics & Design Rationale:
+//!   - Returns exit code 0 on clean exit, non-zero on fatal init failure.
+//!   - Human-Recoverable Operations Protocol:
+//!     - Abnormal Termination: Auto-restores system default browser associations on exit or crash.
+//!   - Agent Quick Reference:
+//!     - Primary entry point: `fn main()`
+//!     - IPC command registration: `tauri::generate_handler![...]`
+
 #![allow(dead_code)]
 #![allow(unused_imports)]
 #![cfg_attr(all(not(debug_assertions), feature = "desktop"), windows_subsystem = "windows")]
@@ -669,6 +688,7 @@ fn main() {
                 open_logs_dir,
                 get_log_stats,
                 export_diagnostic_report,
+                export_diagnostic_file,
                 get_app_version_info,
             ])
             .build(tauri::generate_context!());
@@ -745,3 +765,4 @@ mod tests {
         run_shim(&args);
     }
 }
+

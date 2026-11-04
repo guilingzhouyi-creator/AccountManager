@@ -1,3 +1,21 @@
+//! Module: Tauri IPC Command Dispatcher
+//! File Path: src-tauri/src/commands.rs
+//! Architecture Role: Presentation-to-Core Bridge / Tauri IPC Interface
+//! Dependencies & Triggers:
+//!   - Invoked directly by Vue 3 frontend via `@tauri-apps/api/core::invoke`.
+//!   - Delegates to `vault`, `crypto`, `proxy`, `browser`, `dialog`, `logger`, `version`.
+//! Responsibilities:
+//!   - Validate incoming IPC arguments from the frontend UI.
+//!   - Manage thread-safe access to application state (`AppState = Arc<Mutex<VaultManager>>`).
+//!   - Provide file picker, vault management, TOTP, proxy detection, and diagnostic endpoints.
+//! Exit Semantics & Design Rationale:
+//!   - Every command returns `Result<T, String>` to conform to Tauri IPC serialization contract.
+//!   - Errors are stringified cleanly without exposing raw system pointers or unredacted keys.
+//!   - Human-Recoverable Operations Protocol:
+//!     - State Poisoning: Returns explicit mutex lock error messages rather than panicking.
+//!   - Agent Quick Reference:
+//!     - Key entrypoints: `get_vault_status`, `unlock_vault`, `save_vault`, `export_diagnostic_file`
+
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tauri::State;
@@ -345,6 +363,13 @@ pub fn export_diagnostic_report() -> Result<String, String> {
 }
 
 #[tauri::command]
+pub fn export_diagnostic_file(target_path: Option<String>) -> Result<String, String> {
+    let path = crate::logger::export_diagnostic_bundle_file(target_path.map(std::path::PathBuf::from))?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
 pub fn get_app_version_info() -> Result<crate::version::AppVersionInfo, String> {
     Ok(crate::version::get_version_info())
 }
+

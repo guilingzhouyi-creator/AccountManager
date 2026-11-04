@@ -1,3 +1,23 @@
+/**
+ * Module: Unified Backend Communication Gateway & IPC Dual Engine
+ * File Path: src/api.ts
+ * Architecture Role: Presentation-to-Core Bridge & Communication Orchestrator
+ * Dependencies & Triggers:
+ *   - Consumed by Vue components to execute backend actions (vault, accounts, browser).
+ *   - Dynamically loads `@tauri-apps/api/core` for Tauri native IPC.
+ * Responsibilities:
+ *   - Dual-engine dispatch: Native Tauri IPC primary + Local HTTP fallback (port 28888).
+ *   - Automatic exponential backoff and retry for backend connection establishment.
+ *   - Expose strongly typed client methods for all backend services.
+ * Exit Semantics & Design Rationale:
+ *   - Fail-soft fallback ensures the web frontend functions seamlessly in external browsers.
+ *   - Human-Recoverable Operations Protocol:
+ *     - IPC Failure: Automatically degrades to local HTTP gateway without dropping requests.
+ *   - Agent Quick Reference:
+ *     - Primary dispatch: `tauriInvoke<T>(cmd, args)`
+ *     - Diagnostic export: `exportDiagnosticReport()`, `exportDiagnosticFile()`
+ */
+
 import type {
   GoogleAccount,
   VaultStatus,
@@ -231,6 +251,16 @@ export const api = {
       throw new Error(`导出诊断报告失败: ${e instanceof Error ? e.message : String(e)}`);
     }
   },
+  exportDiagnosticFile: async (targetPath?: string): Promise<string> => {
+    try {
+      return await tauriInvoke<string>('export_diagnostic_file', {
+        targetPath,
+        target_path: targetPath,
+      });
+    } catch (e: unknown) {
+      throw new Error(`导出诊断包文件失败: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  },
   getAppVersionInfo: async (): Promise<AppVersionInfo> => {
     try {
       return await tauriInvoke<AppVersionInfo>('get_app_version_info');
@@ -241,3 +271,4 @@ export const api = {
     }
   },
 };
+

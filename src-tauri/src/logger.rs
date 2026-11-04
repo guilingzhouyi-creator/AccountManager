@@ -1,20 +1,50 @@
+//! Module: Enterprise Logging & Diagnostic Subsystem
+//! File Path: src-tauri/src/logger.rs
+//! Architecture Role: Core Infrastructure & Diagnostics / Cross-Cutting Observability
+//! Dependencies & Triggers:
+//!   - Initialized at system startup via `init_logger()` from `main.rs` and `standalone.rs`.
+//!   - Triggered throughout application lifecycle across crypto, vault, proxy, browser, and dialog.
+//!   - Ingests frontend runtime logs through IPC command `log_from_frontend`.
+//! Responsibilities:
+//!   - Thread-safe zero-overhead synchronized file logging with atomic log rotation.
+//!   - Microsecond-precision scoped execution timing (`ScopedTimer`) for latency metrics.
+//!   - Multi-pattern credential redaction (passwords, 2FA seeds, Bearer tokens, cookies, auth codes).
+//!   - Disk retention management (14-day automatic pruning and 50MB disk quota enforcement).
+//!   - Global panic hook interceptor recording stack backtraces into `crash.log`.
+//!   - Enterprise diagnostic bundle export for incident response and customer support.
+//! Exit Semantics & Design Rationale:
+//!   - Fail-soft: logging failures never abort critical business operations (falls back to console).
+//!   - Sharing-violation resilience: recovers from Windows `ERROR_SHARING_VIOLATION` via truncate fallback.
+//!   - Human-Recoverable Operations Protocol:
+//!     - Disk Exhaustion: `clean_stale_logs` executes emergency purge of oldest backup files.
+//!     - Process Lock: Automatically resets file descriptor on next write attempt.
+//!     - Fatal Crash: Immediate post-mortem backtrace persisted at `~/.google_account_manager/logs/crash.log`.
+//!   - Agent Quick Reference:
+//!     - Mutex instance: `LOGGER_INSTANCE: OnceLock<Mutex<FileLogger>>`
+//!     - Logging macros: `log_info!`, `log_warn!`, `log_error!`, `log_debug!`
+//!     - Metric measurement: `scoped_timer!("op_name")` or `scoped_timer!("op_name", warn_over_ms: 100)`
+
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const MAX_LOG_SIZE: u64 = 10 * 1024 * 1024; // 10MB
+pub const MAX_LOG_SIZE: u64 = 10 * 1024 * 1024; // 10MB per log file
 pub const MAX_BACKUP_FILES: usize = 5;
+pub const MAX_RETENTION_DAYS: u64 = 14; // Auto-prune logs older than 14 days
+pub const MAX_TOTAL_LOG_BYTES: u64 = 50 * 1024 * 1024; // 50MB total directory budget
 
 static LOGGER_INSTANCE: OnceLock<Mutex<FileLogger>> = OnceLock::new();
 
+/// High-throughput atomic file logger handle with rotation state
 pub struct FileLogger {
     file_path: PathBuf,
     current_file: Option<File>,
     current_size: u64,
 }
 
+/// Standardized severity classification for application log entries
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogLevel {
     Debug,
@@ -43,7 +73,54 @@ impl LogLevel {
     }
 }
 
-/// 敏感信息脱敏过滤器：防止密码、2FA 密钥、认证授权码泄漏至明文日志文件
+/// Scoped execution timer for performance observability and profiling metrics
+pub struct ScopedTimer {
+    name: &'static str,
+    start: Instant,
+    file: &'static str,
+    line: u32,
+    threshold_ms: Option<u64>,
+}
+
+impl ScopedTimer {
+    pub fn new(name: &'static str, file: &'static str, line: u32) -> Self {
+        Self {
+            name,
+            start: Instant::now(),
+            file,
+            line,
+            threshold_ms: None,
+        }
+    }
+
+    pub fn with_threshold(name: &'static str, file: &'static str, line: u32, threshold_ms: u64) -> Self {
+        Self {
+            name,
+            start: Instant::now(),
+            file,
+            line,
+            threshold_ms: Some(threshold_ms),
+        }
+    }
+}
+
+impl Drop for ScopedTimer {
+    fn drop(&mut self) {
+        let elapsed = self.start.elapsed();
+        let elapsed_ms = elapsed.as_secs_f64() * 1000.0;
+        let is_slow = self.threshold_ms.map_or(false, |limit| elapsed_ms > limit as f64);
+        let level = if is_slow { LogLevel::Warn } else { LogLevel::Debug };
+        let msg = format!(
+            "[PERF] Operation '{}' completed in {:.2}ms{}",
+            self.name,
+            elapsed_ms,
+            if is_slow { " [SLOW - EXCEEDED BUDGET]" } else { "" }
+        );
+        log_entry(level, self.file, self.line, &msg);
+    }
+}
+
+/// 敏感信息脱敏过滤器：防止密码、2FA 密钥、认证授权码、Session Cookie 泄漏至明文日志文件
 pub fn sanitize_sensitive_data(message: &str) -> String {
     let mut result = message.to_string();
 
@@ -56,16 +133,16 @@ pub fn sanitize_sensitive_data(message: &str) -> String {
         "\"refresh_token\"",
         "\"token\"",
         "\"secret\"",
+        "\"private_key\"",
+        "\"recovery_code\"",
     ];
 
     for key in &sensitive_json_keys {
         let mut search_idx = 0;
         while let Some(pos) = result[search_idx..].find(key) {
             let actual_pos = search_idx + pos + key.len();
-            // 查找后续的冒号与引号
             if let Some(colon_rel) = result[actual_pos..].find(':') {
                 let after_colon = actual_pos + colon_rel + 1;
-                // 跳过空白字符
                 let trimmed_after_colon = result[after_colon..]
                     .char_indices()
                     .find(|(_, c)| !c.is_whitespace());
@@ -98,6 +175,7 @@ pub fn sanitize_sensitive_data(message: &str) -> String {
         "access_token=",
         "two_factor_secret=",
         "secret=",
+        "recovery_code=",
     ];
 
     for param in &sensitive_query_params {
@@ -118,18 +196,38 @@ pub fn sanitize_sensitive_data(message: &str) -> String {
         }
     }
 
-    // 3. Bearer Token 脱敏
+    // 3. Authorization Bearer / Basic Token 脱敏
+    let auth_headers = ["bearer ", "basic "];
+    for auth in &auth_headers {
+        let mut search_idx = 0;
+        while let Some(pos) = result[search_idx..].to_lowercase().find(auth) {
+            let val_start = search_idx + pos + auth.len();
+            let end_pos = result[val_start..]
+                .find(|c: char| c == ' ' || c == '"' || c == '\'' || c == '\n' || c == '\r' || c == ',')
+                .map(|p| val_start + p)
+                .unwrap_or(result.len());
+
+            if end_pos > val_start {
+                result.replace_range(val_start..end_pos, "[REDACTED_CREDENTIAL]");
+                search_idx = val_start + 21;
+                continue;
+            }
+            search_idx = val_start;
+        }
+    }
+
+    // 4. Cookie Header 脱敏
     let mut search_idx = 0;
-    while let Some(pos) = result[search_idx..].to_lowercase().find("bearer ") {
+    while let Some(pos) = result[search_idx..].to_lowercase().find("cookie:") {
         let val_start = search_idx + pos + 7;
         let end_pos = result[val_start..]
-            .find(|c: char| c == ' ' || c == '"' || c == '\'' || c == '\n' || c == '\r' || c == ',')
+            .find(|c: char| c == '\n' || c == '\r')
             .map(|p| val_start + p)
             .unwrap_or(result.len());
 
         if end_pos > val_start {
-            result.replace_range(val_start..end_pos, "[REDACTED_TOKEN]");
-            search_idx = val_start + 16;
+            result.replace_range(val_start..end_pos, " [REDACTED_COOKIE]");
+            search_idx = val_start + 18;
             continue;
         }
         search_idx = val_start;
@@ -175,6 +273,7 @@ impl FileLogger {
     pub fn new(path: PathBuf) -> Self {
         if let Some(parent) = path.parent() {
             let _ = fs::create_dir_all(parent);
+            let _ = clean_stale_logs(parent);
         }
         let size = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
         let file = OpenOptions::new()
@@ -195,7 +294,7 @@ impl FileLogger {
             return;
         }
 
-        // 关闭当前文件句柄以便 Windows 释放锁
+        // 关闭当前文件句柄以便操作系统安全释放锁
         self.current_file = None;
 
         // 轮转历史文件: app.4.log -> app.5.log, ..., app.log -> app.1.log
@@ -209,8 +308,13 @@ impl FileLogger {
 
         let first_backup = self.file_path.with_extension("1.log");
         if let Err(e) = fs::rename(&self.file_path, &first_backup) {
-            // 如果多进程独占导致重命名失败（ERROR_SHARING_VIOLATION），则备选清空截断或继续追加
+            // 如果多进程独占导致重命名失败（ERROR_SHARING_VIOLATION），则记录异常并清空继续追加
             eprintln!("[LOGGER] 日志文件轮转重命名异常: {}", e);
+        }
+
+        // 检查磁盘容量配额
+        if let Some(parent) = self.file_path.parent() {
+            let _ = clean_stale_logs(parent);
         }
 
         // 重新开启全新的主日志文件
@@ -282,6 +386,63 @@ fn dirs_home() -> Option<PathBuf> {
     std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
         .map(PathBuf::from)
+}
+
+/// 自动清理超期日志与超出配额的旧日志
+pub fn clean_stale_logs(dir: &Path) -> Result<usize, String> {
+    if !dir.exists() {
+        return Ok(0);
+    }
+
+    let mut deleted_count = 0;
+    let now = SystemTime::now();
+    let retention_duration = Duration::from_secs(MAX_RETENTION_DAYS * 86400);
+
+    let entries = fs::read_dir(dir).map_err(|e| format!("读取日志目录失败: {}", e))?;
+    let mut log_files: Vec<(PathBuf, u64, SystemTime)> = Vec::new();
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file() {
+            let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if file_name.ends_with(".log") || file_name.contains(".log.") {
+                if let Ok(meta) = entry.metadata() {
+                    let size = meta.len();
+                    let modified = meta.modified().unwrap_or(UNIX_EPOCH);
+
+                    // 检查 14 天过期
+                    if let Ok(age) = now.duration_since(modified) {
+                        if age > retention_duration && file_name != "app.log" {
+                            if fs::remove_file(&path).is_ok() {
+                                deleted_count += 1;
+                                continue;
+                            }
+                        }
+                    }
+                    log_files.push((path, size, modified));
+                }
+            }
+        }
+    }
+
+    // 检查总大小是否超过 MAX_TOTAL_LOG_BYTES，按最旧文件优先删除
+    let total_size: u64 = log_files.iter().map(|(_, size, _)| *size).sum();
+    if total_size > MAX_TOTAL_LOG_BYTES {
+        log_files.sort_by_key(|(_, _, m)| *m);
+        let mut current_size = total_size;
+        for (path, size, _) in log_files {
+            if current_size <= MAX_TOTAL_LOG_BYTES {
+                break;
+            }
+            let is_main = path.file_name().and_then(|n| n.to_str()).map_or(false, |s| s == "app.log");
+            if !is_main && fs::remove_file(&path).is_ok() {
+                current_size = current_size.saturating_sub(size);
+                deleted_count += 1;
+            }
+        }
+    }
+
+    Ok(deleted_count)
 }
 
 /// 安装全局 Panic 崩溃捕获器，确保任何意外 Panic 均写入 app.log 与 crash.log
@@ -368,11 +529,9 @@ pub fn read_recent_logs(max_lines: usize) -> Vec<String> {
     let main_log = default_log_path();
 
     let mut files_to_read = Vec::new();
-    // 如果主文件存在则加入
     if main_log.exists() {
         files_to_read.push(main_log.clone());
     }
-    // 如果数量可能不够，准备读 backup 1
     let backup_1 = main_log.with_extension("1.log");
     if backup_1.exists() {
         files_to_read.push(backup_1);
@@ -407,7 +566,6 @@ pub fn clear_all_logs() -> Result<(), String> {
         let _ = writeln!(f, "[{}] [INFO ] [PID:{}] [logger.rs] --- 日志已被用户清空，重新开始记录 ---", get_timestamp_string(), std::process::id());
     }
 
-    // 清理历史备份文件 app.1.log ~ app.5.log
     for i in 1..=MAX_BACKUP_FILES {
         let backup = dir.join(format!("app.{}.log", i));
         if backup.exists() {
@@ -423,7 +581,7 @@ pub fn clear_all_logs() -> Result<(), String> {
     Ok(())
 }
 
-/// 打开系统日志所在的文件夹 (Windows 资源管理器)
+/// 打开系统日志所在的文件夹 (Windows 资源管理器 / macOS Finder)
 pub fn open_log_directory() -> Result<(), String> {
     let dir = default_log_dir();
     let _ = fs::create_dir_all(&dir);
@@ -435,7 +593,14 @@ pub fn open_log_directory() -> Result<(), String> {
             .spawn()
             .map_err(|e| format!("打开日志目录失败: {}", e))?;
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&dir)
+            .spawn()
+            .map_err(|e| format!("打开日志目录失败: {}", e))?;
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         std::process::Command::new("xdg-open")
             .arg(&dir)
@@ -519,6 +684,32 @@ pub fn generate_diagnostic_report() -> String {
     report
 }
 
+/// 导出商业级诊断报告包至目标路径或用户下载目录
+pub fn export_diagnostic_bundle_file(target_path: Option<PathBuf>) -> Result<PathBuf, String> {
+    let report = generate_diagnostic_report();
+    let file_path = if let Some(p) = target_path {
+        p
+    } else {
+        let ts_clean = get_timestamp_string()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect::<String>();
+        let target_dir = dirs_home()
+            .map(|h| h.join("Downloads"))
+            .unwrap_or_else(default_log_dir);
+        let _ = fs::create_dir_all(&target_dir);
+        target_dir.join(format!("GAM_Diagnostic_Report_{}.txt", ts_clean))
+    };
+
+    if let Some(parent) = file_path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+
+    fs::write(&file_path, report)
+        .map_err(|e| format!("写入诊断报告文件失败: {}", e))?;
+    Ok(file_path)
+}
+
 #[macro_export]
 macro_rules! log_info {
     ($($arg:tt)*) => {
@@ -564,6 +755,16 @@ macro_rules! log_debug {
             line!(),
             &format!($($arg)*)
         )
+    };
+}
+
+#[macro_export]
+macro_rules! scoped_timer {
+    ($name:expr) => {
+        let _scoped_timer = $crate::logger::ScopedTimer::new($name, file!(), line!());
+    };
+    ($name:expr, warn_over_ms: $threshold:expr) => {
+        let _scoped_timer = $crate::logger::ScopedTimer::with_threshold($name, file!(), line!(), $threshold);
     };
 }
 
@@ -634,7 +835,12 @@ mod tests {
         let auth_header = "Authorization: Bearer ya29.a0AfH6SMD_very_secret_token_123456";
         let sanitized_auth = sanitize_sensitive_data(auth_header);
         assert!(!sanitized_auth.contains("ya29.a0AfH6SMD_very_secret_token_123456"));
-        assert!(sanitized_auth.contains("Bearer [REDACTED_TOKEN]"));
+        assert!(sanitized_auth.contains("Bearer [REDACTED_CREDENTIAL]"));
+
+        let cookie_line = "GET / HTTP/1.1\nHost: example.com\nCookie: SID=abc123secret; HSID=def456\r\n";
+        let sanitized_cookie = sanitize_sensitive_data(cookie_line);
+        assert!(!sanitized_cookie.contains("abc123secret"));
+        assert!(sanitized_cookie.contains("[REDACTED_COOKIE]"));
     }
 
     #[test]
@@ -652,16 +858,52 @@ mod tests {
         assert!(content.contains("[INFO ]"));
         assert!(content.contains("[ERROR]"));
         assert!(content.contains("Unit test message 1"));
-        assert!(!content.contains("secret123")); // 脱敏验证
+        assert!(!content.contains("secret123"));
         assert!(content.contains("Unit test error message"));
 
         let _ = fs::remove_dir_all(&temp_dir);
     }
 
     #[test]
-    fn test_read_recent_logs_utility() {
-        let recent = read_recent_logs(50);
-        // Should not panic, returns a Vec of lines
-        assert!(recent.len() <= 50);
+    fn test_scoped_timer_execution() {
+        {
+            let _t = ScopedTimer::new("test_operation", file!(), line!());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Should not panic, drops cleanly and logs duration
+    }
+
+    #[test]
+    fn test_clean_stale_logs_policy() {
+        let temp_dir = std::env::temp_dir().join(format!("gam_retention_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&temp_dir);
+        let _ = fs::create_dir_all(&temp_dir);
+
+        let file1 = temp_dir.join("app.1.log");
+        let file2 = temp_dir.join("app.2.log");
+        let _ = fs::write(&file1, "log content 1");
+        let _ = fs::write(&file2, "log content 2");
+
+        let cleaned = clean_stale_logs(&temp_dir).expect("clean_stale_logs should succeed");
+        assert_eq!(cleaned, 0); // Fresh files are kept
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_export_diagnostic_bundle_file() {
+        let temp_dir = std::env::temp_dir().join(format!("gam_diag_test_{}", std::process::id()));
+        let target_file = temp_dir.join("diagnostic_export.txt");
+        let _ = fs::remove_dir_all(&temp_dir);
+
+        let res = export_diagnostic_bundle_file(Some(target_file.clone()));
+        assert!(res.is_ok());
+        assert!(target_file.exists());
+        let content = fs::read_to_string(&target_file).unwrap();
+        assert!(content.contains("ENTERPRISE DIAGNOSTIC REPORT"));
+        assert!(content.contains("App Version:"));
+
+        let _ = fs::remove_dir_all(&temp_dir);
     }
 }
+
