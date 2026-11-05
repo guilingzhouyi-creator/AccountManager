@@ -260,7 +260,7 @@ pub fn get_system_proxy() -> SystemProxyInfo {
         }
 
         for var in &["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
-            if let Ok(val) = std::env::var(val) {
+            if let Ok(val) = std::env::var(var) {
                 let trimmed = val.trim();
                 if !trimmed.is_empty() {
                     let cleaned = trimmed

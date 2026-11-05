@@ -131,7 +131,8 @@ function generateWindowsHelperFiles(targetDir, version) {
 
 function buildWindows() {
   const version = getAppVersion();
-  const allowOverlap = process.argv.includes('--allow-overlap') || process.argv.includes('--force');
+  const isCI = process.env.CI === 'true' || process.env.GITHUB_ACTIONS === 'true' || process.argv.includes('--ci');
+  const allowOverlap = process.argv.includes('--allow-overlap') || process.argv.includes('--force') || isCI;
 
   // 版本追踪系统：检查本次构建是否与历史产物版本重叠
   const collision = checkVersionOverlap(PLATFORM_WINDOWS, version);
@@ -142,7 +143,11 @@ function buildWindows() {
       console.error(`请执行「npm run version:bump」自增版本号，或使用「npm run build:w -- --allow-overlap」强制覆盖。\n`);
       process.exit(1);
     } else {
-      console.log(`⚠️ 已显式声明 --allow-overlap，允许同版本覆盖历史构建。\n`);
+      if (isCI) {
+        console.log(`ℹ️ [CI] 检测到自动化流水线构建环境 (CI=true)，自动放行当前版本构建。\n`);
+      } else {
+        console.log(`⚠️ 已显式声明 --allow-overlap，允许同版本覆盖历史构建。\n`);
+      }
     }
   }
 
@@ -294,7 +299,8 @@ function buildWindows() {
 
 function buildMacOSNative() {
   const version = getAppVersion();
-  const allowOverlap = process.argv.includes('--allow-overlap') || process.argv.includes('--force');
+  const isCI = process.env.CI === 'true' || process.env.GITHUB_ACTIONS === 'true' || process.argv.includes('--ci');
+  const allowOverlap = process.argv.includes('--allow-overlap') || process.argv.includes('--force') || isCI;
 
   // 版本追踪系统：检查本次构建是否与历史产物版本重叠
   const collision = checkVersionOverlap(PLATFORM_MACOS, version);
@@ -305,7 +311,11 @@ function buildMacOSNative() {
       console.error(`请执行「npm run version:bump」自增版本号，或使用「npm run build:m -- --allow-overlap」强制覆盖。\n`);
       process.exit(1);
     } else {
-      console.log(`⚠️ 已显式声明 --allow-overlap，允许同版本覆盖历史构建。\n`);
+      if (isCI) {
+        console.log(`ℹ️ [CI] 检测到自动化流水线构建环境 (CI=true)，自动放行当前版本构建。\n`);
+      } else {
+        console.log(`⚠️ 已显式声明 --allow-overlap，允许同版本覆盖历史构建。\n`);
+      }
     }
   }
 

@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Release Tag to build (e.g. v0.1.0)'
+        description: 'Release Tag to build (e.g. v0.1.1, leave empty to use current git ref)'
         required: false
-        default: 'v0.1.0'
+        default: ''
       prerelease:
         description: 'Mark as pre-release'
         type: boolean
@@ -52,7 +52,7 @@ jobs:
       - name: Run Auto Review Quality Gate
         run: npm run review:gate
 
-      - name: Run Frontend Tests (21/21 assertions)
+      - name: Run Frontend & Version Tracker Tests (27/27 assertions)
         run: npm test
 
       - name: Run Rust Core Security & Vault Tests (65/65 assertions)
@@ -81,7 +81,7 @@ jobs:
         run: npm install
 
       - name: Run Windows Packaging Pipeline
-        run: node scripts/build-platform.mjs --platform=windows
+        run: node scripts/build-platform.mjs --platform=windows --allow-overlap --ci
 
       - name: Upload Windows Artifacts
         uses: actions/upload-artifact@v4
@@ -113,7 +113,7 @@ jobs:
         run: npm install
 
       - name: Run macOS Packaging Pipeline
-        run: node scripts/build-platform.mjs --platform=macos
+        run: node scripts/build-platform.mjs --platform=macos --allow-overlap --ci
 
       - name: Package macOS .app Zip Bundle
         run: |
@@ -167,7 +167,7 @@ jobs:
 
           # 生成全平台统一 SHA256SUMS.txt
           cd release-assets
-          sha256sum * > SHA256SUMS.txt
+          find . -maxdepth 1 -type f ! -name "SHA256SUMS.txt" -exec sha256sum {} + > SHA256SUMS.txt
           cd ..
 
           # 确定版本标签
