@@ -88,6 +88,12 @@ pub struct AccountEntity {
     pub group: String,
 
     #[serde(default)]
+    pub oauth_authorized: bool,
+
+    #[serde(default)]
+    pub oauth_authorized_at: i64,
+
+    #[serde(default)]
     pub created_at: i64,
 
     #[serde(default)]
@@ -118,6 +124,8 @@ impl Default for AccountEntity {
             proxy_node: String::new(),
             node_locked: false,
             group: String::new(),
+            oauth_authorized: false,
+            oauth_authorized_at: 0,
             created_at: 0,
             updated_at: 0,
         }

@@ -93,7 +93,19 @@
           <!-- 账号邮箱 -->
           <td class="col-email">
             <div class="email-row">
-              <span class="account-name" :title="acc.account_name">{{ acc.account_name }}</span>
+              <div class="name-oauth-row">
+                <span class="account-name" :title="acc.account_name">{{ acc.account_name }}</span>
+                <button
+                  type="button"
+                  class="tbl-oauth-pill"
+                  :class="{ 'is-authed': acc.oauth_authorized }"
+                  @click.stop="$emit('toggle-oauth', acc)"
+                  :title="acc.oauth_authorized ? '已完成 Agy OAuth 认证 (点击切换状态)' : '尚未完成 Agy OAuth 认证 (点击标记已完成)'"
+                >
+                  <span v-if="acc.oauth_authorized">🛡️ OAuth</span>
+                  <span v-else>⚪ 待认证</span>
+                </button>
+              </div>
               <div class="email-details" @click="copyText(acc.account_email, '账号')">
                 <span class="mono">{{ revealedEmails[acc.id] ? acc.account_email : maskEmail(acc.account_email) }}</span>
                 <button
@@ -212,6 +224,7 @@ const emit = defineEmits<{
   (e: 'filter-group', group: string): void;
   (e: 'toggle-select', id: string): void;
   (e: 'toggle-select-all'): void;
+  (e: 'toggle-oauth', account: GoogleAccount): void;
   (e: 'quick-update-group', accountId: string, newGroup: string): void;
   (e: 'open-group-manager'): void;
   (e: 'sort-change', mode: SortMode): void;
@@ -462,6 +475,34 @@ td {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+.name-oauth-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tbl-oauth-pill {
+  background: rgba(255, 255, 255, 0.05);
+  color: #94a3b8;
+  border: 1px solid #334155;
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 0.65rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  transition: all 0.15s ease;
+  line-height: 1.2;
+}
+.tbl-oauth-pill:hover {
+  filter: brightness(1.2);
+  border-color: #38bdf8;
+}
+.tbl-oauth-pill.is-authed {
+  background: rgba(16, 185, 129, 0.12);
+  color: #34d399;
+  border-color: rgba(16, 185, 129, 0.35);
 }
 .account-name {
   font-weight: 600;

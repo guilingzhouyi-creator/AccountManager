@@ -38,6 +38,8 @@ export interface GoogleAccount {
   proxy_node: string;
   node_locked: boolean;
   group?: string;
+  oauth_authorized?: boolean;
+  oauth_authorized_at?: number;
   created_at: number;
   updated_at: number;
 }

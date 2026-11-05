@@ -71,6 +71,7 @@ fn bring_main_window_to_front() {
             fn SetForegroundWindow(hWnd: isize) -> i32;
             fn ShowWindow(hWnd: isize, nCmdShow: i32) -> i32;
             fn IsWindowVisible(hWnd: isize) -> i32;
+            fn IsIconic(hWnd: isize) -> i32;
         }
 
         unsafe extern "system" fn enum_window_proc(hwnd: isize, _lparam: isize) -> i32 {
@@ -80,7 +81,12 @@ fn bring_main_window_to_front() {
                 if len > 0 {
                     let title = String::from_utf16_lossy(&buf[..len as usize]);
                     if title.contains("Google 账号管理保险箱") {
-                        ShowWindow(hwnd, 9 /* SW_RESTORE */);
+                        // 若窗口处于最小化折叠状态则恢复，若已打开/最大化则保持现有视口几何尺寸直接激活
+                        if IsIconic(hwnd) != 0 {
+                            ShowWindow(hwnd, 9 /* SW_RESTORE */);
+                        } else {
+                            ShowWindow(hwnd, 5 /* SW_SHOW */);
+                        }
                         SetForegroundWindow(hwnd);
                         return 0; // 找到目标窗口，停止遍历
                     }

@@ -35,7 +35,13 @@
         </div>
 
         <!-- Agy Studio 联动状态药丸 -->
-        <div class="agy-status-pill" :class="{ 'is-running': agyRunning }" @click="showAgyMenu = !showAgyMenu" title="点击管理 Agy Studio 联动分发器">
+        <div
+          ref="agyPillRef"
+          class="agy-status-pill"
+          :class="{ 'is-running': agyRunning }"
+          @click="showAgyMenu = !showAgyMenu"
+          title="点击管理 Agy Studio 联动分发器"
+        >
           <span class="pulse-indicator"></span>
           <span class="agy-text">Agy Studio: {{ agyRunning ? '运行中' : '静默监听' }}</span>
           <span class="chevron">▾</span>
@@ -199,6 +205,42 @@
           </div>
         </div>
 
+        <!-- OAuth 认证状态筛选 -->
+        <div class="filter-group">
+          <span class="filter-label">OAuth:</span>
+          <div class="chip-group">
+            <button
+              type="button"
+              class="chip-btn"
+              :class="{ active: selectedOAuthFilter === 'ALL' }"
+              @click="selectedOAuthFilter = 'ALL'"
+            >
+              全部
+              <span class="chip-count">{{ accounts.length }}</span>
+            </button>
+            <button
+              type="button"
+              class="chip-btn chip-oauth unauth"
+              :class="{ active: selectedOAuthFilter === 'UNAUTH' }"
+              @click="selectedOAuthFilter = 'UNAUTH'"
+              title="筛选尚未完成 Agy OAuth 认证的账号"
+            >
+              ⚪ 待认证
+              <span class="chip-count">{{ unauthOAuthCount }}</span>
+            </button>
+            <button
+              type="button"
+              class="chip-btn chip-oauth authed"
+              :class="{ active: selectedOAuthFilter === 'AUTHED' }"
+              @click="selectedOAuthFilter = 'AUTHED'"
+              title="筛选已完成 Agy OAuth 认证的账号"
+            >
+              🛡️ 已认证
+              <span class="chip-count">{{ authedOAuthCount }}</span>
+            </button>
+          </div>
+        </div>
+
         <!-- 排序方式选择器 -->
         <div class="filter-group sort-filter-group" ref="sortDropdownRef">
           <span class="filter-label">排序:</span>
@@ -300,6 +342,7 @@
           @filter-group="handleFilterGroup"
           @toggle-select="handleToggleSelect"
           @toggle-select-all="handleToggleSelectAll"
+          @toggle-oauth="handleToggleAccountOAuth"
           @quick-update-group="handleQuickUpdateGroup"
           @open-group-manager="showGroupManagerModal = true"
         />
@@ -319,6 +362,7 @@
             @open-proxy="openAccountProxyModal"
             @filter-group="handleFilterGroup"
             @toggle-select="handleToggleSelect"
+            @toggle-oauth="handleToggleAccountOAuth"
             @quick-update-group="handleQuickUpdateGroup"
             @open-group-manager="showGroupManagerModal = true"
           />
@@ -461,6 +505,8 @@ const selectedSortMode = ref<SortMode>(
 );
 const isSortMenuOpen = ref(false);
 const sortDropdownRef = ref<HTMLElement | null>(null);
+const agyPillRef = ref<HTMLElement | null>(null);
+const selectedOAuthFilter = ref<'ALL' | 'UNAUTH' | 'AUTHED'>('ALL');
 
 function setSortMode(mode: SortMode) {
   selectedSortMode.value = mode;
@@ -472,9 +518,13 @@ const currentSortOption = computed(() => {
   return SORT_OPTIONS.find((o) => o.value === selectedSortMode.value) || SORT_OPTIONS[0];
 });
 
-function handleClickOutsideSort(e: MouseEvent) {
-  if (sortDropdownRef.value && !sortDropdownRef.value.contains(e.target as Node)) {
+function handleClickOutside(e: MouseEvent) {
+  const target = e.target as Node;
+  if (sortDropdownRef.value && !sortDropdownRef.value.contains(target)) {
     isSortMenuOpen.value = false;
+  }
+  if (agyPillRef.value && !agyPillRef.value.contains(target)) {
+    showAgyMenu.value = false;
   }
 }
 
@@ -561,6 +611,9 @@ const statusTabs = [
   { label: '使用中', value: 'ACTIVE' },
   { label: '已停用', value: 'DEACTIVATED' },
 ];
+
+const authedOAuthCount = computed(() => accounts.value.filter((a) => Boolean(a.oauth_authorized)).length);
+const unauthOAuthCount = computed(() => accounts.value.filter((a) => !a.oauth_authorized).length);
 
 const selectedGroup = ref<string>('ALL');
 
@@ -705,6 +758,10 @@ const filteredAccounts = computed(() => {
     if (selectedStatus.value === 'ACTIVE' && a.deactivated_date) return false;
     if (selectedStatus.value === 'DEACTIVATED' && !a.deactivated_date) return false;
 
+    // 2.5 OAuth 认证状态过滤
+    if (selectedOAuthFilter.value === 'UNAUTH' && a.oauth_authorized) return false;
+    if (selectedOAuthFilter.value === 'AUTHED' && !a.oauth_authorized) return false;
+
     // 3. 自定义分组过滤
     if (selectedGroup.value === '__UNGROUPED__') {
       if (a.group && a.group.trim()) return false;
@@ -803,7 +860,24 @@ async function handleLaunchOAuthFromModal(account: GoogleAccount, url: string) {
   try {
     api.logFromFrontend('info', `以独立指纹沙箱启动 OAuth 授权: ${account.account_email}`, 'App');
     await api.launchBrowser(account, undefined, url);
-    showToast(`🚀 已为 [${account.account_email}] 启动独立指纹沙箱，请在浏览器中核对并点击授权同意`);
+
+    // 标记账号为已完成 OAuth 认证并自动持久化
+    const updated: GoogleAccount = {
+      ...account,
+      oauth_authorized: true,
+      oauth_authorized_at: Date.now(),
+    };
+    try {
+      await api.updateAccount(updated);
+      const idx = accounts.value.findIndex((a) => a.id === account.id);
+      if (idx !== -1) {
+        accounts.value[idx] = updated;
+      }
+    } catch (saveErr) {
+      console.warn('持久化账号 OAuth 状态失败', saveErr);
+    }
+
+    showToast(`🚀 已为 [${account.account_email}] 启动独立指纹沙箱，并标记 OAuth 授权状态`);
     showOAuthModal.value = false;
     api.clearPendingOAuth();
     pendingOAuthUrl.value = null;
@@ -811,6 +885,30 @@ async function handleLaunchOAuthFromModal(account: GoogleAccount, url: string) {
     const msg = err instanceof Error ? err.message : String(err);
     showToast(`启动失败: ${msg}`);
     api.logFromFrontend('error', `启动 OAuth 浏览器失败: ${msg}`, 'App');
+  }
+}
+
+async function handleToggleAccountOAuth(account: GoogleAccount) {
+  try {
+    const nextState = !account.oauth_authorized;
+    const updated: GoogleAccount = {
+      ...account,
+      oauth_authorized: nextState,
+      oauth_authorized_at: nextState ? Date.now() : 0,
+    };
+    await api.updateAccount(updated);
+    const idx = accounts.value.findIndex((a) => a.id === account.id);
+    if (idx !== -1) {
+      accounts.value[idx] = updated;
+    }
+    const name = account.account_name || account.account_email;
+    if (nextState) {
+      showToast(`已标记 [${name}] 为「🛡️ 已完成 OAuth 认证」`);
+    } else {
+      showToast(`已将 [${name}] 恢复为「⚪ 待认证」`);
+    }
+  } catch (err: unknown) {
+    showToast(`更新 OAuth 状态失败: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -979,11 +1077,11 @@ onMounted(() => {
     globalCountdown.value = 30 - (now % 30);
   }, 1000);
 
-  window.addEventListener('click', handleClickOutsideSort);
+  window.addEventListener('click', handleClickOutside);
 });
 
 onUnmounted(() => {
-  window.removeEventListener('click', handleClickOutsideSort);
+  window.removeEventListener('click', handleClickOutside);
   if (countdownTimer !== null) clearInterval(countdownTimer);
   if (toastTimer !== null) clearTimeout(toastTimer);
   if (oauthPollTimer !== null) clearInterval(oauthPollTimer);
@@ -1146,7 +1244,7 @@ onUnmounted(() => {
   position: absolute;
   top: calc(100% + 8px);
   left: 0;
-  width: 290px;
+  width: 330px;
   background: #181825;
   border: 1px solid #313244;
   border-radius: 12px;
@@ -1154,27 +1252,33 @@ onUnmounted(() => {
   padding: 14px;
   z-index: 1000;
   cursor: default;
+  white-space: normal;
+  word-break: break-word;
+  box-sizing: border-box;
 }
 .dropdown-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
+  white-space: normal;
 }
 .dd-title {
   font-weight: 700;
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   color: #cdd6f4;
 }
 .dd-status {
-  font-size: 0.7rem;
+  font-size: 0.72rem;
   color: #a6adc8;
 }
 .dd-desc {
-  font-size: 0.7rem;
-  line-height: 1.4;
+  font-size: 0.74rem;
+  line-height: 1.5;
   color: #a6adc8;
-  margin: 0 0 10px;
+  margin: 0 0 12px;
+  white-space: normal;
+  word-break: break-word;
 }
 .dd-actions {
   display: flex;
@@ -1362,6 +1466,16 @@ onUnmounted(() => {
   border-color: rgba(56, 189, 248, 0.35);
   color: #38bdf8;
   font-weight: 600;
+}
+.chip-oauth.unauth.active {
+  background: rgba(248, 250, 252, 0.12);
+  border-color: rgba(248, 250, 252, 0.4);
+  color: #f8fafc;
+}
+.chip-oauth.authed.active {
+  background: rgba(52, 211, 153, 0.14);
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #34d399;
 }
 .chip-count {
   font-size: 0.65rem;

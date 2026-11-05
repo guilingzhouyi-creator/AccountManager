@@ -273,6 +273,24 @@ user@gmail.com----pwd123----recovery@outlook.com----JBSWY3DPEHPK3PXP
           </div>
         </div>
 
+        <!-- Agy Studio OAuth 状态 -->
+        <div class="form-row">
+          <div class="form-group flex-1">
+            <div class="label-header">
+              <label>Agy Studio OAuth 认证状态</label>
+              <label class="checkbox-inline">
+                <input type="checkbox" v-model="form.oauth_authorized" />
+                <span :class="{ 'authed-text': form.oauth_authorized }">
+                  {{ form.oauth_authorized ? '🛡️ 已完成 OAuth 认证' : '⚪ 待认证' }}
+                </span>
+              </label>
+            </div>
+            <p class="field-hint">
+              勾选标记该账号已在 Agy Studio 中完成第三方授权，主看板和 OAuth 弹窗将同步呈现对应状态。
+            </p>
+          </div>
+        </div>
+
         <!-- 备注 -->
         <div class="form-group">
           <div class="label-header">
@@ -344,6 +362,8 @@ const form = reactive<GoogleAccount>({
   proxy_url: '',
   proxy_node: '',
   node_locked: false,
+  oauth_authorized: false,
+  oauth_authorized_at: 0,
   created_at: 0,
   updated_at: 0,
 });
@@ -734,6 +754,8 @@ function handleSave() {
 }
 .checkbox-inline input { cursor: pointer; }
 .locked-text { color: #34d399; font-weight: 600; }
+.authed-text { color: #34d399; font-weight: 600; }
+.field-hint { font-size: 0.72rem; color: #64748b; margin: 2px 0 0; }
 
 .text-btn {
   background: none;

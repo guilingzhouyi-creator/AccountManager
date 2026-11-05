@@ -74,7 +74,9 @@ pub fn notify_oauth_request(url: &str) {
             let _ = app.emit("oauth-request", url);
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
-                let _ = window.unminimize();
+                if window.is_minimized().unwrap_or(false) {
+                    let _ = window.unminimize();
+                }
                 let _ = window.set_focus();
             }
         }

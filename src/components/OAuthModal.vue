@@ -22,14 +22,44 @@
         </div>
 
         <div class="section-title">
-          <span>请选择用于授权的隔离账号 (共 {{ eligibleAccounts.length }} 个)</span>
-          <span class="sub-hint">选择后将启动独立 Profile 沙箱，与主机浏览器完全隔离</span>
+          <div class="title-meta">
+            <span class="main-title">请选择用于授权的隔离账号 (共 {{ eligibleAccounts.length }} 个)</span>
+            <span class="sub-hint">选择后将启动独立 Profile 沙箱，与主机浏览器完全隔离</span>
+          </div>
+
+          <!-- OAuth 状态快捷筛选 Tab -->
+          <div class="modal-filter-tabs">
+            <button
+              type="button"
+              class="tab-btn"
+              :class="{ active: filterTab === 'all' }"
+              @click="filterTab = 'all'"
+            >
+              全部 ({{ eligibleAccounts.length }})
+            </button>
+            <button
+              type="button"
+              class="tab-btn unauth"
+              :class="{ active: filterTab === 'unauth' }"
+              @click="filterTab = 'unauth'"
+            >
+              ⚪ 待认证 ({{ unauthCount }})
+            </button>
+            <button
+              type="button"
+              class="tab-btn authed"
+              :class="{ active: filterTab === 'authed' }"
+              @click="filterTab = 'authed'"
+            >
+              🛡️ 已认证 ({{ authedCount }})
+            </button>
+          </div>
         </div>
 
         <!-- 账号列表单选 -->
         <div class="accounts-scroll">
           <div
-            v-for="acc in eligibleAccounts"
+            v-for="acc in displayAccounts"
             :key="acc.id"
             :class="['account-option', selectedAccountId === acc.id ? 'selected' : '']"
             @click="selectAccount(acc)"
@@ -42,6 +72,16 @@
               <div class="acc-main-row">
                 <span class="acc-email font-medium">{{ acc.account_email }}</span>
                 <span v-if="acc.account_name" class="acc-name">({{ acc.account_name }})</span>
+                
+                <!-- OAuth 认证状态指示徽章 -->
+                <span
+                  class="badge-oauth"
+                  :class="acc.oauth_authorized ? 'authed' : 'unauth'"
+                  :title="acc.oauth_authorized ? '该账号已完成 Agy OAuth 认证' : '该账号尚未进行 Agy OAuth 认证'"
+                >
+                  {{ acc.oauth_authorized ? '🛡️ 已完成 OAuth' : '⚪ 待认证' }}
+                </span>
+
                 <span v-if="acc.node_locked" class="badge-locked" title="该账号已锁定专属出口节点">🔒 节点锁</span>
               </div>
 
@@ -59,8 +99,10 @@
             </div>
           </div>
 
-          <div v-if="eligibleAccounts.length === 0" class="empty-hint">
-            保险箱中暂无 Google 账号，请先在主界面添加账号。
+          <div v-if="displayAccounts.length === 0" class="empty-hint">
+            <span v-if="filterTab === 'unauth'">🎉 所有 Google 账号均已完成 OAuth 认证！</span>
+            <span v-else-if="filterTab === 'authed'">暂无已完成 OAuth 认证的账号，请切换到待认证账号。</span>
+            <span v-else>保险箱中暂无 Google 账号，请先在主界面添加账号。</span>
           </div>
         </div>
 
@@ -162,11 +204,40 @@ const availableNodes = ref<ProxyNode[]>([]);
 const defaultAllocatedUrl = ref('http://127.0.0.1:8329');
 const defaultAllocatedNode = ref('');
 const activeNode = ref<string>('');
+const filterTab = ref<'all' | 'unauth' | 'authed'>('all');
 
 const eligibleAccounts = computed(() => {
   return props.accounts.filter(
     (a) => !a.account_type || a.account_type.toLowerCase() === 'google'
   );
+});
+
+const authedCount = computed(() => {
+  return eligibleAccounts.value.filter((a) => Boolean(a.oauth_authorized)).length;
+});
+
+const unauthCount = computed(() => {
+  return eligibleAccounts.value.filter((a) => !a.oauth_authorized).length;
+});
+
+// 账号列表渲染：按筛选过滤，并对待认证账号优先置顶排列
+const displayAccounts = computed(() => {
+  let list = eligibleAccounts.value;
+  if (filterTab.value === 'unauth') {
+    list = list.filter((a) => !a.oauth_authorized);
+  } else if (filterTab.value === 'authed') {
+    list = list.filter((a) => Boolean(a.oauth_authorized));
+  }
+
+  // 待认证账号优先置顶展示
+  return [...list].sort((a, b) => {
+    const aAuth = a.oauth_authorized ? 1 : 0;
+    const bAuth = b.oauth_authorized ? 1 : 0;
+    if (aAuth !== bAuth) {
+      return aAuth - bAuth; // 0 (未认证) 排在 1 (已认证) 之前
+    }
+    return (a.account_email || '').localeCompare(b.account_email || '');
+  });
 });
 
 const selectedAccount = computed(() => {
@@ -197,10 +268,15 @@ const geoInfo = computed(() => {
   return { timezone: 'America/Los_Angeles (US)', lang: 'en-US,en;q=0.9' };
 });
 
-// Auto-select initial account
+// 默认首选：优先自动选中未完成 OAuth 且配置了代理的账号
 if (eligibleAccounts.value.length > 0) {
-  const withProxy = eligibleAccounts.value.find((a) => a.proxy_url || a.proxy_node);
-  selectedAccountId.value = withProxy ? withProxy.id : eligibleAccounts.value[0].id;
+  const unauthList = eligibleAccounts.value.filter((a) => !a.oauth_authorized);
+  const preferred =
+    unauthList.find((a) => a.proxy_url || a.proxy_node) ||
+    unauthList[0] ||
+    eligibleAccounts.value.find((a) => a.proxy_url || a.proxy_node) ||
+    eligibleAccounts.value[0];
+  selectedAccountId.value = preferred ? preferred.id : '';
 }
 
 watch(selectedAccount, (acc) => {
@@ -288,28 +364,30 @@ async function confirmLaunch() {
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(10, 10, 15, 0.75);
+  background: rgba(10, 10, 15, 0.78);
   backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 99999;
+  padding: 20px;
+  box-sizing: border-box;
 }
 
 .modal-card {
-  width: 580px;
+  width: 760px;
   max-width: 95vw;
   background: #181825;
-  border: 1px solid rgba(51, 65, 85, 0.6);
-  border-radius: 12px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
+  border: 1px solid rgba(51, 65, 85, 0.7);
+  border-radius: 14px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.75);
   overflow: hidden;
   display: flex;
   flex-direction: column;
 }
 
 .modal-header {
-  padding: 18px 24px;
+  padding: 22px 28px;
   border-bottom: 1px solid #313244;
   display: flex;
   align-items: center;
@@ -319,60 +397,61 @@ async function confirmLaunch() {
 .header-left {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
 }
 
 .header-icon {
-  font-size: 26px;
+  font-size: 32px;
 }
 
 .modal-header h3 {
-  font-size: 17px;
-  font-weight: 600;
+  font-size: 20px;
+  font-weight: 700;
   color: #cdd6f4;
   margin: 0;
 }
 
 .subtitle {
-  font-size: 12px;
+  font-size: 13px;
   color: #a6adc8;
-  margin: 2px 0 0;
+  margin: 3px 0 0;
 }
 
 .close-btn {
   background: transparent;
   border: none;
   color: #6c7086;
-  font-size: 24px;
+  font-size: 26px;
   cursor: pointer;
+  line-height: 1;
 }
 .close-btn:hover {
   color: #f38ba8;
 }
 
 .modal-body {
-  padding: 20px 24px;
+  padding: 22px 28px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .oauth-info-card {
   background: #11111b;
   border: 1px solid #313244;
-  border-radius: 10px;
-  padding: 12px 14px;
+  border-radius: 12px;
+  padding: 14px 18px;
 }
 
 .info-tag {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: #89b4fa;
-  margin-bottom: 4px;
+  margin-bottom: 5px;
 }
 
 .oauth-url {
-  font-size: 12px;
+  font-size: 13px;
   color: #a6adc8;
   word-break: break-all;
 }
@@ -380,32 +459,87 @@ async function confirmLaunch() {
 .section-title {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
-  font-size: 13px;
-  font-weight: 600;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.title-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.main-title {
+  font-size: 14.5px;
+  font-weight: 700;
   color: #cdd6f4;
 }
 
 .sub-hint {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: normal;
   color: #6c7086;
 }
 
+.modal-filter-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(0, 0, 0, 0.25);
+  padding: 3px 6px;
+  border-radius: 8px;
+  border: 1px solid #313244;
+}
+
+.tab-btn {
+  background: none;
+  border: 1px solid transparent;
+  color: #a6adc8;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.tab-btn:hover {
+  color: #cdd6f4;
+}
+
+.tab-btn.active {
+  background: rgba(137, 180, 250, 0.15);
+  border-color: rgba(137, 180, 250, 0.4);
+  color: #89b4fa;
+  font-weight: 600;
+}
+
+.tab-btn.unauth.active {
+  background: rgba(248, 250, 252, 0.12);
+  border-color: rgba(248, 250, 252, 0.4);
+  color: #f8fafc;
+}
+
+.tab-btn.authed.active {
+  background: rgba(166, 227, 161, 0.15);
+  border-color: rgba(166, 227, 161, 0.45);
+  color: #a6e3a1;
+}
+
 .accounts-scroll {
-  max-height: 180px;
+  max-height: 270px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   padding-right: 4px;
 }
 
 .account-option {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
+  gap: 14px;
+  padding: 12px 16px;
   background: #1e1e2e;
   border: 1px solid #313244;
   border-radius: 10px;
@@ -424,13 +558,14 @@ async function confirmLaunch() {
 }
 
 .radio-circle {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   border: 2px solid #585b70;
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
 
 .account-option.selected .radio-circle {
@@ -438,8 +573,8 @@ async function confirmLaunch() {
 }
 
 .radio-dot {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   background: #89b4fa;
 }
@@ -448,28 +583,49 @@ async function confirmLaunch() {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 
 .acc-main-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .acc-email {
-  font-size: 13px;
+  font-size: 14.5px;
   color: #cdd6f4;
 }
 
 .acc-name {
-  font-size: 12px;
+  font-size: 13px;
   color: #a6adc8;
 }
 
+.badge-oauth {
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+.badge-oauth.unauth {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #e2e8f0;
+}
+
+.badge-oauth.authed {
+  background: rgba(16, 185, 129, 0.15);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  color: #34d399;
+}
+
 .badge-locked {
-  font-size: 11px;
-  padding: 1px 6px;
+  font-size: 11.5px;
+  padding: 2px 7px;
   background: rgba(249, 226, 175, 0.15);
   color: #f9e2af;
   border-radius: 4px;
@@ -482,9 +638,9 @@ async function confirmLaunch() {
 }
 
 .proxy-badge {
-  font-size: 11px;
+  font-size: 12px;
   border-radius: 4px;
-  padding: 1px 6px;
+  padding: 2px 8px;
 }
 
 .proxy-badge.has-proxy {
@@ -500,11 +656,11 @@ async function confirmLaunch() {
 .node-control-card {
   background: #11111b;
   border: 1px solid #313244;
-  border-radius: 10px;
-  padding: 12px 14px;
+  border-radius: 12px;
+  padding: 14px 18px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .node-control-header {
@@ -514,24 +670,24 @@ async function confirmLaunch() {
 }
 
 .ctrl-title {
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 600;
   color: #89b4fa;
 }
 
 .proxy-source {
-  font-size: 11px;
+  font-size: 12px;
   color: #6c7086;
 }
 
 .node-select-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .ctrl-label {
-  font-size: 12px;
+  font-size: 13px;
   color: #a6adc8;
   white-space: nowrap;
 }
@@ -541,14 +697,14 @@ async function confirmLaunch() {
   background: #1e1e2e;
   border: 1px solid #45475a;
   color: #cdd6f4;
-  padding: 5px 8px;
-  border-radius: 6px;
-  font-size: 12px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 13px;
   outline: none;
 }
 
 .node-lock-hint {
-  font-size: 11px;
+  font-size: 12px;
   color: #f9e2af;
   white-space: nowrap;
 }
@@ -558,15 +714,15 @@ async function confirmLaunch() {
   align-items: center;
   justify-content: space-between;
   background: rgba(255, 255, 255, 0.03);
-  padding: 6px 10px;
-  border-radius: 6px;
-  font-size: 11px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 12px;
 }
 
 .geo-item {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
 }
 
 .geo-label {
@@ -583,61 +739,61 @@ async function confirmLaunch() {
 }
 
 .empty-hint {
-  padding: 24px;
+  padding: 32px 24px;
   text-align: center;
-  color: #6c7086;
-  font-size: 13px;
+  color: #a6adc8;
+  font-size: 14px;
 }
 
 .security-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
+  gap: 10px;
   background: #11111b;
   border: 1px solid #313244;
-  border-radius: 10px;
-  padding: 12px;
+  border-radius: 12px;
+  padding: 14px 16px;
 }
 
 .sec-item {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: 10px;
 }
 
 .sec-icon {
-  font-size: 18px;
+  font-size: 22px;
 }
 
 .sec-title {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: #cdd6f4;
 }
 
 .sec-desc {
-  font-size: 10px;
+  font-size: 11px;
   color: #6c7086;
   margin-top: 2px;
 }
 
 .modal-footer {
-  padding: 16px 24px;
+  padding: 18px 28px;
   border-top: 1px solid #313244;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 12px;
+  gap: 14px;
   background: #181825;
 }
 
 .btn-cancel {
-  padding: 8px 18px;
+  padding: 10px 22px;
   background: #313244;
   color: #cdd6f4;
   border: none;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: 14px;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -646,12 +802,12 @@ async function confirmLaunch() {
 }
 
 .btn-launch {
-  padding: 8px 22px;
+  padding: 10px 26px;
   background: linear-gradient(135deg, #89b4fa, #b4befe);
   color: #11111b;
   border: none;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 600;
   cursor: pointer;
   box-shadow: 0 4px 15px rgba(137, 180, 250, 0.3);

@@ -36,6 +36,8 @@ function createMockAccount(partial: Partial<GoogleAccount>): GoogleAccount {
     created_at: partial.created_at || '2026-01-01T00:00:00Z',
     password_modified: false,
     twofa_modified: false,
+    oauth_authorized: partial.oauth_authorized ?? false,
+    oauth_authorized_at: partial.oauth_authorized_at ?? 0,
     deactivated_date: partial.deactivated_date || null,
   };
 }
@@ -121,5 +123,32 @@ test('sortAccounts by status prioritizes active over deactivated', () => {
   const sorted = sortAccounts(accounts, 'status');
   assert.equal(sorted[0].account_name, 'Acc2');
   assert.equal(sorted[1].account_name, 'Acc1');
+});
+
+test('oauth_authorized status flags and unauthenticated prioritization', () => {
+  const accounts: GoogleAccount[] = [
+    createMockAccount({ account_name: 'Authed 1', oauth_authorized: true, oauth_authorized_at: 1700000000 }),
+    createMockAccount({ account_name: 'Pending 1', oauth_authorized: false }),
+    createMockAccount({ account_name: 'Authed 2', oauth_authorized: true }),
+    createMockAccount({ account_name: 'Pending 2', oauth_authorized: false }),
+  ];
+
+  // Prioritize unauthenticated accounts to top
+  const prioritized = [...accounts].sort((a, b) => {
+    const aAuth = a.oauth_authorized ? 1 : 0;
+    const bAuth = b.oauth_authorized ? 1 : 0;
+    return aAuth - bAuth;
+  });
+
+  assert.equal(prioritized[0].oauth_authorized, false);
+  assert.equal(prioritized[1].oauth_authorized, false);
+  assert.equal(prioritized[2].oauth_authorized, true);
+  assert.equal(prioritized[3].oauth_authorized, true);
+
+  // Filter unauth vs authed
+  const unauth = accounts.filter((a) => !a.oauth_authorized);
+  const authed = accounts.filter((a) => a.oauth_authorized);
+  assert.equal(unauth.length, 2);
+  assert.equal(authed.length, 2);
 });
 

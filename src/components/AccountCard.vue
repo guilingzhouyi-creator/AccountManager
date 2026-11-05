@@ -71,6 +71,18 @@
           ● {{ usageInfo.status_label }}
         </span>
 
+        <!-- OAuth 认证状态指示与切换胶囊 -->
+        <button
+          type="button"
+          class="oauth-status-pill"
+          :class="{ 'is-authed': account.oauth_authorized }"
+          @click.stop="$emit('toggle-oauth', account)"
+          :title="account.oauth_authorized ? '已完成 Agy OAuth 认证 (点击切换状态)' : '尚未完成 Agy OAuth 认证 (点击标记已完成)'"
+        >
+          <span v-if="account.oauth_authorized">🛡️ OAuth 已认证</span>
+          <span v-else>⚪ 待认证</span>
+        </button>
+
         <!-- 代理节点绑定胶囊 -->
         <button
           type="button"
@@ -241,6 +253,7 @@ defineEmits<{
   (e: 'open-proxy', account: GoogleAccount): void;
   (e: 'filter-group', group: string): void;
   (e: 'toggle-select', id: string): void;
+  (e: 'toggle-oauth', account: GoogleAccount): void;
   (e: 'quick-update-group', accountId: string, newGroup: string): void;
   (e: 'open-group-manager'): void;
 }>();
@@ -671,6 +684,29 @@ function showToast(msg: string) {
 .usage-pill.green { background: rgba(16, 185, 129, 0.15); color: #34d399; }
 .usage-pill.gray { background: rgba(148, 163, 184, 0.15); color: #94a3b8; }
 .usage-pill.red { background: rgba(244, 63, 94, 0.15); color: #fb7185; }
+
+.oauth-status-pill {
+  background: rgba(255, 255, 255, 0.05);
+  color: #94a3b8;
+  border: 1px solid #334155;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 0.72rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  transition: all 0.15s ease;
+}
+.oauth-status-pill:hover {
+  filter: brightness(1.15);
+  border-color: #38bdf8;
+}
+.oauth-status-pill.is-authed {
+  background: rgba(16, 185, 129, 0.12);
+  color: #34d399;
+  border-color: rgba(16, 185, 129, 0.35);
+}
 
 .proxy-pill {
   background: rgba(56, 189, 248, 0.1);
