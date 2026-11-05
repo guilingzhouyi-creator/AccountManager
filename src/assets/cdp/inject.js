@@ -219,8 +219,14 @@
     // 5. WebRTC 深度防泄漏拦截（杜绝真实物理公网 IP 与局域网 IP 被 STUN 探测穿透）
     if (typeof window.RTCPeerConnection !== 'undefined') {
       const OrigPeerConnection = window.RTCPeerConnection;
+      const pcListenerMap = new WeakMap();
+      const rawOnIceCandidateMap = new WeakMap();
 
       const WrappedPeerConnection = function(configuration, constraints) {
+        if (!new.target) {
+          throw new TypeError("Failed to construct 'RTCPeerConnection': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
+        }
+
         // 如果网页传入 STUN/TURN 服务器，进行安全脱敏过滤
         let safeConfig = configuration;
         if (configuration && configuration.iceServers) {
@@ -230,44 +236,86 @@
         }
         const pc = new OrigPeerConnection(safeConfig, constraints);
 
-        // 劫持 addEventListener('icecandidate')
-        const origAddEventListener = pc.addEventListener.bind(pc);
-        pc.addEventListener = makeNative(function(type, listener, options) {
-          if (type === 'icecandidate') {
-            const wrappedListener = function(event) {
-              if (event && event.candidate) {
-                const rawCand = event.candidate.candidate || '';
-                // 阻断包含物理 IPv4 或 IPv6 的 ICE Candidate 泄露
-                if (/\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b/.test(rawCand) || /:[0-9a-fA-F:]{3,}/.test(rawCand)) {
-                  return;
-                }
+        // 劫持 addEventListener 与 removeEventListener
+        if (pc.addEventListener) {
+          const origAddEventListener = pc.addEventListener;
+          pc.addEventListener = makeMethod('addEventListener', origAddEventListener, function(type, listener, options) {
+            if (type === 'icecandidate' && typeof listener === 'function') {
+              let lMap = pcListenerMap.get(this);
+              if (!lMap) {
+                lMap = new WeakMap();
+                pcListenerMap.set(this, lMap);
               }
-              return listener.apply(this, arguments);
-            };
-            return origAddEventListener(type, wrappedListener, options);
-          }
-          return origAddEventListener(type, listener, options);
-        }, pc.addEventListener, 'addEventListener');
+              let wrapped = lMap.get(listener);
+              if (!wrapped) {
+                wrapped = function(event) {
+                  if (event && event.candidate) {
+                    const rawCand = event.candidate.candidate || '';
+                    if (/\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b/.test(rawCand) || /:[0-9a-fA-F:]{3,}/.test(rawCand)) {
+                      return;
+                    }
+                  }
+                  return listener.apply(this, arguments);
+                };
+                lMap.set(listener, wrapped);
+              }
+              return origAddEventListener.call(this, type, wrapped, options);
+            }
+            return origAddEventListener.call(this, type, listener, options);
+          });
+        }
 
-        // 劫持 onicecandidate 属性设置器
-        let _onicecandidate = null;
-        Object.defineProperty(pc, 'onicecandidate', {
-          get: makeGetter('onicecandidate', () => _onicecandidate),
-          set: (handler) => {
+        if (pc.removeEventListener) {
+          const origRemoveEventListener = pc.removeEventListener;
+          pc.removeEventListener = makeMethod('removeEventListener', origRemoveEventListener, function(type, listener, options) {
+            if (type === 'icecandidate' && typeof listener === 'function') {
+              const lMap = pcListenerMap.get(this);
+              const target = (lMap && lMap.get(listener)) || listener;
+              return origRemoveEventListener.call(this, type, target, options);
+            }
+            return origRemoveEventListener.call(this, type, listener, options);
+          });
+        }
+
+        // 劫持 onicecandidate 属性设置器 (通过 WeakMap 存储原始引用，彻底杜绝源码泄漏)
+        const origOnIceCandidateDesc = Object.getOwnPropertyDescriptor(OrigPeerConnection.prototype, 'onicecandidate')
+          || Object.getOwnPropertyDescriptor(pc, 'onicecandidate');
+
+        const onIceCandidateHolder = {
+          get onicecandidate() {
+            return rawOnIceCandidateMap.get(this) || null;
+          },
+          set onicecandidate(handler) {
             if (typeof handler === 'function') {
-              _onicecandidate = function(event) {
+              rawOnIceCandidateMap.set(this, handler);
+              const wrapped = function(event) {
                 if (event && event.candidate) {
                   const rawCand = event.candidate.candidate || '';
                   if (/\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b/.test(rawCand) || /:[0-9a-fA-F:]{3,}/.test(rawCand)) {
-                    return; // 发现真实 IP 候选者，直接拦截吞没
+                    return;
                   }
                 }
                 return handler.apply(this, arguments);
               };
+              if (origOnIceCandidateDesc && origOnIceCandidateDesc.set) {
+                origOnIceCandidateDesc.set.call(this, wrapped);
+              }
             } else {
-              _onicecandidate = null;
+              rawOnIceCandidateMap.delete(this);
+              if (origOnIceCandidateDesc && origOnIceCandidateDesc.set) {
+                origOnIceCandidateDesc.set.call(this, null);
+              }
             }
-          },
+          }
+        };
+
+        const onIceCandidateDesc = Object.getOwnPropertyDescriptor(onIceCandidateHolder, 'onicecandidate');
+        makeNative(onIceCandidateDesc.get, origOnIceCandidateDesc ? origOnIceCandidateDesc.get : null, 'get onicecandidate');
+        makeNative(onIceCandidateDesc.set, origOnIceCandidateDesc ? origOnIceCandidateDesc.set : null, 'set onicecandidate');
+
+        Object.defineProperty(pc, 'onicecandidate', {
+          get: onIceCandidateDesc.get,
+          set: onIceCandidateDesc.set,
           configurable: true,
           enumerable: true
         });
@@ -280,20 +328,22 @@
         };
 
         // 劫持 createOffer 返回的 SDP
-        const origCreateOffer = pc.createOffer.bind(pc);
-        pc.createOffer = makeMethod('createOffer', pc.createOffer, function(options) {
-          return origCreateOffer(options).then(offer => {
-            if (offer && offer.sdp) {
-              offer.sdp = cleanSdp(offer.sdp);
-            }
-            return offer;
+        if (pc.createOffer) {
+          const origCreateOffer = pc.createOffer;
+          pc.createOffer = makeMethod('createOffer', origCreateOffer, function(options) {
+            return origCreateOffer.call(this, options).then(offer => {
+              if (offer && offer.sdp) {
+                offer.sdp = cleanSdp(offer.sdp);
+              }
+              return offer;
+            });
           });
-        });
+        }
 
         if (pc.createAnswer) {
-          const origCreateAnswer = pc.createAnswer.bind(pc);
-          pc.createAnswer = makeMethod('createAnswer', pc.createAnswer, function(options) {
-            return origCreateAnswer(options).then(answer => {
+          const origCreateAnswer = pc.createAnswer;
+          pc.createAnswer = makeMethod('createAnswer', origCreateAnswer, function(options) {
+            return origCreateAnswer.call(this, options).then(answer => {
               if (answer && answer.sdp) {
                 answer.sdp = cleanSdp(answer.sdp);
               }
@@ -309,6 +359,7 @@
       try {
         OrigPeerConnection.prototype.constructor = WrappedPeerConnection;
       } catch (_) {}
+      Object.setPrototypeOf(WrappedPeerConnection, OrigPeerConnection);
       makeNative(WrappedPeerConnection, OrigPeerConnection, 'RTCPeerConnection');
       window.RTCPeerConnection = WrappedPeerConnection;
       if (window.webkitRTCPeerConnection) {
@@ -321,9 +372,10 @@
     const targetLocale = CFG.locale || "zh-TW";
     const targetLanguages = CFG.languages || ["zh-TW", "zh", "en-US", "en"];
 
+    const OrigDateTimeFormat = typeof Intl !== 'undefined' ? Intl.DateTimeFormat : null;
+
     // 对齐 Intl.DateTimeFormat
-    if (typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
-      const OrigDateTimeFormat = Intl.DateTimeFormat;
+    if (OrigDateTimeFormat) {
       Intl.DateTimeFormat = makeNative(function(locales, options) {
         const opts = Object.assign({}, options);
         if (!opts.timeZone) {
@@ -348,6 +400,118 @@
             res.locale = targetLocale;
           }
           return res;
+        }
+      );
+    }
+
+    // Windows 平台时区全链路对齐与 Date 裂痕修复 (SEC-07)
+    const getTimezoneOffsetFor = (date, tz) => {
+      try {
+        if (OrigDateTimeFormat) {
+          const formatter = new OrigDateTimeFormat('en-US', {
+            timeZone: tz,
+            year: 'numeric',
+            month: 'numeric',
+            day: 'numeric',
+            hour: 'numeric',
+            minute: 'numeric',
+            second: 'numeric',
+            hourCycle: 'h23'
+          });
+          if (typeof formatter.formatToParts === 'function') {
+            const parts = formatter.formatToParts(date);
+            const map = {};
+            for (let i = 0; i < parts.length; i++) {
+              map[parts[i].type] = parts[i].value;
+            }
+            const asUtc = Date.UTC(
+              parseInt(map.year, 10),
+              parseInt(map.month, 10) - 1,
+              parseInt(map.day, 10),
+              parseInt(map.hour, 10),
+              parseInt(map.minute, 10),
+              parseInt(map.second, 10)
+            );
+            return Math.round((date.getTime() - asUtc) / 60000);
+          }
+        }
+      } catch (_) {}
+      return 0;
+    };
+
+    const formatDateString = (date, tz, timeOnly) => {
+      try {
+        if (OrigDateTimeFormat) {
+          const formatter = new OrigDateTimeFormat('en-US', {
+            timeZone: tz,
+            weekday: 'short',
+            year: 'numeric',
+            month: 'short',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hourCycle: 'h23',
+            timeZoneName: 'long'
+          });
+          if (typeof formatter.formatToParts === 'function') {
+            const parts = formatter.formatToParts(date);
+            const map = {};
+            for (let i = 0; i < parts.length; i++) {
+              map[parts[i].type] = parts[i].value;
+            }
+            const offsetMin = getTimezoneOffsetFor(date, tz);
+            const sign = offsetMin <= 0 ? '+' : '-';
+            const absMin = Math.abs(offsetMin);
+            const hh = String(Math.floor(absMin / 60)).padStart(2, '0');
+            const mm = String(absMin % 60).padStart(2, '0');
+            const offsetStr = 'GMT' + sign + hh + mm;
+            const tzName = map.timeZoneName || tz;
+            const timeStr = map.hour + ':' + map.minute + ':' + map.second + ' ' + offsetStr + ' (' + tzName + ')';
+            if (timeOnly) {
+              return timeStr;
+            }
+            return map.weekday + ' ' + map.month + ' ' + map.day + ' ' + map.year + ' ' + timeStr;
+          }
+        }
+      } catch (_) {}
+      return timeOnly ? origToTimeString.call(date) : origToString.call(date);
+    };
+
+    if (typeof Date !== 'undefined' && Date.prototype) {
+      const origGetTimezoneOffset = Date.prototype.getTimezoneOffset;
+      const origToString = Date.prototype.toString;
+      const origToTimeString = Date.prototype.toTimeString;
+
+      Date.prototype.getTimezoneOffset = makeMethod(
+        'getTimezoneOffset',
+        origGetTimezoneOffset,
+        function() {
+          const orig = origGetTimezoneOffset.call(this);
+          if (isNaN(orig)) return orig;
+          return getTimezoneOffsetFor(this, targetTz);
+        }
+      );
+
+      Date.prototype.toString = makeMethod(
+        'toString',
+        origToString,
+        function() {
+          if (isNaN(this.getTime())) {
+            return origToString.call(this);
+          }
+          return formatDateString(this, targetTz, false);
+        }
+      );
+
+      Date.prototype.toTimeString = makeMethod(
+        'toTimeString',
+        origToTimeString,
+        function() {
+          if (isNaN(this.getTime())) {
+            return origToTimeString.call(this);
+          }
+          return formatDateString(this, targetTz, true);
         }
       );
     }

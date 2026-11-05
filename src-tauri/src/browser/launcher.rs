@@ -50,25 +50,69 @@ pub fn get_target_url(account_type: &str) -> &'static str {
     }
 }
 
+/// 解析 Linux 系统下的宿主浏览器数据目录（支持 google-chrome、chromium 与 microsoft-edge）
+pub fn resolve_linux_user_data(
+    home: &Path,
+    xdg_config: Option<&Path>,
+    is_edge: bool,
+    is_chrome: bool,
+) -> Option<PathBuf> {
+    let config_dir = xdg_config
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".config"));
+
+    if is_edge {
+        return Some(config_dir.join("microsoft-edge"));
+    }
+    if is_chrome {
+        let google_chrome = config_dir.join("google-chrome");
+        if google_chrome.exists() {
+            return Some(google_chrome);
+        }
+        let chromium = config_dir.join("chromium");
+        if chromium.exists() {
+            return Some(chromium);
+        }
+        return Some(google_chrome);
+    }
+    None
+}
+
 fn detect_host_user_data(is_edge: bool, is_chrome: bool) -> Option<PathBuf> {
-    if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
-        let base = PathBuf::from(local_app);
-        if is_edge {
-            return Some(base.join("Microsoft").join("Edge").join("User Data"));
-        }
-        if is_chrome {
-            return Some(base.join("Google").join("Chrome").join("User Data"));
-        }
-    }
-    if let Ok(home) = std::env::var("HOME") {
-        let app_support = PathBuf::from(home).join("Library").join("Application Support");
-        if is_edge {
-            return Some(app_support.join("Microsoft Edge"));
-        }
-        if is_chrome {
-            return Some(app_support.join("Google").join("Chrome"));
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+            let base = PathBuf::from(local_app);
+            if is_edge {
+                return Some(base.join("Microsoft").join("Edge").join("User Data"));
+            }
+            if is_chrome {
+                return Some(base.join("Google").join("Chrome").join("User Data"));
+            }
         }
     }
+
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(home) = std::env::var("HOME") {
+            let app_support = PathBuf::from(home).join("Library").join("Application Support");
+            if is_edge {
+                return Some(app_support.join("Microsoft Edge"));
+            }
+            if is_chrome {
+                return Some(app_support.join("Google").join("Chrome"));
+            }
+        }
+    }
+
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        if let Ok(home) = std::env::var("HOME") {
+            let xdg = std::env::var("XDG_CONFIG_HOME").ok().map(PathBuf::from);
+            return resolve_linux_user_data(Path::new(&home), xdg.as_deref(), is_edge, is_chrome);
+        }
+    }
+
     None
 }
 
@@ -231,8 +275,8 @@ pub fn build_browser_launch_args_with_url_and_geo(
     if !fp.proxy.is_empty() {
         let proxy_server = &fp.proxy;
         args.push(format!("--proxy-server={proxy_server}"));
-        // 代理回环与绕行规则规范化 (SEC-06)：明确标准写法，确保本地 OAuth 回调直连穿透
-        args.push("--proxy-bypass-list=127.0.0.1;localhost;*.local;<local>".to_string());
+        // 代理回环与绕行规则规范化 (SEC-06)：明确标准写法，确保本地 OAuth 回调直连穿透 (含 IPv6 回环)
+        args.push("--proxy-bypass-list=127.0.0.1;[::1];localhost;*.local;<local>".to_string());
     }
 
     let tz = &geo.timezone;
@@ -495,8 +539,11 @@ pub fn launch_account_browser_with_url(
     }
 
     // 启动前联动：若账号指定了代理节点，自动尝试将本地 Clash 策略组对齐切换至目标节点
-    if !effective_acc.proxy_node.trim().is_empty() {
+    // 关键加固：若检测到同端口节点冲突，主动跳过/阻断自动切换，保全后台在线账号的会话连接，防范封号与 IP 漂移
+    if collision_warning.is_none() && !effective_acc.proxy_node.trim().is_empty() {
         let _ = crate::proxy::execute_switch_clash_node_auto(&effective_acc.proxy_node);
+    } else if collision_warning.is_some() && !effective_acc.proxy_node.trim().is_empty() {
+        log_warn!("[BROWSER] ⚠️ 检测到代理端口冲突，已主动阻断 Clash 节点切换，保全后台在线账号连接");
     }
 
     let mut cmd = std::process::Command::new(&exe);
@@ -567,7 +614,7 @@ mod tests {
         assert!(args.iter().any(|a| a == "--enable-features=WebRtcHideLocalIpsWithMdns"));
         assert!(!args.iter().any(|a| a.contains("disable-features=WebRtcHideLocalIpsWithMdns")));
         assert!(args.iter().any(|a| a == "--proxy-server=http://127.0.0.1:7890"));
-        assert!(args.iter().any(|a| a == "--proxy-bypass-list=127.0.0.1;localhost;*.local;<local>"));
+        assert!(args.iter().any(|a| a == "--proxy-bypass-list=127.0.0.1;[::1];localhost;*.local;<local>"));
         assert!(!args.iter().any(|a| a.starts_with("--host-resolver-rules=")));
         assert!(args.last().unwrap().starts_with("https://accounts.google.com/"));
     }
@@ -591,7 +638,7 @@ mod tests {
         assert!(args.last().unwrap().starts_with("https://accounts.google.com/o/oauth2/v2/auth"));
         assert!(args.last().unwrap().contains("hl=en-US"));
         assert!(args.iter().any(|a| a == "--proxy-server=http://127.0.0.1:8330"));
-        assert!(args.iter().any(|a| a == "--proxy-bypass-list=127.0.0.1;localhost;*.local;<local>"));
+        assert!(args.iter().any(|a| a == "--proxy-bypass-list=127.0.0.1;[::1];localhost;*.local;<local>"));
         assert!(args.iter().any(|a| a == "--timezone=America/Los_Angeles"));
         assert!(args.iter().any(|a| a == "--lang=en-US"));
     }
@@ -675,5 +722,29 @@ mod tests {
         assert!(!dst_msa_wal.exists());
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_resolve_linux_user_data() {
+        let uid = uuid::Uuid::new_v4();
+        let temp_home = std::env::temp_dir().join(format!("test_linux_home_{uid}"));
+        let config_dir = temp_home.join(".config");
+        std::fs::create_dir_all(&config_dir).unwrap();
+
+        // Edge 规范路径
+        let edge = resolve_linux_user_data(&temp_home, None, true, false);
+        assert_eq!(edge, Some(config_dir.join("microsoft-edge")));
+
+        // 默认 Chrome 路径
+        let chrome_default = resolve_linux_user_data(&temp_home, None, false, true);
+        assert_eq!(chrome_default, Some(config_dir.join("google-chrome")));
+
+        // 模拟 chromium 存在但 google-chrome 不存在
+        let chromium_dir = config_dir.join("chromium");
+        std::fs::create_dir_all(&chromium_dir).unwrap();
+        let chrome_fallback = resolve_linux_user_data(&temp_home, None, false, true);
+        assert_eq!(chrome_fallback, Some(chromium_dir));
+
+        let _ = std::fs::remove_dir_all(&temp_home);
     }
 }

@@ -1,7 +1,7 @@
 {
   "version": "1.2.0",
   "granularity": "id",
-  "timestamp": "2026-11-05T12:18:32.501Z",
+  "timestamp": "2026-11-05T14:46:45.182Z",
   "issues": [
     "hygiene:HYG-TRL-001:scripts/auto-review.mjs:1",
     "governance:GOV-PRF-004:scripts/auto-review.mjs:33",
@@ -236,26 +236,26 @@
     "constants:hardcoded-string:src-tauri/src/browser/geo.rs:162",
     "comments:CMT-DOC-001:src-tauri/src/browser/geo.rs:181",
     "constants:hardcoded-string:src-tauri/src/browser/geo.rs:195",
-    "constants:duplicate-literal:src-tauri/src/browser/launcher.rs:60",
-    "constants:duplicate-literal:src-tauri/src/browser/launcher.rs:88",
-    "comments:CMT-WID-001:src-tauri/src/browser/launcher.rs:111",
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:130",
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:138",
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:147",
-    "complexity:high-complexity:src-tauri/src/browser/launcher.rs:147",
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:247",
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:251",
-    "hygiene:HYG-CLN-001:src-tauri/src/browser/launcher.rs:266",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:315",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:317",
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:417",
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:421",
-    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:559",
-    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:587",
-    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:588",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:601",
-    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:642",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:654",
+    "constants:duplicate-literal:src-tauri/src/browser/launcher.rs:90",
+    "constants:duplicate-literal:src-tauri/src/browser/launcher.rs:132",
+    "comments:CMT-WID-001:src-tauri/src/browser/launcher.rs:155",
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:174",
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:182",
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:191",
+    "complexity:high-complexity:src-tauri/src/browser/launcher.rs:191",
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:291",
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:295",
+    "hygiene:HYG-CLN-001:src-tauri/src/browser/launcher.rs:310",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:359",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:361",
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:461",
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:465",
+    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:606",
+    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:634",
+    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:635",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:648",
+    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:689",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:701",
     "hygiene:HYG-TRL-001:src-tauri/src/browser/mod.rs:1",
     "comments:CMT-WID-001:src-tauri/src/browser/mod.rs:12",
     "hygiene:HYG-TRL-001:src-tauri/src/commands.rs:1",
@@ -1532,64 +1532,64 @@
     "constants:hardcoded-string:src-tauri/src/browser/geo.rs:195": {
       "warning": 1
     },
-    "constants:duplicate-literal:src-tauri/src/browser/launcher.rs:60": {
+    "constants:duplicate-literal:src-tauri/src/browser/launcher.rs:90": {
       "warning": 1
     },
-    "constants:duplicate-literal:src-tauri/src/browser/launcher.rs:88": {
+    "constants:duplicate-literal:src-tauri/src/browser/launcher.rs:132": {
       "warning": 1
     },
-    "comments:CMT-WID-001:src-tauri/src/browser/launcher.rs:111": {
+    "comments:CMT-WID-001:src-tauri/src/browser/launcher.rs:155": {
       "warning": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:130": {
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:174": {
       "info": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:138": {
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:182": {
       "info": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:147": {
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:191": {
       "info": 1
     },
-    "complexity:high-complexity:src-tauri/src/browser/launcher.rs:147": {
+    "complexity:high-complexity:src-tauri/src/browser/launcher.rs:191": {
       "warning": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:247": {
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:291": {
       "info": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:251": {
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:295": {
       "info": 1
     },
-    "hygiene:HYG-CLN-001:src-tauri/src/browser/launcher.rs:266": {
+    "hygiene:HYG-CLN-001:src-tauri/src/browser/launcher.rs:310": {
       "warning": 1
     },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:315": {
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:359": {
       "warning": 1
     },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:317": {
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:361": {
       "warning": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:417": {
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:461": {
       "info": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:421": {
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:465": {
       "info": 1
     },
-    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:559": {
+    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:606": {
       "warning": 1
     },
-    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:587": {
+    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:634": {
       "warning": 1
     },
-    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:588": {
+    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:635": {
       "warning": 1
     },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:601": {
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:648": {
       "warning": 1
     },
-    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:642": {
+    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:689": {
       "warning": 1
     },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:654": {
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:701": {
       "warning": 1
     },
     "hygiene:HYG-TRL-001:src-tauri/src/browser/mod.rs:1": {

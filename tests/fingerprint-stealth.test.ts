@@ -33,6 +33,8 @@ test('inject.js stealth hardening and prototype protection', () => {
   const sandbox: Record<string, any> = {
     window: {},
     console,
+    Intl,
+    Date,
   };
   sandbox.window = sandbox;
 
@@ -59,14 +61,18 @@ test('inject.js stealth hardening and prototype protection', () => {
       }
     }
     class MockRTCPeerConnection {
+      static generateCertificate(keygenAlgorithm) {
+        return Promise.resolve({ keygenAlgorithm });
+      }
       addEventListener(_type, _fn) {}
+      removeEventListener(_type, _fn) {}
       createOffer() {
         return Promise.resolve({ sdp: 'mock-sdp' });
       }
     }
-    class MockDateTimeFormat {
-      resolvedOptions() {
-        return { timeZone: 'UTC', locale: 'en-US' };
+    class MockDateTimeFormat extends Intl.DateTimeFormat {
+      constructor(locales, options) {
+        super(locales, options);
       }
     }
 
@@ -207,4 +213,89 @@ test('inject.js stealth hardening and prototype protection', () => {
   );
   assert.equal(vmGlobal.screen.width, 1920);
   assert.equal(vmGlobal.screen.height, 1080);
+
+  // 10. Assert WebRTC onicecandidate handler integrity & source anti-leakage
+  const testCandidateHandler = function customIceHandler(event: any) {
+    return event?.candidate;
+  };
+  pcInstance.onicecandidate = testCandidateHandler;
+  assert.equal(
+    pcInstance.onicecandidate,
+    testCandidateHandler,
+    'pc.onicecandidate must strictly equal the user-provided handler reference'
+  );
+  assert.equal(
+    pcInstance.onicecandidate.toString(),
+    testCandidateHandler.toString(),
+    'pc.onicecandidate.toString() must match the original handler source without internal closure leakage'
+  );
+  assert.ok(
+    !pcInstance.onicecandidate.toString().includes('脱敏') &&
+    !pcInstance.onicecandidate.toString().includes('拦截吞没') &&
+    !pcInstance.onicecandidate.toString().includes('safeConfig'),
+    'pc.onicecandidate.toString() must never contain internal comments or desensitization logic'
+  );
+
+  // 11. Assert pc.addEventListener / removeEventListener method contract
+  assert.equal(
+    'prototype' in pcInstance.addEventListener,
+    false,
+    'pc.addEventListener must not expose prototype property'
+  );
+  assert.equal(
+    'prototype' in pcInstance.removeEventListener,
+    false,
+    'pc.removeEventListener must not expose prototype property'
+  );
+  assert.match(
+    pcInstance.addEventListener.toString(),
+    /function addEventListener\(\)\s*\{\s*\[native code\]\s*\}/
+  );
+  assert.match(
+    pcInstance.removeEventListener.toString(),
+    /function removeEventListener\(\)\s*\{\s*\[native code\]\s*\}/
+  );
+
+  // 12. Assert RTCPeerConnection static inheritance & constructor contract
+  assert.equal(
+    typeof vmGlobal.RTCPeerConnection.generateCertificate,
+    'function',
+    'RTCPeerConnection must inherit static generateCertificate method'
+  );
+  assert.throws(
+    () => {
+      // @ts-expect-error - testing call without new
+      vmGlobal.RTCPeerConnection();
+    },
+    {
+      name: 'TypeError',
+      message: /Failed to construct 'RTCPeerConnection'/,
+    },
+    'Calling RTCPeerConnection without new must throw WebIDL spec TypeError'
+  );
+
+  // 13. Assert Date prototype timezone alignment (Windows anti-deviation)
+  const testDate = new vmGlobal.Date();
+  assert.equal(
+    testDate.getTimezoneOffset(),
+    -480,
+    'Date.prototype.getTimezoneOffset must align with Asia/Taipei (-480)'
+  );
+  assert.ok(
+    testDate.toString().includes('GMT+0800'),
+    'Date.prototype.toString must contain target timezone offset string GMT+0800'
+  );
+  assert.ok(
+    testDate.toTimeString().includes('GMT+0800'),
+    'Date.prototype.toTimeString must contain target timezone offset string GMT+0800'
+  );
+  assert.match(
+    vmGlobal.Date.prototype.getTimezoneOffset.toString(),
+    /function getTimezoneOffset\(\)\s*\{\s*\[native code\]\s*\}/
+  );
+  assert.equal(
+    'prototype' in vmGlobal.Date.prototype.getTimezoneOffset,
+    false,
+    'Date.prototype.getTimezoneOffset must not expose prototype property'
+  );
 });

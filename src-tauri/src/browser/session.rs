@@ -155,7 +155,7 @@ pub fn detect_proxy_port_collision(
                 let other_email = &session.account_email;
                 let other_pid = session.pid;
                 return Some(format!(
-                    "⚠️ 代理端口冲突预警: 代理端口 {port} 当前已被活跃账号 {other_email} (PID: {other_pid}, 节点: '{other_node}') 占用。本次为账号 {current_account_email} 切换至节点 '{node}'，将导致后台在线账号产生 IP 漂移并面临风控风险！"
+                    "⚠️ 代理端口冲突保护: 代理端口 {port} 当前已被活跃账号 {other_email} (PID: {other_pid}, 节点: '{other_node}') 占用。已阻断节点切换，避免活跃账号发生 IP 漂移（账号: {current_account_email}, 目标节点: '{node}'）！"
                 ));
             }
         }
@@ -262,6 +262,7 @@ mod tests {
         assert!(warn_text.contains("7890"));
         assert!(warn_text.contains("alice@gmail.com"));
         assert!(warn_text.contains("bob@gmail.com"));
+        assert!(warn_text.contains("已阻断节点切换，避免活跃账号发生 IP 漂移"));
 
         // 相同端口 + 相同节点 -> 正常通过，无碰撞警告
         let no_warn = detect_proxy_port_collision(
