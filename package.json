@@ -1,7 +1,7 @@
 {
   "name": "google-account-manager-ui",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -21,6 +21,11 @@
     "remote:sync": "node scripts/remote-verify.mjs sync",
     "remote:test": "node scripts/remote-verify.mjs test",
     "remote:verify": "node scripts/remote-verify.mjs all",
+    "version:check": "node scripts/version-tracker.mjs check",
+    "version:bump": "node scripts/version-tracker.mjs bump patch",
+    "version:bump:minor": "node scripts/version-tracker.mjs bump minor",
+    "version:bump:major": "node scripts/version-tracker.mjs bump major",
+    "version:status": "node scripts/version-tracker.mjs status",
     "tauri": "tauri"
   },
   "dependencies": {

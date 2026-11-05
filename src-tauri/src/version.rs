@@ -134,7 +134,7 @@ mod tests {
     #[test]
     fn test_formatted_version() {
         let fv = get_formatted_version();
-        assert!(fv.starts_with("v0.1.0"));
+        assert!(fv.starts_with(&format!("v{}", env!("CARGO_PKG_VERSION"))));
         #[cfg(target_os = "windows")]
         assert!(fv.ends_with('w'));
         #[cfg(target_os = "macos")]
@@ -161,7 +161,7 @@ mod tests {
     #[test]
     fn test_version_info_structure() {
         let info = get_version_info();
-        assert_eq!(info.version, "0.1.0");
+        assert_eq!(info.version, env!("CARGO_PKG_VERSION"));
         assert_eq!(info.platform_suffix, get_platform_suffix());
         assert_eq!(info.container_version, 1);
         assert_eq!(info.vault_schema_version, 2);

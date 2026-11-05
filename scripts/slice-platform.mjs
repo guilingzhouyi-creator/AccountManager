@@ -39,6 +39,15 @@ const EXCLUDE_NAMES = new Set([
   'Thumbs.db'
 ]);
 
+function getAppVersion() {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf-8'));
+    return pkg.version || '0.1.0';
+  } catch {
+    return '0.1.0';
+  }
+}
+
 function copyDirRecursive(src, dest) {
   if (!fs.existsSync(src)) return;
   fs.mkdirSync(dest, { recursive: true });
@@ -59,8 +68,9 @@ function copyDirRecursive(src, dest) {
 }
 
 function sliceForWindows(outDir) {
+  const appVersion = getAppVersion();
   console.log(`\n========================================`);
-  console.log(`🚀 开始切分 Windows 构建源码包...`);
+  console.log(`🚀 开始切分 Windows 构建源码包 (v${appVersion}w)...`);
   console.log(`输出目标: ${outDir}`);
   console.log(`========================================`);
 
@@ -114,7 +124,7 @@ function sliceForWindows(outDir) {
   const winPkgJson = {
     name: "google-account-manager-ui-windows",
     private: true,
-    version: "0.1.0",
+    version: appVersion,
     type: "module",
     scripts: {
       "dev": "vite",
@@ -142,7 +152,7 @@ function sliceForWindows(outDir) {
   // 4. 生成专属 Windows Cargo.toml
   const winCargoToml = `[package]
 name = "google-account-manager-windows"
-version = "0.1.0"
+version = "${appVersion}"
 edition = "2021"
 default-run = "GoogleAccountManager-w"
 
@@ -189,7 +199,7 @@ tauri-winres = "0.3"
   const winTauriConf = {
     "$schema": "https://schema.tauri.app/config/2",
     "productName": "GoogleAccountManager-w",
-    "version": "0.1.0",
+    "version": appVersion,
     "identifier": "com.local.googleaccountmanager.windows",
     "build": {
       "frontendDist": "../dist"
@@ -227,7 +237,7 @@ tauri-winres = "0.3"
   const manifest = {
     targetPlatform: "windows",
     platformSuffix: "w",
-    expectedVersion: "v0.1.0w",
+    expectedVersion: `v${appVersion}w`,
     binaries: [
       { name: "GoogleAccountManager-w", file: "GoogleAccountManager-w.exe", type: "core" },
       { name: "Google-Account-Manager-w", file: "Google-Account-Manager-w.exe", type: "standalone" }
@@ -241,7 +251,7 @@ tauri-winres = "0.3"
 本目录由主代码仓库平台切分引擎自动生成，为专供 Windows 平台编译与封装的纯净构建源码。
 
 ## 产物命名与规范
-- 规范化版本号: \`v0.1.0w\`
+- 规范化版本号: \`v${appVersion}w\`
 - 核心图形应用: \`GoogleAccountManager-w.exe\`
 - 免安装独立启动器: \`Google-Account-Manager-w.exe\`
 
@@ -259,8 +269,9 @@ npm run pack
 }
 
 function sliceForMacOS(outDir) {
+  const appVersion = getAppVersion();
   console.log(`\n========================================`);
-  console.log(`🍏 开始切分 macOS 构建源码包...`);
+  console.log(`🍏 开始切分 macOS 构建源码包 (v${appVersion}m)...`);
   console.log(`输出目标: ${outDir}`);
   console.log(`========================================`);
 
@@ -300,7 +311,7 @@ function sliceForMacOS(outDir) {
   const macPkgJson = {
     name: "google-account-manager-ui-macos",
     private: true,
-    version: "0.1.0",
+    version: appVersion,
     type: "module",
     scripts: {
       "dev": "vite",
@@ -328,7 +339,7 @@ function sliceForMacOS(outDir) {
   // 4. 生成专属 macOS Cargo.toml (彻底移除 winreg 和 tauri-winres)
   const macCargoToml = `[package]
 name = "google-account-manager-macos"
-version = "0.1.0"
+version = "${appVersion}"
 edition = "2021"
 default-run = "GoogleAccountManager-m"
 
@@ -457,7 +468,7 @@ fn main() {
   const macTauriConf = {
     "$schema": "https://schema.tauri.app/config/2",
     "productName": "GoogleAccountManager-m",
-    "version": "0.1.0",
+    "version": appVersion,
     "identifier": "com.local.googleaccountmanager.macos",
     "build": {
       "frontendDist": "../dist"
@@ -498,7 +509,7 @@ fn main() {
   const manifest = {
     targetPlatform: "macos",
     platformSuffix: "m",
-    expectedVersion: "v0.1.0m",
+    expectedVersion: `v${appVersion}m`,
     binaries: [
       { name: "GoogleAccountManager-m", file: "GoogleAccountManager-m", type: "core" },
       { name: "Google-Account-Manager-m", file: "Google-Account-Manager-m", type: "standalone" }
@@ -512,7 +523,7 @@ fn main() {
 本目录由主代码仓库平台切分引擎自动生成，为专供 macOS 平台编译与封装的纯净构建源码。已完全剥离所有 Windows 依赖（如 winreg、tauri-winres 等）。
 
 ## 产物命名与规范
-- 规范化版本号: \`v0.1.0m\`
+- 规范化版本号: \`v${appVersion}m\`
 - 核心图形应用: \`GoogleAccountManager-m\` (或 \`GoogleAccountManager-m.app\`)
 - 终端与独立启动器: \`Google-Account-Manager-m\`
 

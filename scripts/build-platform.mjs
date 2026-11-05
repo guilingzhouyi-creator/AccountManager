@@ -24,6 +24,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { checkVersionOverlap, formatOverlapWarning, recordBuild } from './version-tracker.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -130,6 +131,21 @@ function generateWindowsHelperFiles(targetDir, version) {
 
 function buildWindows() {
   const version = getAppVersion();
+  const allowOverlap = process.argv.includes('--allow-overlap') || process.argv.includes('--force');
+
+  // 版本追踪系统：检查本次构建是否与历史产物版本重叠
+  const collision = checkVersionOverlap(PLATFORM_WINDOWS, version);
+  if (collision.hasOverlap) {
+    console.warn(formatOverlapWarning(collision));
+    if (!allowOverlap) {
+      console.error(`\n❌ [构建中断] 版本号重叠保护生效：当前待构建版本 v${version} 与上次已发布产物版本相同！`);
+      console.error(`请执行「npm run version:bump」自增版本号，或使用「npm run build:w -- --allow-overlap」强制覆盖。\n`);
+      process.exit(1);
+    } else {
+      console.log(`⚠️ 已显式声明 --allow-overlap，允许同版本覆盖历史构建。\n`);
+    }
+  }
+
   console.log(`\n========================================`);
   console.log(`🔨 [Windows] 开始全自动生产级构建、封装与安装包打包 (v${version}w)...`);
   console.log(`========================================`);
@@ -247,6 +263,9 @@ function buildWindows() {
   };
   fs.writeFileSync(path.join(releaseDist, 'RELEASE_INFO.json'), JSON.stringify(info, null, 2), UTF8_ENCODING);
 
+  // 记录至版本追踪全局台账
+  recordBuild(PLATFORM_WINDOWS, version, allReleaseFiles);
+
   // 快速执行验证
   const standaloneExe = path.join(releaseDist, 'Google-Account-Manager-w.exe');
   if (fs.existsSync(standaloneExe)) {
@@ -273,6 +292,21 @@ function buildWindows() {
 
 function buildMacOSNative() {
   const version = getAppVersion();
+  const allowOverlap = process.argv.includes('--allow-overlap') || process.argv.includes('--force');
+
+  // 版本追踪系统：检查本次构建是否与历史产物版本重叠
+  const collision = checkVersionOverlap(PLATFORM_MACOS, version);
+  if (collision.hasOverlap) {
+    console.warn(formatOverlapWarning(collision));
+    if (!allowOverlap) {
+      console.error(`\n❌ [构建中断] 版本号重叠保护生效：当前待构建版本 v${version} 与上次已发布产物版本相同！`);
+      console.error(`请执行「npm run version:bump」自增版本号，或使用「npm run build:m -- --allow-overlap」强制覆盖。\n`);
+      process.exit(1);
+    } else {
+      console.log(`⚠️ 已显式声明 --allow-overlap，允许同版本覆盖历史构建。\n`);
+    }
+  }
+
   console.log(`\n========================================`);
   console.log(`🍏 [macOS] 本地原生环境全自动双架构编译与打包 (v${version}m)...`);
   console.log(`========================================`);
@@ -364,6 +398,10 @@ function buildMacOSNative() {
     `${getSha256(tarballPath)}  Google-Account-Manager-m.tar.gz`
   ];
   fs.writeFileSync(path.join(releaseDist, 'SHA256SUMS.txt'), shaLines.join('\n') + '\n', UTF8_ENCODING);
+
+  // 记录至版本追踪全局台账
+  const macFiles = fs.readdirSync(releaseDist).filter(f => f !== 'SHA256SUMS.txt' && !f.endsWith('.json'));
+  recordBuild(PLATFORM_MACOS, version, macFiles);
 
   console.log(`\n🎉 macOS 本地原生封装大功告成！归档目录: ${releaseDist}`);
 }
