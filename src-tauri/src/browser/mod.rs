@@ -17,8 +17,11 @@ pub mod detector;
 pub mod fingerprint;
 pub mod geo;
 pub mod launcher;
+pub mod session;
 
 pub use detector::*;
 pub use fingerprint::*;
 pub use geo::*;
 pub use launcher::*;
+pub use session::*;
+

@@ -130,6 +130,7 @@ export interface LaunchResult {
   profile_code: string;
   target_url: string;
   error?: string;
+  warning?: string;
 }
 
 export type ViewMode = 'compact' | 'full' | 'table';
@@ -149,4 +150,3 @@ export interface UsageInfo {
   status_label: string;
   color: string;
 }
-

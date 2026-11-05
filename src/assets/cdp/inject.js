@@ -16,67 +16,204 @@
   };
 
   try {
-    // 1. 硬件指纹防护
-    Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => CFG.cpu, configurable: true });
-    Object.defineProperty(navigator, 'deviceMemory', { get: () => CFG.memory, configurable: true });
-    Object.defineProperty(navigator, 'webdriver', { get: () => false, configurable: true });
+    // 0. Native Code 伪装包装器：防止检测引擎识别出 JS 篡改源码 (SEC-04, SEC-05)
+    const nativeFunctionMap = new WeakMap();
+    const origFunctionToString = Function.prototype.toString;
 
-    if (window.screen) {
-      Object.defineProperty(window.screen, 'width', { get: () => CFG.screenW, configurable: true });
-      Object.defineProperty(window.screen, 'height', { get: () => CFG.screenH, configurable: true });
-      Object.defineProperty(window.screen, 'availWidth', { get: () => CFG.screenW, configurable: true });
-      Object.defineProperty(window.screen, 'availHeight', { get: () => CFG.screenH - 40, configurable: true });
+    const proxyHolder = {
+      toString() {
+        if (typeof this === 'function' && nativeFunctionMap.has(this)) {
+          return nativeFunctionMap.get(this);
+        }
+        return origFunctionToString.call(this);
+      }
+    };
+    const fakeToString = proxyHolder.toString;
+    nativeFunctionMap.set(fakeToString, 'function toString() { [native code] }');
+
+    try {
+      Object.defineProperty(Function.prototype, 'toString', {
+        value: fakeToString,
+        writable: true,
+        enumerable: false,
+        configurable: true,
+      });
+    } catch (_) {}
+
+    const makeNative = (fn, origFn, customName) => {
+      if (typeof fn !== 'function') return fn;
+      const name = customName || (origFn ? origFn.name : fn.name) || '';
+      const nativeStr = `function ${name}() { [native code] }`;
+      nativeFunctionMap.set(fn, nativeStr);
+      try {
+        Object.defineProperty(fn, 'name', { value: name, configurable: true });
+      } catch (_) {}
+      if (origFn && typeof origFn.length === 'number') {
+        try {
+          Object.defineProperty(fn, 'length', { value: origFn.length, configurable: true });
+        } catch (_) {}
+      }
+      return fn;
+    };
+
+    const makeGetter = (prop, getterFn) => {
+      const holder = {
+        get [prop]() {
+          return getterFn.apply(this);
+        }
+      };
+      const getter = Object.getOwnPropertyDescriptor(holder, prop).get;
+      return makeNative(getter, null, `get ${prop}`);
+    };
+
+    const makeMethod = (name, origFn, fn) => {
+      const holder = {
+        [name](...args) {
+          return fn.apply(this, args);
+        }
+      };
+      const method = holder[name];
+      return makeNative(method, origFn, name);
+    };
+
+    // 1. 硬件指纹防护与原型链伪装 (修复 navigator.hasOwnProperty('webdriver') 泄露反爬缺陷)
+    const navProto = (typeof navigator !== 'undefined' &&
+      (Object.getPrototypeOf(navigator) ||
+        (typeof Navigator !== 'undefined' && Navigator.prototype))) || null;
+
+    const defineNavGetter = (prop, getterFn) => {
+      const getter = makeGetter(prop, getterFn);
+      if (navProto) {
+        try {
+          delete navigator[prop];
+        } catch (_) {}
+        try {
+          delete navProto[prop];
+        } catch (_) {}
+        Object.defineProperty(navProto, prop, {
+          get: getter,
+          set: undefined,
+          enumerable: true,
+          configurable: true,
+        });
+      } else if (typeof navigator !== 'undefined') {
+        Object.defineProperty(navigator, prop, {
+          get: getter,
+          set: undefined,
+          enumerable: true,
+          configurable: true,
+        });
+      }
+    };
+
+    defineNavGetter('hardwareConcurrency', () => CFG.cpu);
+    defineNavGetter('deviceMemory', () => CFG.memory);
+    defineNavGetter('webdriver', () => false);
+
+    const screenProto = (typeof screen !== 'undefined' &&
+      (Object.getPrototypeOf(screen) ||
+        (typeof Screen !== 'undefined' && Screen.prototype))) ||
+      (typeof window !== 'undefined' && window.screen && Object.getPrototypeOf(window.screen)) ||
+      null;
+
+    const defineScreenGetter = (prop, getterFn) => {
+      const getter = makeGetter(prop, getterFn);
+      if (screenProto) {
+        if (typeof screen !== 'undefined') {
+          try { delete screen[prop]; } catch (_) {}
+        }
+        if (typeof window !== 'undefined' && window.screen) {
+          try { delete window.screen[prop]; } catch (_) {}
+        }
+        Object.defineProperty(screenProto, prop, {
+          get: getter,
+          set: undefined,
+          enumerable: true,
+          configurable: true,
+        });
+      } else if (typeof window !== 'undefined' && window.screen) {
+        Object.defineProperty(window.screen, prop, {
+          get: getter,
+          set: undefined,
+          enumerable: true,
+          configurable: true,
+        });
+      }
+    };
+
+    if (typeof window !== 'undefined' && window.screen) {
+      defineScreenGetter('width', () => CFG.screenW);
+      defineScreenGetter('height', () => CFG.screenH);
+      defineScreenGetter('availWidth', () => CFG.screenW);
+      defineScreenGetter('availHeight', () => CFG.screenH - 40);
     }
 
     // 2. WebGL 指纹模拟
     const patchWebGL = (proto) => {
       if (!proto || !proto.getParameter) return;
       const origGetParameter = proto.getParameter;
-      proto.getParameter = function(param) {
+      proto.getParameter = makeMethod('getParameter', origGetParameter, function(param) {
         if (param === 37445) return CFG.vendor;
         if (param === 37446) return CFG.renderer;
         return origGetParameter.apply(this, arguments);
-      };
+      });
     };
     if (window.WebGLRenderingContext) patchWebGL(WebGLRenderingContext.prototype);
     if (window.WebGL2RenderingContext) patchWebGL(WebGL2RenderingContext.prototype);
 
-    // 3. Canvas 噪点防护
-    const origGetImageData = CanvasRenderingContext2D.prototype.getImageData;
-    CanvasRenderingContext2D.prototype.getImageData = function(x, y, w, h) {
-      const imgData = origGetImageData.apply(this, arguments);
-      if (imgData && imgData.data && imgData.data.length >= 16) {
-        const delta = (CFG.canvasSeed % 3) + 1;
-        const idx = (CFG.canvasSeed % 12);
-        imgData.data[idx] = (imgData.data[idx] + delta) & 255;
-      }
-      return imgData;
-    };
-
-    const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
-    HTMLCanvasElement.prototype.toDataURL = function() {
-      try {
-        const ctx = this.getContext('2d');
-        if (ctx && this.width > 0 && this.height > 0) {
-          const px = origGetImageData.call(ctx, 0, 0, 1, 1);
-          px.data[0] = (px.data[0] ^ (CFG.canvasSeed & 3)) & 255;
-          ctx.putImageData(px, 0, 0);
+    // 3. Canvas 噪点防护与 Native Code 包装
+    if (typeof CanvasRenderingContext2D !== 'undefined' &&
+        CanvasRenderingContext2D.prototype.getImageData) {
+      const origGetImageData = CanvasRenderingContext2D.prototype.getImageData;
+      CanvasRenderingContext2D.prototype.getImageData = makeMethod(
+        'getImageData',
+        origGetImageData,
+        function(x, y, w, h) {
+          const imgData = origGetImageData.apply(this, arguments);
+          if (imgData && imgData.data && imgData.data.length >= 16) {
+            const delta = (CFG.canvasSeed % 3) + 1;
+            const idx = (CFG.canvasSeed % 12);
+            imgData.data[idx] = (imgData.data[idx] + delta) & 255;
+          }
+          return imgData;
         }
-      } catch (_) {}
-      return origToDataURL.apply(this, arguments);
-    };
+      );
+
+      if (typeof HTMLCanvasElement !== 'undefined' && HTMLCanvasElement.prototype.toDataURL) {
+        const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
+        HTMLCanvasElement.prototype.toDataURL = makeMethod(
+          'toDataURL',
+          origToDataURL,
+          function() {
+            try {
+              const ctx = this.getContext('2d');
+              if (ctx && this.width > 0 && this.height > 0) {
+                const px = origGetImageData.call(ctx, 0, 0, 1, 1);
+                px.data[0] = (px.data[0] ^ (CFG.canvasSeed & 3)) & 255;
+                ctx.putImageData(px, 0, 0);
+              }
+            } catch (_) {}
+            return origToDataURL.apply(this, arguments);
+          }
+        );
+      }
+    }
 
     // 4. AudioContext 噪点防护
     if (window.AudioBuffer && AudioBuffer.prototype.getChannelData) {
       const origGetChannelData = AudioBuffer.prototype.getChannelData;
-      AudioBuffer.prototype.getChannelData = function() {
-        const data = origGetChannelData.apply(this, arguments);
-        if (data && data.length > 10) {
-          const offset = ((CFG.audioSeed % 97) + 1) * 1e-7;
-          data[0] = data[0] + offset;
+      AudioBuffer.prototype.getChannelData = makeMethod(
+        'getChannelData',
+        origGetChannelData,
+        function() {
+          const data = origGetChannelData.apply(this, arguments);
+          if (data && data.length > 10) {
+            const offset = ((CFG.audioSeed % 97) + 1) * 1e-7;
+            data[0] = data[0] + offset;
+          }
+          return data;
         }
-        return data;
-      };
+      );
     }
 
     // 5. WebRTC 深度防泄漏拦截（杜绝真实物理公网 IP 与局域网 IP 被 STUN 探测穿透）
@@ -95,7 +232,7 @@
 
         // 劫持 addEventListener('icecandidate')
         const origAddEventListener = pc.addEventListener.bind(pc);
-        pc.addEventListener = function(type, listener, options) {
+        pc.addEventListener = makeNative(function(type, listener, options) {
           if (type === 'icecandidate') {
             const wrappedListener = function(event) {
               if (event && event.candidate) {
@@ -110,12 +247,12 @@
             return origAddEventListener(type, wrappedListener, options);
           }
           return origAddEventListener(type, listener, options);
-        };
+        }, pc.addEventListener, 'addEventListener');
 
         // 劫持 onicecandidate 属性设置器
         let _onicecandidate = null;
         Object.defineProperty(pc, 'onicecandidate', {
-          get: () => _onicecandidate,
+          get: makeGetter('onicecandidate', () => _onicecandidate),
           set: (handler) => {
             if (typeof handler === 'function') {
               _onicecandidate = function(event) {
@@ -144,31 +281,35 @@
 
         // 劫持 createOffer 返回的 SDP
         const origCreateOffer = pc.createOffer.bind(pc);
-        pc.createOffer = function(options) {
+        pc.createOffer = makeMethod('createOffer', pc.createOffer, function(options) {
           return origCreateOffer(options).then(offer => {
             if (offer && offer.sdp) {
               offer.sdp = cleanSdp(offer.sdp);
             }
             return offer;
           });
-        };
+        });
 
         if (pc.createAnswer) {
           const origCreateAnswer = pc.createAnswer.bind(pc);
-          pc.createAnswer = function(options) {
+          pc.createAnswer = makeMethod('createAnswer', pc.createAnswer, function(options) {
             return origCreateAnswer(options).then(answer => {
               if (answer && answer.sdp) {
                 answer.sdp = cleanSdp(answer.sdp);
               }
               return answer;
             });
-          };
+          });
         }
 
         return pc;
       };
 
       WrappedPeerConnection.prototype = OrigPeerConnection.prototype;
+      try {
+        OrigPeerConnection.prototype.constructor = WrappedPeerConnection;
+      } catch (_) {}
+      makeNative(WrappedPeerConnection, OrigPeerConnection, 'RTCPeerConnection');
       window.RTCPeerConnection = WrappedPeerConnection;
       if (window.webkitRTCPeerConnection) {
         window.webkitRTCPeerConnection = WrappedPeerConnection;
@@ -181,36 +322,39 @@
     const targetLanguages = CFG.languages || ["zh-TW", "zh", "en-US", "en"];
 
     // 对齐 Intl.DateTimeFormat
-    const OrigDateTimeFormat = Intl.DateTimeFormat;
-    Intl.DateTimeFormat = function(locales, options) {
-      const opts = Object.assign({}, options);
-      if (!opts.timeZone) {
-        opts.timeZone = targetTz;
-      }
-      return new OrigDateTimeFormat(locales || targetLocale, opts);
-    };
-    Intl.DateTimeFormat.prototype = OrigDateTimeFormat.prototype;
-    Intl.DateTimeFormat.supportedLocalesOf = OrigDateTimeFormat.supportedLocalesOf;
+    if (typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
+      const OrigDateTimeFormat = Intl.DateTimeFormat;
+      Intl.DateTimeFormat = makeNative(function(locales, options) {
+        const opts = Object.assign({}, options);
+        if (!opts.timeZone) {
+          opts.timeZone = targetTz;
+        }
+        return new OrigDateTimeFormat(locales || targetLocale, opts);
+      }, OrigDateTimeFormat, 'DateTimeFormat');
+      Intl.DateTimeFormat.prototype = OrigDateTimeFormat.prototype;
+      try {
+        OrigDateTimeFormat.prototype.constructor = Intl.DateTimeFormat;
+      } catch (_) {}
+      Intl.DateTimeFormat.supportedLocalesOf = OrigDateTimeFormat.supportedLocalesOf;
 
-    const origResolved = OrigDateTimeFormat.prototype.resolvedOptions;
-    OrigDateTimeFormat.prototype.resolvedOptions = function() {
-      const res = origResolved.call(this);
-      res.timeZone = targetTz;
-      if (!res.locale || res.locale.startsWith('zh-CN')) {
-        res.locale = targetLocale;
-      }
-      return res;
-    };
+      const origResolved = OrigDateTimeFormat.prototype.resolvedOptions;
+      OrigDateTimeFormat.prototype.resolvedOptions = makeMethod(
+        'resolvedOptions',
+        origResolved,
+        function() {
+          const res = origResolved.call(this);
+          res.timeZone = targetTz;
+          if (!res.locale || res.locale.startsWith('zh-CN')) {
+            res.locale = targetLocale;
+          }
+          return res;
+        }
+      );
+    }
 
-    // 对齐 navigator.language 与 navigator.languages
-    Object.defineProperty(navigator, 'language', {
-      get: () => targetLocale,
-      configurable: true
-    });
-    Object.defineProperty(navigator, 'languages', {
-      get: () => Object.freeze(targetLanguages),
-      configurable: true
-    });
+    // 对齐 navigator.language 与 navigator.languages (挂载于原型链)
+    defineNavGetter('language', () => targetLocale);
+    defineNavGetter('languages', () => Object.freeze(targetLanguages));
 
   } catch (_) {}
 })();

@@ -330,7 +330,11 @@ async function launchBrowser(acc: GoogleAccount) {
   try {
     const res = await api.launchBrowser(acc);
     if (res.ok) {
-      showToast(`🚀 浏览器已启动 (${res.profile_code})`);
+      if (res.warning) {
+        showToast(res.warning);
+      } else {
+        showToast(`🚀 浏览器已启动 (${res.profile_code})`);
+      }
     } else {
       showToast(`❌ 启动失败: ${res.error}`);
     }

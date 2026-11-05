@@ -858,8 +858,10 @@ function handleCloseOAuthModal() {
 
 async function handleLaunchOAuthFromModal(account: GoogleAccount, url: string) {
   try {
-    api.logFromFrontend('info', `以独立指纹沙箱启动 OAuth 授权: ${account.account_email}`, 'App');
-    await api.launchBrowser(account, undefined, url);
+    const res = await api.launchBrowser(account, undefined, url);
+    if (res && res.warning) {
+      showToast(res.warning);
+    }
 
     // 标记账号为已完成 OAuth 认证并自动持久化
     const updated: GoogleAccount = {
@@ -1010,7 +1012,11 @@ async function handleLaunchBrowserFromModal(account: GoogleAccount) {
   try {
     const res = await api.launchBrowser(account);
     if (res.ok) {
-      showToast(`🚀 指纹浏览器已启动 (${res.profile_code})`);
+      if (res.warning) {
+        showToast(res.warning);
+      } else {
+        showToast(`🚀 指纹浏览器已启动 (${res.profile_code})`);
+      }
     } else {
       showToast(`❌ 启动失败: ${res.error}`);
     }

@@ -338,7 +338,11 @@ async function handleLaunchBrowser() {
   try {
     const res = await api.launchBrowser(props.account);
     if (res.ok) {
-      showToast(`🚀 指纹浏览器已启动 (${res.profile_code})`);
+      if (res.warning) {
+        showToast(res.warning);
+      } else {
+        showToast(`🚀 指纹浏览器已启动 (${res.profile_code})`);
+      }
     } else {
       showToast(`❌ 启动失败: ${res.error || '未知错误'}`);
     }

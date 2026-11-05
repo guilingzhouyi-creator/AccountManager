@@ -18,7 +18,7 @@
 use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use crate::models::AccountEntity;
-use crate::{log_debug, log_error, log_info};
+use crate::{log_debug, log_error, log_info, log_warn};
 use super::detector::{find_chromium_executable, get_missing_browser_error_message};
 use super::fingerprint::generate_fingerprint_config;
 use super::geo::{resolve_geo_profile, GeoProfile};
@@ -31,8 +31,17 @@ pub struct LaunchResult {
     pub profile_code: String,
     pub target_url: String,
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
 }
 
+pub use super::session::{
+    detect_proxy_port_collision, extract_proxy_port, get_browser_registry, is_process_alive,
+    prune_and_get_active_sessions, register_browser_session, unregister_browser_session,
+    ActiveBrowserSession,
+};
+
+/// 根据目标账号类型解析初始导航主页 URL (例如 Google 或 ChatGPT)
 pub fn get_target_url(account_type: &str) -> &'static str {
     if account_type.eq_ignore_ascii_case("google") {
         "https://accounts.google.com/"
@@ -41,75 +50,80 @@ pub fn get_target_url(account_type: &str) -> &'static str {
     }
 }
 
+fn detect_host_user_data(is_edge: bool, is_chrome: bool) -> Option<PathBuf> {
+    if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+        let base = PathBuf::from(local_app);
+        if is_edge {
+            return Some(base.join("Microsoft").join("Edge").join("User Data"));
+        }
+        if is_chrome {
+            return Some(base.join("Google").join("Chrome").join("User Data"));
+        }
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        let app_support = PathBuf::from(home).join("Library").join("Application Support");
+        if is_edge {
+            return Some(app_support.join("Microsoft Edge"));
+        }
+        if is_chrome {
+            return Some(app_support.join("Google").join("Chrome"));
+        }
+    }
+    None
+}
+
 /// 挂载并同步宿主浏览器的密码库 (Login Data) 与表单辅助数据至独立沙箱，打通微软 Edge 密码箱 / Chrome 密码库
 pub fn sync_browser_password_vault(profile_dir: &Path, exe_path: &Path) {
     let exe_name = exe_path.to_string_lossy().to_lowercase();
     let is_edge = exe_name.contains("msedge") || exe_name.contains("edge");
     let is_chrome = exe_name.contains("chrome");
 
-    let source_user_data = if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
-        let base = PathBuf::from(local_app);
-        if is_edge {
-            Some(base.join("Microsoft").join("Edge").join("User Data"))
-        } else if is_chrome {
-            Some(base.join("Google").join("Chrome").join("User Data"))
-        } else {
-            None
-        }
-    } else if let Ok(home) = std::env::var("HOME") {
-        let app_support = PathBuf::from(home).join("Library").join("Application Support");
-        if is_edge {
-            Some(app_support.join("Microsoft Edge"))
-        } else if is_chrome {
-            Some(app_support.join("Google").join("Chrome"))
-        } else {
-            None
-        }
-    } else {
-        None
+    let Some(src_data) = detect_host_user_data(is_edge, is_chrome) else {
+        return;
     };
+    if !src_data.exists() {
+        return;
+    }
 
-    if let Some(src_data) = source_user_data {
-        if src_data.exists() {
-            let default_dir = profile_dir.join("Default");
-            let _ = std::fs::create_dir_all(&default_dir);
+    let default_dir = profile_dir.join("Default");
+    let _ = std::fs::create_dir_all(&default_dir);
 
-            // 1. 拷贝 Local State (包含 DPAPI 认证加密的主密钥，与当前 Windows 登录会话绑定)
-            let src_local_state = src_data.join("Local State");
-            let dst_local_state = profile_dir.join("Local State");
-            if src_local_state.exists() {
-                let _ = std::fs::copy(&src_local_state, &dst_local_state);
-            }
+    // 1. 拷贝 Local State (包含 DPAPI 认证加密的主密钥，与当前 Windows 登录会话绑定)
+    let src_local_state = src_data.join("Local State");
+    let dst_local_state = profile_dir.join("Local State");
+    if src_local_state.exists() && !dst_local_state.exists() {
+        let _ = std::fs::copy(&src_local_state, &dst_local_state);
+    }
 
-            // 2. 拷贝 Login Data (原生密码库 SQLite 数据库)
-            let src_login_data = src_data.join("Default").join("Login Data");
-            let dst_login_data = default_dir.join("Login Data");
-            if src_login_data.exists() {
-                if std::fs::copy(&src_login_data, &dst_login_data).is_ok() {
-                    log_info!("[BROWSER] ✅ 成功将宿主浏览器密码库 (Login Data) 挂载至隔离沙箱，支持原生密码箱弹窗与自动填充");
-                }
-            }
+    // 2. 拷贝 Login Data (原生密码库 SQLite 数据库)
+    // 关键加固 (SEC-01)：若沙箱内已存在 Login Data，禁止外部覆盖，避免擦除用户在沙箱内新保存的凭据，杜绝宿主个人凭据持续污染沙箱
+    let src_login_data = src_data.join("Default").join("Login Data");
+    let dst_login_data = default_dir.join("Login Data");
+    if src_login_data.exists() && dst_login_data.exists() {
+        log_debug!("[BROWSER] 沙箱已存在原生密码库 (Login Data)，跳过外部覆写以保护沙箱内凭据独立性");
+    } else if src_login_data.exists() && std::fs::copy(&src_login_data, &dst_login_data).is_ok() {
+        log_info!("[BROWSER] ✅ 成功将宿主浏览器密码库 (Login Data) 首次挂载至隔离沙箱，支持原生密码箱弹窗与自动填充");
+    }
 
-            // 3. 清理并阻断 Login Data For Account
-            // 注意：切勿拷贝 Login Data For Account！
-            // 该文件属于微软账户 (MSA) 云端同步密码库，一旦拷贝到未登录微软账户的独立沙箱中，
-            // Edge 就会强行尝试连网验证 Microsoft Password Manager 云服务，导致弹出 "Can't reach Microsoft Password Manager" 报错！
-            let dst_login_acc = default_dir.join("Login Data For Account");
-            if dst_login_acc.exists() {
-                let _ = std::fs::remove_file(&dst_login_acc);
-            }
-            let dst_login_acc_journal = default_dir.join("Login Data For Account-journal");
-            if dst_login_acc_journal.exists() {
-                let _ = std::fs::remove_file(&dst_login_acc_journal);
-            }
-
-            // 4. 拷贝 Web Data (表单辅助、通行密钥 Passkey 元数据)
-            let src_web_data = src_data.join("Default").join("Web Data");
-            let dst_web_data = default_dir.join("Web Data");
-            if src_web_data.exists() {
-                let _ = std::fs::copy(&src_web_data, &dst_web_data);
+    // 3. 清理并阻断 Login Data For Account*
+    // 注意：切勿拷贝 Login Data For Account！
+    // 该文件属于微软账户 (MSA) 云端同步密码库，一旦拷贝到未登录微软账户的独立沙箱中，
+    // Edge 就会强行尝试连网验证 Microsoft Password Manager 云服务，导致弹出 "Can't reach Microsoft Password Manager" 报错！
+    if let Ok(entries) = std::fs::read_dir(&default_dir) {
+        for entry in entries.flatten() {
+            let fname = entry.file_name();
+            let fname_str = fname.to_string_lossy();
+            if fname_str.starts_with("Login Data For Account") {
+                let _ = std::fs::remove_file(entry.path());
             }
         }
+    }
+
+    // 4. 拷贝 Web Data (表单辅助、通行密钥 Passkey 元数据)
+    let src_web_data = src_data.join("Default").join("Web Data");
+    let dst_web_data = default_dir.join("Web Data");
+    if src_web_data.exists() && !dst_web_data.exists() {
+        let _ = std::fs::copy(&src_web_data, &dst_web_data);
     }
 }
 
@@ -208,14 +222,17 @@ pub fn build_browser_launch_args_with_url_and_geo(
         "--force-webrtc-ip-handling-policy=disable_non_proxied_udp".to_string(),
         "--webrtc-ip-handling-policy=disable_non_proxied_udp".to_string(),
         "--enforce-webrtc-ip-permission-check".to_string(),
+        // WebRTC 局域网 IP 防泄漏纠偏 (SEC-02)：启用 mDNS 混淆隐藏真实内网私网 IP，绝不禁用
+        "--enable-features=WebRtcHideLocalIpsWithMdns".to_string(),
         // DNS 远程解析与泄露防护：禁止本地 Async DNS 与 DoH 穿透
-        "--disable-features=WebRtcHideLocalIpsWithMdns,OptimizationHints,Translate,DnsOverHttps,AsyncDns".to_string(),
+        "--disable-features=OptimizationHints,Translate,DnsOverHttps,AsyncDns".to_string(),
     ];
 
     if !fp.proxy.is_empty() {
         let proxy_server = &fp.proxy;
         args.push(format!("--proxy-server={proxy_server}"));
-        args.push("--proxy-bypass-list=<-loopback>;127.0.0.1;localhost".to_string());
+        // 代理回环与绕行规则规范化 (SEC-06)：明确标准写法，确保本地 OAuth 回调直连穿透
+        args.push("--proxy-bypass-list=127.0.0.1;localhost;*.local;<local>".to_string());
     }
 
     let tz = &geo.timezone;
@@ -462,6 +479,21 @@ pub fn launch_account_browser_with_url(
     );
     log_debug!("[BROWSER] 完整命令行参数: {:?}", args);
 
+    // 多账号并发与同端口节点切换防冲突预警 (SEC-03, SEC-08)
+    let proxy_port = extract_proxy_port(&effective_acc.proxy_url);
+    let active_sessions = prune_and_get_active_sessions();
+    let collision_warning = detect_proxy_port_collision(
+        &effective_acc.id,
+        &effective_acc.account_email,
+        proxy_port,
+        &effective_acc.proxy_node,
+        &active_sessions,
+    );
+
+    if let Some(ref warn_msg) = collision_warning {
+        log_warn!("[BROWSER] {}", warn_msg);
+    }
+
     // 启动前联动：若账号指定了代理节点，自动尝试将本地 Clash 策略组对齐切换至目标节点
     if !effective_acc.proxy_node.trim().is_empty() {
         let _ = crate::proxy::execute_switch_clash_node_auto(&effective_acc.proxy_node);
@@ -470,14 +502,27 @@ pub fn launch_account_browser_with_url(
     let mut cmd = std::process::Command::new(&exe);
     cmd.args(&args[1..]);
     cmd.current_dir(&profile_dir);
+    // 操作系统进程时区环境变量注入 (SEC-07)：对齐 OS C 运行时与 V8 引擎底层时钟
+    cmd.env("TZ", &geo.timezone);
 
     match cmd.spawn() {
         Ok(child) => {
+            let pid = child.id();
             log_info!(
                 "[BROWSER] 指纹浏览器进程成功创建, PID={pid}, profile_dir={profile_path}",
-                pid = child.id(),
+                pid = pid,
                 profile_path = profile_dir.display()
             );
+
+            // 注册活跃浏览器会话
+            register_browser_session(
+                &effective_acc.id,
+                &effective_acc.account_email,
+                pid,
+                proxy_port,
+                &effective_acc.proxy_node,
+            );
+
             Ok(LaunchResult {
                 ok: true,
                 profile_dir: profile_dir.to_string_lossy().to_string(),
@@ -485,6 +530,7 @@ pub fn launch_account_browser_with_url(
                 profile_code: fp.profile_code,
                 target_url,
                 error: None,
+                warning: collision_warning,
             })
         }
         Err(e) => {
@@ -518,8 +564,10 @@ mod tests {
         assert!(args.iter().any(|a| a.starts_with("--load-extension=")));
         assert!(args.iter().any(|a| a == "--disable-blink-features=AutomationControlled"));
         assert!(args.iter().any(|a| a == "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"));
+        assert!(args.iter().any(|a| a == "--enable-features=WebRtcHideLocalIpsWithMdns"));
+        assert!(!args.iter().any(|a| a.contains("disable-features=WebRtcHideLocalIpsWithMdns")));
         assert!(args.iter().any(|a| a == "--proxy-server=http://127.0.0.1:7890"));
-        assert!(args.iter().any(|a| a == "--proxy-bypass-list=<-loopback>;127.0.0.1;localhost"));
+        assert!(args.iter().any(|a| a == "--proxy-bypass-list=127.0.0.1;localhost;*.local;<local>"));
         assert!(!args.iter().any(|a| a.starts_with("--host-resolver-rules=")));
         assert!(args.last().unwrap().starts_with("https://accounts.google.com/"));
     }
@@ -543,7 +591,7 @@ mod tests {
         assert!(args.last().unwrap().starts_with("https://accounts.google.com/o/oauth2/v2/auth"));
         assert!(args.last().unwrap().contains("hl=en-US"));
         assert!(args.iter().any(|a| a == "--proxy-server=http://127.0.0.1:8330"));
-        assert!(args.iter().any(|a| a == "--proxy-bypass-list=<-loopback>;127.0.0.1;localhost"));
+        assert!(args.iter().any(|a| a == "--proxy-bypass-list=127.0.0.1;localhost;*.local;<local>"));
         assert!(args.iter().any(|a| a == "--timezone=America/Los_Angeles"));
         assert!(args.iter().any(|a| a == "--lang=en-US"));
     }
@@ -599,5 +647,33 @@ mod tests {
         assert!(final_url.contains("accounts.google.com/o/oauth2/v2/auth"));
         assert!(final_url.contains("login_hint=developer.test%40gmail.com"));
         assert!(final_url.contains("hl="));
+    }
+
+    #[test]
+    fn test_sync_browser_password_vault_protects_existing_data() {
+        let temp_dir = std::env::temp_dir().join(format!("test_vault_prot_{}", uuid::Uuid::new_v4()));
+        let default_dir = temp_dir.join("Default");
+        std::fs::create_dir_all(&default_dir).unwrap();
+
+        // 预设沙箱中已存在的凭据和 MSA 同步文件
+        let dst_login = default_dir.join("Login Data");
+        let dst_msa = default_dir.join("Login Data For Account");
+        let dst_msa_wal = default_dir.join("Login Data For Account-wal");
+        std::fs::write(&dst_login, b"ORIGINAL_SANDBOX_LOGIN_DATA").unwrap();
+        std::fs::write(&dst_msa, b"LEFTOVER_MSA_ACCOUNT_DATA").unwrap();
+        std::fs::write(&dst_msa_wal, b"LEFTOVER_MSA_WAL_DATA").unwrap();
+
+        let dummy_exe = PathBuf::from("chrome.exe");
+        sync_browser_password_vault(&temp_dir, &dummy_exe);
+
+        // 验证沙箱内 Login Data 未被擦除/覆写
+        let login_content = std::fs::read(&dst_login).unwrap();
+        assert_eq!(login_content, b"ORIGINAL_SANDBOX_LOGIN_DATA");
+
+        // 验证 MSA 冲突文件全部被安全清理
+        assert!(!dst_msa.exists());
+        assert!(!dst_msa_wal.exists());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }
