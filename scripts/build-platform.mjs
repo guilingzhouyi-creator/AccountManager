@@ -202,12 +202,14 @@ function buildWindows() {
   const nsisBundleDir = path.join(targetRelease, 'bundle', 'nsis');
   if (fs.existsSync(nsisBundleDir)) {
     const nsisFiles = fs.readdirSync(nsisBundleDir);
-    const setupFile = nsisFiles.find(f => f.toLowerCase().endsWith('-setup.exe') || f.toLowerCase().endsWith('.exe'));
+    // 优先精确匹配当前版本号，防止旧版本构建残留导致复制错误版本
+    const setupFile = nsisFiles.find(f => (f.includes(`_${version}_`) || f.includes(`-${version}`) || f.includes(version)) && f.toLowerCase().endsWith('.exe'))
+      || nsisFiles.find(f => f.toLowerCase().endsWith('-setup.exe') || f.toLowerCase().endsWith('.exe'));
     if (setupFile) {
       const srcSetupPath = path.join(nsisBundleDir, setupFile);
       const destSetupPath = path.join(releaseDist, setupExeDest);
       fs.copyFileSync(srcSetupPath, destSetupPath);
-      console.log(`  -> 写入安装包: ${setupExeDest} (${formatSize(fs.statSync(destSetupPath).size)})`);
+      console.log(`  -> 写入安装包: ${setupExeDest} (来源: ${setupFile}, 大小: ${formatSize(fs.statSync(destSetupPath).size)})`);
     }
   }
 

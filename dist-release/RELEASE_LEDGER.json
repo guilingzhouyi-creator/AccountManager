@@ -1,5 +1,5 @@
 {
-  "lastUpdated": "2026-11-05T05:47:12.415Z",
+  "lastUpdated": "2026-11-05T05:53:43.751Z",
   "currentVersion": "0.1.1",
   "builds": [
     {
@@ -34,7 +34,7 @@
       "version": "0.1.1",
       "formattedVersion": "v0.1.1w",
       "platform": "windows",
-      "builtAt": "2026-11-05T05:47:12.414Z",
+      "builtAt": "2026-11-05T05:53:43.751Z",
       "artifacts": [
         "Google-Account-Manager-v0.1.0-windows-x64-setup.exe",
         "Google-Account-Manager-v0.1.0-windows-x64.zip",
