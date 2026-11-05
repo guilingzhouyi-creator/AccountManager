@@ -143,7 +143,8 @@ export type SortMode =
   | 'email_desc'
   | 'time_desc'
   | 'time_asc'
-  | 'status';
+  | 'status'
+  | 'oauth_unauth_first';
 
 export interface UsageInfo {
   duration_days: number;

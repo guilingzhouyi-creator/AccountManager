@@ -140,10 +140,12 @@ test('oauth_authorized status flags and unauthenticated prioritization', () => {
     return aAuth - bAuth;
   });
 
-  assert.equal(prioritized[0].oauth_authorized, false);
-  assert.equal(prioritized[1].oauth_authorized, false);
-  assert.equal(prioritized[2].oauth_authorized, true);
-  assert.equal(prioritized[3].oauth_authorized, true);
+  // Test sortAccounts with oauth_unauth_first mode
+  const sortedByOAuth = sortAccounts(accounts, 'oauth_unauth_first');
+  assert.equal(sortedByOAuth[0].oauth_authorized, false);
+  assert.equal(sortedByOAuth[1].oauth_authorized, false);
+  assert.equal(sortedByOAuth[2].oauth_authorized, true);
+  assert.equal(sortedByOAuth[3].oauth_authorized, true);
 
   // Filter unauth vs authed
   const unauth = accounts.filter((a) => !a.oauth_authorized);

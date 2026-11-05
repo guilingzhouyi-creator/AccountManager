@@ -18,20 +18,9 @@
  *     - Primary exports: `sortAccounts()`, `naturalCompare()`, `SORT_OPTIONS`
  */
 
-import type { GoogleAccount } from '../types';
+import type { GoogleAccount, SortMode } from '../types';
 
-/**
- * Supported sorting modes for account collections.
- */
-export type SortMode =
-  | 'group'
-  | 'name_asc'
-  | 'name_desc'
-  | 'email_asc'
-  | 'email_desc'
-  | 'time_desc'
-  | 'time_asc'
-  | 'status';
+export type { SortMode };
 
 /**
  * Sort selector option metadata including value, human-readable label, and UI icon.
@@ -54,6 +43,7 @@ export const SORT_OPTIONS: SortOption[] = [
   { value: 'time_desc', label: '录入时间 (最新在前)', icon: '🕒' },
   { value: 'time_asc', label: '录入时间 (最早在前)', icon: '🕒' },
   { value: 'status', label: '使用状态 (使用中优先)', icon: '🟢' },
+  { value: 'oauth_unauth_first', label: 'OAuth 认证 (待认证优先置顶)', icon: '⚪' },
 ];
 
 const collator = new Intl.Collator('zh-CN', {
@@ -142,6 +132,15 @@ function sortByStatus(a: GoogleAccount, b: GoogleAccount): number {
   return naturalCompare(nameA, nameB);
 }
 
+function sortByOAuthUnauth(a: GoogleAccount, b: GoogleAccount): number {
+  const aAuth = a.oauth_authorized ? 1 : 0;
+  const bAuth = b.oauth_authorized ? 1 : 0;
+  if (aAuth !== bAuth) {
+    return aAuth - bAuth; // 0 (待认证) 排在 1 (已认证) 之前
+  }
+  return sortByGroup(a, b);
+}
+
 /**
  * Sort account array based on chosen sort criteria mode.
  */
@@ -165,6 +164,8 @@ export function sortAccounts(accounts: GoogleAccount[], mode: SortMode): GoogleA
       return list.sort(sortByTimeAsc);
     case 'status':
       return list.sort(sortByStatus);
+    case 'oauth_unauth_first':
+      return list.sort(sortByOAuthUnauth);
     default:
       return list;
   }

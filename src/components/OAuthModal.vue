@@ -375,19 +375,19 @@ async function confirmLaunch() {
 }
 
 .modal-card {
-  width: 760px;
-  max-width: 95vw;
+  width: 988px;
+  max-width: 96vw;
   background: #181825;
   border: 1px solid rgba(51, 65, 85, 0.7);
-  border-radius: 14px;
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.75);
+  border-radius: 18px;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.8);
   overflow: hidden;
   display: flex;
   flex-direction: column;
 }
 
 .modal-header {
-  padding: 22px 28px;
+  padding: 28px 36px;
   border-bottom: 1px solid #313244;
   display: flex;
   align-items: center;
@@ -397,31 +397,31 @@ async function confirmLaunch() {
 .header-left {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 16px;
 }
 
 .header-icon {
-  font-size: 32px;
+  font-size: 40px;
 }
 
 .modal-header h3 {
-  font-size: 20px;
+  font-size: 25px;
   font-weight: 700;
   color: #cdd6f4;
   margin: 0;
 }
 
 .subtitle {
-  font-size: 13px;
+  font-size: 15px;
   color: #a6adc8;
-  margin: 3px 0 0;
+  margin: 4px 0 0;
 }
 
 .close-btn {
   background: transparent;
   border: none;
   color: #6c7086;
-  font-size: 26px;
+  font-size: 32px;
   cursor: pointer;
   line-height: 1;
 }
@@ -430,28 +430,28 @@ async function confirmLaunch() {
 }
 
 .modal-body {
-  padding: 22px 28px;
+  padding: 26px 36px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 20px;
 }
 
 .oauth-info-card {
   background: #11111b;
   border: 1px solid #313244;
-  border-radius: 12px;
-  padding: 14px 18px;
+  border-radius: 14px;
+  padding: 16px 22px;
 }
 
 .info-tag {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   color: #89b4fa;
-  margin-bottom: 5px;
+  margin-bottom: 6px;
 }
 
 .oauth-url {
-  font-size: 13px;
+  font-size: 14.5px;
   color: #a6adc8;
   word-break: break-all;
 }
@@ -467,17 +467,17 @@ async function confirmLaunch() {
 .title-meta {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 
 .main-title {
-  font-size: 14.5px;
+  font-size: 17px;
   font-weight: 700;
   color: #cdd6f4;
 }
 
 .sub-hint {
-  font-size: 12px;
+  font-size: 14px;
   font-weight: normal;
   color: #6c7086;
 }
@@ -485,10 +485,10 @@ async function confirmLaunch() {
 .modal-filter-tabs {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   background: rgba(0, 0, 0, 0.25);
-  padding: 3px 6px;
-  border-radius: 8px;
+  padding: 4px 8px;
+  border-radius: 10px;
   border: 1px solid #313244;
 }
 
@@ -496,9 +496,9 @@ async function confirmLaunch() {
   background: none;
   border: 1px solid transparent;
   color: #a6adc8;
-  font-size: 12px;
-  padding: 4px 10px;
-  border-radius: 6px;
+  font-size: 14px;
+  padding: 6px 14px;
+  border-radius: 8px;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -515,34 +515,34 @@ async function confirmLaunch() {
 }
 
 .tab-btn.unauth.active {
-  background: rgba(248, 250, 252, 0.12);
-  border-color: rgba(248, 250, 252, 0.4);
-  color: #f8fafc;
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.5);
+  color: #fbbf24;
 }
 
 .tab-btn.authed.active {
-  background: rgba(166, 227, 161, 0.15);
-  border-color: rgba(166, 227, 161, 0.45);
-  color: #a6e3a1;
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(16, 185, 129, 0.5);
+  color: #34d399;
 }
 
 .accounts-scroll {
-  max-height: 270px;
+  max-height: 350px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding-right: 4px;
+  gap: 12px;
+  padding-right: 6px;
 }
 
 .account-option {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 12px 16px;
+  gap: 16px;
+  padding: 15px 20px;
   background: #1e1e2e;
   border: 1px solid #313244;
-  border-radius: 10px;
+  border-radius: 12px;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -558,8 +558,8 @@ async function confirmLaunch() {
 }
 
 .radio-circle {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   border: 2px solid #585b70;
   display: flex;
@@ -573,8 +573,8 @@ async function confirmLaunch() {
 }
 
 .radio-dot {
-  width: 10px;
-  height: 10px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
   background: #89b4fa;
 }
@@ -583,64 +583,64 @@ async function confirmLaunch() {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 
 .acc-main-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 
 .acc-email {
-  font-size: 14.5px;
+  font-size: 17px;
   color: #cdd6f4;
 }
 
 .acc-name {
-  font-size: 13px;
+  font-size: 15px;
   color: #a6adc8;
 }
 
 .badge-oauth {
-  font-size: 11.5px;
-  padding: 2px 8px;
+  font-size: 13px;
+  padding: 3px 10px;
   border-radius: 6px;
   font-weight: 600;
   letter-spacing: 0.2px;
 }
 
 .badge-oauth.unauth {
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: #e2e8f0;
+  background: rgba(245, 158, 11, 0.15);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fbbf24;
 }
 
 .badge-oauth.authed {
   background: rgba(16, 185, 129, 0.15);
-  border: 1px solid rgba(16, 185, 129, 0.4);
+  border: 1px solid rgba(16, 185, 129, 0.45);
   color: #34d399;
 }
 
 .badge-locked {
-  font-size: 11.5px;
-  padding: 2px 7px;
+  font-size: 13px;
+  padding: 3px 9px;
   background: rgba(249, 226, 175, 0.15);
   color: #f9e2af;
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 .acc-proxy-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .proxy-badge {
-  font-size: 12px;
-  border-radius: 4px;
-  padding: 2px 8px;
+  font-size: 13.5px;
+  border-radius: 6px;
+  padding: 3px 10px;
 }
 
 .proxy-badge.has-proxy {
@@ -656,11 +656,11 @@ async function confirmLaunch() {
 .node-control-card {
   background: #11111b;
   border: 1px solid #313244;
-  border-radius: 12px;
-  padding: 14px 18px;
+  border-radius: 14px;
+  padding: 18px 22px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .node-control-header {
@@ -670,24 +670,24 @@ async function confirmLaunch() {
 }
 
 .ctrl-title {
-  font-size: 13.5px;
+  font-size: 16px;
   font-weight: 600;
   color: #89b4fa;
 }
 
 .proxy-source {
-  font-size: 12px;
+  font-size: 14px;
   color: #6c7086;
 }
 
 .node-select-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .ctrl-label {
-  font-size: 13px;
+  font-size: 15px;
   color: #a6adc8;
   white-space: nowrap;
 }
@@ -697,14 +697,14 @@ async function confirmLaunch() {
   background: #1e1e2e;
   border: 1px solid #45475a;
   color: #cdd6f4;
-  padding: 7px 10px;
+  padding: 8px 14px;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: 15px;
   outline: none;
 }
 
 .node-lock-hint {
-  font-size: 12px;
+  font-size: 14px;
   color: #f9e2af;
   white-space: nowrap;
 }
@@ -714,15 +714,15 @@ async function confirmLaunch() {
   align-items: center;
   justify-content: space-between;
   background: rgba(255, 255, 255, 0.03);
-  padding: 8px 12px;
+  padding: 10px 16px;
   border-radius: 8px;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .geo-item {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .geo-label {
@@ -739,61 +739,61 @@ async function confirmLaunch() {
 }
 
 .empty-hint {
-  padding: 32px 24px;
+  padding: 36px 28px;
   text-align: center;
   color: #a6adc8;
-  font-size: 14px;
+  font-size: 15px;
 }
 
 .security-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
+  gap: 12px;
   background: #11111b;
   border: 1px solid #313244;
-  border-radius: 12px;
-  padding: 14px 16px;
+  border-radius: 14px;
+  padding: 16px 20px;
 }
 
 .sec-item {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 12px;
 }
 
 .sec-icon {
-  font-size: 22px;
+  font-size: 26px;
 }
 
 .sec-title {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   color: #cdd6f4;
 }
 
 .sec-desc {
-  font-size: 11px;
+  font-size: 13px;
   color: #6c7086;
-  margin-top: 2px;
+  margin-top: 3px;
 }
 
 .modal-footer {
-  padding: 18px 28px;
+  padding: 20px 36px 24px;
   border-top: 1px solid #313244;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 14px;
+  gap: 16px;
   background: #181825;
 }
 
 .btn-cancel {
-  padding: 10px 22px;
+  padding: 12px 26px;
   background: #313244;
   color: #cdd6f4;
   border: none;
   border-radius: 8px;
-  font-size: 14px;
+  font-size: 16px;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -802,12 +802,12 @@ async function confirmLaunch() {
 }
 
 .btn-launch {
-  padding: 10px 26px;
+  padding: 13px 32px;
   background: linear-gradient(135deg, #89b4fa, #b4befe);
   color: #11111b;
   border: none;
   border-radius: 8px;
-  font-size: 14.5px;
+  font-size: 17px;
   font-weight: 600;
   cursor: pointer;
   box-shadow: 0 4px 15px rgba(137, 180, 250, 0.3);

@@ -466,6 +466,7 @@ function showToast(msg: string) {
 }
 
 .account-card.compact .usage-pill,
+.account-card.compact .oauth-status-pill,
 .account-card.compact .proxy-pill {
   font-size: 0.69rem;
   padding: 1px 6px;
@@ -690,12 +691,13 @@ function showToast(msg: string) {
 .usage-pill.red { background: rgba(244, 63, 94, 0.15); color: #fb7185; }
 
 .oauth-status-pill {
-  background: rgba(255, 255, 255, 0.05);
-  color: #94a3b8;
-  border: 1px solid #334155;
+  background: rgba(245, 158, 11, 0.12);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.35);
   border-radius: 999px;
   padding: 2px 8px;
   font-size: 0.72rem;
+  font-weight: 500;
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -703,13 +705,17 @@ function showToast(msg: string) {
   transition: all 0.15s ease;
 }
 .oauth-status-pill:hover {
-  filter: brightness(1.15);
-  border-color: #38bdf8;
+  filter: brightness(1.2);
+  border-color: #fbbf24;
 }
 .oauth-status-pill.is-authed {
-  background: rgba(16, 185, 129, 0.12);
+  background: rgba(16, 185, 129, 0.14);
   color: #34d399;
-  border-color: rgba(16, 185, 129, 0.35);
+  border-color: rgba(16, 185, 129, 0.4);
+  font-weight: 600;
+}
+.oauth-status-pill.is-authed:hover {
+  border-color: #34d399;
 }
 
 .proxy-pill {

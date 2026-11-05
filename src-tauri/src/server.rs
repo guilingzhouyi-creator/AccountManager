@@ -74,8 +74,13 @@ pub fn notify_oauth_request(url: &str) {
             let _ = app.emit("oauth-request", url);
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
+                let should_be_maximized = window.is_maximized().unwrap_or(false)
+                    || crate::window_state::load_window_state().map(|s| s.is_maximized).unwrap_or(true);
                 if window.is_minimized().unwrap_or(false) {
                     let _ = window.unminimize();
+                }
+                if should_be_maximized {
+                    let _ = window.maximize();
                 }
                 let _ = window.set_focus();
             }

@@ -396,6 +396,12 @@
               @open-manager="showGroupManagerModal = true"
             />
           </div>
+          <button type="button" class="btn-batch-oauth authed" @click="handleBatchSetOAuth(true)">
+            🛡️ 批量标为已认证
+          </button>
+          <button type="button" class="btn-batch-oauth unauth" @click="handleBatchSetOAuth(false)">
+            ⚪ 批量标为待认证
+          </button>
           <button type="button" class="btn-batch-delete" @click="handleBatchDelete">
             🗑️ 批量删除 ({{ selectedAccountIds.size }})
           </button>
@@ -518,8 +524,9 @@ const currentSortOption = computed(() => {
   return SORT_OPTIONS.find((o) => o.value === selectedSortMode.value) || SORT_OPTIONS[0];
 });
 
-function handleClickOutside(e: MouseEvent) {
-  const target = e.target as Node;
+function handleClickOutside(e: Event) {
+  const target = e.target as Node | null;
+  if (!target) return;
   if (sortDropdownRef.value && !sortDropdownRef.value.contains(target)) {
     isSortMenuOpen.value = false;
   }
@@ -703,6 +710,33 @@ async function handleBatchAssignGroup(targetGroup: string) {
     await loadAccounts();
   } catch (err: unknown) {
     showToast(`批量分配分组失败: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+async function handleBatchSetOAuth(targetState: boolean) {
+  if (selectedAccountIds.value.size === 0) return;
+  try {
+    const ids = Array.from(selectedAccountIds.value);
+    let updatedCount = 0;
+    for (const id of ids) {
+      const acc = accounts.value.find((a) => a.id === id);
+      if (acc && Boolean(acc.oauth_authorized) !== targetState) {
+        const updated: GoogleAccount = {
+          ...acc,
+          oauth_authorized: targetState,
+          oauth_authorized_at: targetState ? Date.now() : 0,
+        };
+        await api.updateAccount(updated);
+        const idx = accounts.value.findIndex((a) => a.id === id);
+        if (idx !== -1) accounts.value[idx] = updated;
+        updatedCount++;
+      }
+    }
+    showToast(
+      `成功将 ${updatedCount} 个所选账号更新为「${targetState ? '🛡️ 已完成 OAuth' : '⚪ 待认证'}」`
+    );
+  } catch (err: unknown) {
+    showToast(`批量更新 OAuth 状态失败: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -1083,11 +1117,13 @@ onMounted(() => {
     globalCountdown.value = 30 - (now % 30);
   }, 1000);
 
-  window.addEventListener('click', handleClickOutside);
+  window.addEventListener('pointerdown', handleClickOutside, true);
+  window.addEventListener('click', handleClickOutside, true);
 });
 
 onUnmounted(() => {
-  window.removeEventListener('click', handleClickOutside);
+  window.removeEventListener('pointerdown', handleClickOutside, true);
+  window.removeEventListener('click', handleClickOutside, true);
   if (countdownTimer !== null) clearInterval(countdownTimer);
   if (toastTimer !== null) clearTimeout(toastTimer);
   if (oauthPollTimer !== null) clearInterval(oauthPollTimer);
@@ -1248,58 +1284,71 @@ onUnmounted(() => {
 
 .agy-dropdown {
   position: absolute;
-  top: calc(100% + 8px);
+  top: calc(100% + 10px);
   left: 0;
-  width: 330px;
+  min-width: 380px;
+  max-width: min(440px, 92vw);
+  width: max-content;
   background: #181825;
-  border: 1px solid #313244;
+  border: 1px solid rgba(137, 180, 250, 0.25);
   border-radius: 12px;
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.6);
-  padding: 14px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  padding: 16px 18px;
   z-index: 1000;
   cursor: default;
   white-space: normal;
   word-break: break-word;
+  overflow-wrap: break-word;
   box-sizing: border-box;
 }
 .dropdown-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 8px;
+  gap: 12px;
+  margin-bottom: 10px;
   white-space: normal;
 }
 .dd-title {
   font-weight: 700;
-  font-size: 0.82rem;
+  font-size: 0.88rem;
   color: #cdd6f4;
+  white-space: nowrap;
 }
 .dd-status {
-  font-size: 0.72rem;
+  font-size: 0.74rem;
   color: #a6adc8;
+  white-space: nowrap;
+  background: rgba(255, 255, 255, 0.05);
+  padding: 2px 8px;
+  border-radius: 6px;
 }
 .dd-desc {
-  font-size: 0.74rem;
-  line-height: 1.5;
+  font-size: 0.78rem;
+  line-height: 1.6;
   color: #a6adc8;
-  margin: 0 0 12px;
+  margin: 0 0 14px;
   white-space: normal;
   word-break: break-word;
+  overflow-wrap: break-word;
 }
 .dd-actions {
   display: flex;
-  gap: 8px;
+  gap: 10px;
 }
 .dd-btn {
   flex: 1;
-  padding: 6px 10px;
-  border-radius: 6px;
+  padding: 8px 12px;
+  border-radius: 8px;
   border: 1px solid #45475a;
   background: #313244;
   color: #cdd6f4;
-  font-size: 0.7rem;
+  font-size: 0.76rem;
+  font-weight: 500;
   cursor: pointer;
   transition: all 0.15s ease;
+  white-space: nowrap;
+  text-align: center;
 }
 .dd-btn:hover {
   background: #45475a;
@@ -1564,6 +1613,34 @@ onUnmounted(() => {
   color: #cbd5e1;
   font-weight: 500;
   white-space: nowrap;
+}
+
+.btn-batch-oauth {
+  padding: 5px 12px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.15s ease;
+}
+.btn-batch-oauth.authed {
+  background: rgba(16, 185, 129, 0.15);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  color: #34d399;
+}
+.btn-batch-oauth.authed:hover {
+  background: rgba(16, 185, 129, 0.25);
+}
+.btn-batch-oauth.unauth {
+  background: rgba(245, 158, 11, 0.15);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  color: #fbbf24;
+}
+.btn-batch-oauth.unauth:hover {
+  background: rgba(245, 158, 11, 0.25);
 }
 
 .btn-batch-delete {

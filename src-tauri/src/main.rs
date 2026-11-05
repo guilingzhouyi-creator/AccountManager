@@ -65,6 +65,16 @@ fn post_local_http(port: u16, path: &str, body: &str) -> Result<String, String> 
 #[cfg(all(target_os = "windows", feature = "desktop"))]
 fn bring_main_window_to_front() {
     unsafe {
+        #[repr(C)]
+        struct WINDOWPLACEMENT {
+            length: u32,
+            flags: u32,
+            show_cmd: u32,
+            pt_min_position: [i32; 2],
+            pt_max_position: [i32; 2],
+            rc_normal_position: [i32; 4],
+        }
+
         extern "system" {
             fn EnumWindows(lpEnumFunc: unsafe extern "system" fn(isize, isize) -> i32, lParam: isize) -> i32;
             fn GetWindowTextW(hWnd: isize, lpString: *mut u16, nMaxCount: i32) -> i32;
@@ -72,6 +82,8 @@ fn bring_main_window_to_front() {
             fn ShowWindow(hWnd: isize, nCmdShow: i32) -> i32;
             fn IsWindowVisible(hWnd: isize) -> i32;
             fn IsIconic(hWnd: isize) -> i32;
+            fn IsZoomed(hWnd: isize) -> i32;
+            fn GetWindowPlacement(hWnd: isize, lpwndpl: *mut WINDOWPLACEMENT) -> i32;
         }
 
         unsafe extern "system" fn enum_window_proc(hwnd: isize, _lparam: isize) -> i32 {
@@ -81,9 +93,28 @@ fn bring_main_window_to_front() {
                 if len > 0 {
                     let title = String::from_utf16_lossy(&buf[..len as usize]);
                     if title.contains("Google 账号管理保险箱") {
-                        // 若窗口处于最小化折叠状态则恢复，若已打开/最大化则保持现有视口几何尺寸直接激活
+                        // 探测窗口此前是否处于全屏/最大化状态，防止 SW_RESTORE 强行将最大化窗口缩小
+                        let mut wp = WINDOWPLACEMENT {
+                            length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
+                            flags: 0,
+                            show_cmd: 0,
+                            pt_min_position: [0; 2],
+                            pt_max_position: [0; 2],
+                            rc_normal_position: [0; 4],
+                        };
+                        GetWindowPlacement(hwnd, &mut wp);
+                        let was_max = IsZoomed(hwnd) != 0
+                            || (wp.flags & 0x0002 /* WPF_RESTORETOMAXIMIZED */) != 0
+                            || wp.show_cmd == 3 /* SW_SHOWMAXIMIZED */;
+
                         if IsIconic(hwnd) != 0 {
-                            ShowWindow(hwnd, 9 /* SW_RESTORE */);
+                            if was_max {
+                                ShowWindow(hwnd, 3 /* SW_MAXIMIZE */);
+                            } else {
+                                ShowWindow(hwnd, 9 /* SW_RESTORE */);
+                            }
+                        } else if was_max {
+                            ShowWindow(hwnd, 3 /* SW_MAXIMIZE */);
                         } else {
                             ShowWindow(hwnd, 5 /* SW_SHOW */);
                         }
