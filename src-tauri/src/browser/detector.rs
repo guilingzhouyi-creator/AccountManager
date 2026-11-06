@@ -13,7 +13,9 @@
 //!   - Agent Quick Reference:
 //!     - Primary functions: `find_chromium_executable()`, `get_system_default_browser()`
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+#[cfg(any(target_os = "macos", test))]
+use std::path::Path;
 use crate::log_info;
 
 #[cfg(target_os = "windows")]
