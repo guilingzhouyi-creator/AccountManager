@@ -109,6 +109,11 @@ async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
   throw new Error(`无法连接到本地持久化后端服务 (${baseUrl})。`);
 }
 
+/**
+ * Frontend client API bridge communicating with Tauri backend commands
+ * and fallback HTTP REST services for account vault operations, proxy configuration,
+ * and isolated browser session lifecycle management.
+ */
 export const api = {
   getVaultStatus: () => tauriInvoke<VaultStatus>('get_vault_status'),
   getDefaultVaultPath: () => tauriInvoke<string>('get_default_vault_path'),
@@ -294,4 +299,3 @@ export const api = {
     }
   },
 };
-

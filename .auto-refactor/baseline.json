@@ -1,9 +1,8 @@
 {
   "version": "1.2.0",
   "granularity": "id",
-  "timestamp": "2026-11-06T03:12:24.544Z",
+  "timestamp": "2026-11-06T04:50:02.423Z",
   "issues": [
-    "hygiene:HYG-TRL-001:scripts/auto-review.mjs:1",
     "governance:GOV-PRF-004:scripts/auto-review.mjs:33",
     "governance:GOV-PRF-004:scripts/auto-review.mjs:40",
     "constants:hardcoded-string:scripts/auto-review.mjs:45",
@@ -806,50 +805,15 @@
     "constants:magic-number:src-tauri/src/window_state.rs:255",
     "constants:magic-number:src-tauri/src/window_state.rs:274",
     "constants:magic-number:src-tauri/src/window_state.rs:275",
-    "hygiene:HYG-TRL-001:src/api.ts:1",
     "large-file:large-file:src/api.ts:1",
     "complexity:CPX-NEST-001:src/api.ts:55",
     "constants:magic-number:src/api.ts:94",
     "governance:GOV-PRF-003:src/api.ts:94",
-    "comments:CMT-DOC-001:src/api.ts:112",
-    "constants:magic-number:src/api.ts:238",
-    "constants:magic-number:src/api.ts:239",
-    "hygiene:HYG-TRL-001:src/constants/index.ts:1",
-    "comments:CMT-DOC-001:src/constants/index.ts:6",
-    "comments:CMT-DOC-001:src/constants/index.ts:13",
-    "comments:CMT-DOC-001:src/constants/index.ts:21",
-    "comments:CMT-DOC-001:src/constants/index.ts:28",
-    "comments:CMT-DOC-001:src/constants/index.ts:34",
-    "comments:CMT-DOC-001:src/constants/index.ts:39",
-    "hygiene:HYG-TRL-001:src/main.ts:1",
-    "comments:CMT-DOC-001:src/types.ts:19",
-    "comments:CMT-DOC-001:src/types.ts:47",
-    "comments:CMT-DOC-001:src/types.ts:49",
-    "comments:CMT-DOC-001:src/types.ts:55",
-    "comments:CMT-DOC-001:src/types.ts:69",
-    "comments:CMT-DOC-001:src/types.ts:75",
-    "comments:CMT-DOC-001:src/types.ts:87",
-    "comments:CMT-DOC-001:src/types.ts:94",
-    "comments:CMT-DOC-001:src/types.ts:101",
-    "comments:CMT-DOC-001:src/types.ts:110",
-    "comments:CMT-DOC-001:src/types.ts:116",
-    "comments:CMT-DOC-001:src/types.ts:126",
-    "comments:CMT-DOC-001:src/types.ts:136",
-    "comments:CMT-DOC-001:src/types.ts:138",
-    "comments:CMT-DOC-001:src/types.ts:149",
-    "hygiene:HYG-TRL-001:src/utils/groupColor.ts:1",
-    "comments:CMT-WID-001:src/utils/groupColor.ts:8",
-    "comments:CMT-DOC-001:src/utils/groupColor.ts:18",
-    "hygiene:HYG-TRL-001:src/utils/mask.ts:1",
-    "constants:magic-number:src/utils/parser.ts:172",
-    "constants:magic-number:src/utils/parser.ts:186",
-    "constants:magic-number:src/utils/parser.ts:285",
+    "constants:magic-number:src/api.ts:243",
+    "constants:magic-number:src/api.ts:244",
     "governance:GOV-FIL-001:vite.config.ts:1"
   ],
   "severities": {
-    "hygiene:HYG-TRL-001:scripts/auto-review.mjs:1": {
-      "warning": 1
-    },
     "governance:GOV-PRF-004:scripts/auto-review.mjs:33": {
       "warning": 1
     },
@@ -3256,9 +3220,6 @@
     "constants:magic-number:src-tauri/src/window_state.rs:275": {
       "warning": 1
     },
-    "hygiene:HYG-TRL-001:src/api.ts:1": {
-      "warning": 1
-    },
     "large-file:large-file:src/api.ts:1": {
       "warning": 1
     },
@@ -3271,103 +3232,10 @@
     "governance:GOV-PRF-003:src/api.ts:94": {
       "warning": 1
     },
-    "comments:CMT-DOC-001:src/api.ts:112": {
-      "info": 1
-    },
-    "constants:magic-number:src/api.ts:238": {
+    "constants:magic-number:src/api.ts:243": {
       "warning": 1
     },
-    "constants:magic-number:src/api.ts:239": {
-      "warning": 1
-    },
-    "hygiene:HYG-TRL-001:src/constants/index.ts:1": {
-      "warning": 1
-    },
-    "comments:CMT-DOC-001:src/constants/index.ts:6": {
-      "info": 1
-    },
-    "comments:CMT-DOC-001:src/constants/index.ts:13": {
-      "info": 1
-    },
-    "comments:CMT-DOC-001:src/constants/index.ts:21": {
-      "info": 1
-    },
-    "comments:CMT-DOC-001:src/constants/index.ts:28": {
-      "info": 1
-    },
-    "comments:CMT-DOC-001:src/constants/index.ts:34": {
-      "info": 1
-    },
-    "comments:CMT-DOC-001:src/constants/index.ts:39": {
-      "info": 1
-    },
-    "hygiene:HYG-TRL-001:src/main.ts:1": {
-      "warning": 1
-    },
-    "comments:CMT-DOC-001:src/types.ts:19": {
-      "info": 1
-    },
-    "comments:CMT-DOC-001:src/types.ts:47": {
-      "info": 1
-    },
-    "comments:CMT-DOC-001:src/types.ts:49": {
-      "info": 1
-    },
-    "comments:CMT-DOC-001:src/types.ts:55": {
-      "info": 1
-    },
-    "comments:CMT-DOC-001:src/types.ts:69": {
-      "info": 1
-    },
-    "comments:CMT-DOC-001:src/types.ts:75": {
-      "info": 1
-    },
-    "comments:CMT-DOC-001:src/types.ts:87": {
-      "info": 1
-    },
-    "comments:CMT-DOC-001:src/types.ts:94": {
-      "info": 1
-    },
-    "comments:CMT-DOC-001:src/types.ts:101": {
-      "info": 1
-    },
-    "comments:CMT-DOC-001:src/types.ts:110": {
-      "info": 1
-    },
-    "comments:CMT-DOC-001:src/types.ts:116": {
-      "info": 1
-    },
-    "comments:CMT-DOC-001:src/types.ts:126": {
-      "info": 1
-    },
-    "comments:CMT-DOC-001:src/types.ts:136": {
-      "info": 1
-    },
-    "comments:CMT-DOC-001:src/types.ts:138": {
-      "info": 1
-    },
-    "comments:CMT-DOC-001:src/types.ts:149": {
-      "info": 1
-    },
-    "hygiene:HYG-TRL-001:src/utils/groupColor.ts:1": {
-      "warning": 1
-    },
-    "comments:CMT-WID-001:src/utils/groupColor.ts:8": {
-      "warning": 1
-    },
-    "comments:CMT-DOC-001:src/utils/groupColor.ts:18": {
-      "info": 1
-    },
-    "hygiene:HYG-TRL-001:src/utils/mask.ts:1": {
-      "warning": 1
-    },
-    "constants:magic-number:src/utils/parser.ts:172": {
-      "warning": 1
-    },
-    "constants:magic-number:src/utils/parser.ts:186": {
-      "warning": 2
-    },
-    "constants:magic-number:src/utils/parser.ts:285": {
+    "constants:magic-number:src/api.ts:244": {
       "warning": 1
     },
     "governance:GOV-FIL-001:vite.config.ts:1": {

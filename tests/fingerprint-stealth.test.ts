@@ -42,22 +42,61 @@ test('inject.js stealth hardening and prototype protection', () => {
 
   // Setup DOM / Browser environment mock in Node.js VM realm
   vm.runInContext(`
+    class MockNavigatorUAData {
+      constructor() {
+        this.platform = 'Linux';
+        this.mobile = true;
+      }
+      getHighEntropyValues(hints) {
+        return Promise.resolve({
+          platform: 'Linux',
+          mobile: true,
+          architecture: 'arm',
+          bitness: '32',
+        });
+      }
+    }
     class MockNavigator {
       constructor() {
         this.webdriver = true;
+        this.userAgentData = new MockNavigatorUAData();
       }
     }
     class MockCanvasRenderingContext2D {
+      constructor() {
+        this._data = new Uint8Array(32);
+      }
       getImageData(_x, _y, _w, _h) {
-        return { data: new Uint8Array(32) };
+        return { data: this._data };
+      }
+      putImageData(imgData, _x, _y) {
+        this._data = imgData.data;
       }
     }
     class MockHTMLCanvasElement {
+      constructor() {
+        this.width = 100;
+        this.height = 100;
+        this._ctx = new MockCanvasRenderingContext2D();
+      }
       toDataURL() {
-        return 'data:image/png;base64,mock';
+        return 'data:image/png;base64,' + Array.from(this._ctx._data).join('-');
+      }
+      toBlob(callback) {
+        if (typeof callback === 'function') {
+          callback({ size: this._ctx._data.length });
+        }
       }
       getContext(_type) {
-        return new MockCanvasRenderingContext2D();
+        return this._ctx;
+      }
+    }
+    class MockAudioBuffer {
+      constructor() {
+        this._data = new Float32Array(32);
+      }
+      getChannelData(_ch) {
+        return this._data;
       }
     }
     class MockRTCPeerConnection {
@@ -106,6 +145,7 @@ test('inject.js stealth hardening and prototype protection', () => {
     globalThis.screen = new MockScreen();
     globalThis.CanvasRenderingContext2D = MockCanvasRenderingContext2D;
     globalThis.HTMLCanvasElement = MockHTMLCanvasElement;
+    globalThis.AudioBuffer = MockAudioBuffer;
     globalThis.RTCPeerConnection = MockRTCPeerConnection;
     globalThis.Intl = { DateTimeFormat: MockDateTimeFormat };
     globalThis.Notification = MockNotification;
@@ -382,4 +422,56 @@ test('inject.js stealth hardening and prototype protection', () => {
     assert.equal(devices[1].kind, 'audiooutput');
     assert.equal(devices[2].kind, 'videoinput');
   });
+
+  // 20. Assert Canvas toDataURL idempotency & toBlob presence with native code spoofing
+  const testCanvas = new vmGlobal.HTMLCanvasElement();
+  const url1 = testCanvas.toDataURL();
+  const url2 = testCanvas.toDataURL();
+  assert.equal(
+    url1,
+    url2,
+    'Canvas toDataURL must be strictly idempotent across repeated calls'
+  );
+  assert.match(
+    vmGlobal.HTMLCanvasElement.prototype.toBlob.toString(),
+    /function toBlob\(\)\s*\{\s*\[native code\]\s*\}/,
+    'HTMLCanvasElement toBlob.toString() must look like native code'
+  );
+  let blobCalled = false;
+  testCanvas.toBlob((blob: any) => {
+    blobCalled = true;
+    assert.ok(blob, 'toBlob callback should receive blob');
+  });
+  assert.ok(blobCalled, 'toBlob callback should be executed');
+
+  // 21. Assert Screen colorDepth and pixelDepth standard desktop 24-bit alignment
+  assert.equal(vmGlobal.screen.colorDepth, 24, 'screen.colorDepth must be 24');
+  assert.equal(vmGlobal.screen.pixelDepth, 24, 'screen.pixelDepth must be 24');
+
+  // 22. Assert AudioBuffer getChannelData idempotency
+  const testAudio = new vmGlobal.AudioBuffer();
+  const audioCh1 = testAudio.getChannelData(0);
+  const sample0 = audioCh1[0];
+  const audioCh2 = testAudio.getChannelData(0);
+  assert.equal(
+    audioCh2[0],
+    sample0,
+    'AudioBuffer getChannelData must not accumulate noise offsets on successive reads'
+  );
+
+  // 23. Assert navigator.userAgentData high entropy client hints alignment
+  assert.equal(vmGlobal.navigator.userAgentData.platform, 'Windows');
+  assert.equal(vmGlobal.navigator.userAgentData.mobile, false);
+  assert.match(
+    vmGlobal.navigator.userAgentData.getHighEntropyValues.toString(),
+    /function getHighEntropyValues\(\)\s*\{\s*\[native code\]\s*\}/
+  );
+  vmGlobal.navigator.userAgentData
+    .getHighEntropyValues(['platform', 'architecture', 'bitness', 'mobile'])
+    .then((hints: any) => {
+      assert.equal(hints.platform, 'Windows');
+      assert.equal(hints.mobile, false);
+      assert.equal(hints.architecture, 'x86');
+      assert.equal(hints.bitness, '64');
+    });
 });

@@ -32,6 +32,8 @@ const MAX_MONTH = DATE_BOUNDS.MAX_MONTH;
 const MAX_DAY = DATE_BOUNDS.MAX_DAY;
 const PAD_ZERO = DATE_BOUNDS.PAD_ZERO;
 const PIPE_DELIMITER = DELIMITERS.PIPE;
+const MIN_BASE32_SECRET_LENGTH = 16;
+const MAX_REGION_NAME_LENGTH = 32;
 
 /**
  * Parsed account record data contract holding credentials, 2FA, and metadata.
@@ -169,7 +171,7 @@ export function computeUsageInfo(
 
 function isLikelyBase32Secret(val: string): boolean {
   const cleaned = val.replace(/[\s\-]/g, '').toUpperCase();
-  return cleaned.length >= 16 && /^[A-Z2-7]+=*$/.test(cleaned);
+  return cleaned.length >= MIN_BASE32_SECRET_LENGTH && /^[A-Z2-7]+=*$/.test(cleaned);
 }
 
 function isLikelyYear(val: string): boolean {
@@ -183,7 +185,7 @@ function isMmddOrDate(val: string): boolean {
   if (m) {
     const month = parseInt(m[1], 10);
     const day = parseInt(m[2], 10);
-    return month >= 1 && month <= 12 && day >= 1 && day <= 31;
+    return month >= 1 && month <= MAX_MONTH && day >= 1 && day <= MAX_DAY;
   }
   return false;
 }
@@ -282,7 +284,7 @@ function assignHeuristicTokens(record: ParsedRecord, tokens: string[]): void {
     } else if (isLikelyYear(token) && !record.reg_year) {
       record.reg_year = token;
       record.account_type = TYPE_GOOGLE;
-    } else if (!record.reg_region && token.length <= 32) {
+    } else if (!record.reg_region && token.length <= MAX_REGION_NAME_LENGTH) {
       record.reg_region = token;
     } else {
       extraNotes.push(token);

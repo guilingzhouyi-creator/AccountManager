@@ -68,4 +68,3 @@ export function maskSecret(secret: string): string {
   }
   return '****';
 }
-

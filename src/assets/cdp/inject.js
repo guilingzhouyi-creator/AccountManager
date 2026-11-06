@@ -152,6 +152,8 @@
       defineScreenGetter('height', () => CFG.screenH);
       defineScreenGetter('availWidth', () => CFG.screenW);
       defineScreenGetter('availHeight', () => CFG.screenH - 40);
+      defineScreenGetter('colorDepth', () => 24);
+      defineScreenGetter('pixelDepth', () => 24);
     }
 
     // 2. WebGL 指纹与扩展模拟 (支持 WEBGL_debug_renderer_info 消除 CreepJS / Pixelscan 异常评分)
@@ -191,7 +193,7 @@
     if (typeof WebGLRenderingContext !== 'undefined') patchWebGL(WebGLRenderingContext.prototype);
     if (typeof WebGL2RenderingContext !== 'undefined') patchWebGL(WebGL2RenderingContext.prototype);
 
-    // 3. Canvas 噪点防护与 Native Code 包装
+    // 3. Canvas 噪点防护、Native Code 包装与幂等性保障 (防止 XOR 反复翻转与 toDataURL / toBlob 差异探测)
     if (typeof CanvasRenderingContext2D !== 'undefined' &&
         CanvasRenderingContext2D.prototype.getImageData) {
       const origGetImageData = CanvasRenderingContext2D.prototype.getImageData;
@@ -209,37 +211,63 @@
         }
       );
 
-      if (typeof HTMLCanvasElement !== 'undefined' && HTMLCanvasElement.prototype.toDataURL) {
-        const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
-        HTMLCanvasElement.prototype.toDataURL = makeMethod(
-          'toDataURL',
-          origToDataURL,
-          function() {
-            try {
-              const ctx = this.getContext('2d');
-              if (ctx && this.width > 0 && this.height > 0) {
-                const px = origGetImageData.call(ctx, 0, 0, 1, 1);
-                px.data[0] = (px.data[0] ^ (CFG.canvasSeed & 3)) & 255;
-                ctx.putImageData(px, 0, 0);
-              }
-            } catch (_) {}
-            return origToDataURL.apply(this, arguments);
+      const poisonedCanvases = new WeakSet();
+      const applyDeterministicNoise = (canvas) => {
+        if (!canvas || poisonedCanvases.has(canvas)) return;
+        try {
+          const ctx = canvas.getContext('2d');
+          if (ctx && canvas.width > 0 && canvas.height > 0) {
+            const px = origGetImageData.call(ctx, 0, 0, 1, 1);
+            if (px && px.data && px.data.length >= 4) {
+              const shift = (CFG.canvasSeed % 3) + 1;
+              px.data[0] = (px.data[0] + shift) & 255;
+              ctx.putImageData(px, 0, 0);
+            }
+            poisonedCanvases.add(canvas);
           }
-        );
+        } catch (_) {}
+      };
+
+      if (typeof HTMLCanvasElement !== 'undefined') {
+        if (HTMLCanvasElement.prototype.toDataURL) {
+          const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
+          HTMLCanvasElement.prototype.toDataURL = makeMethod(
+            'toDataURL',
+            origToDataURL,
+            function() {
+              applyDeterministicNoise(this);
+              return origToDataURL.apply(this, arguments);
+            }
+          );
+        }
+
+        if (HTMLCanvasElement.prototype.toBlob) {
+          const origToBlob = HTMLCanvasElement.prototype.toBlob;
+          HTMLCanvasElement.prototype.toBlob = makeMethod(
+            'toBlob',
+            origToBlob,
+            function(callback, ...rest) {
+              applyDeterministicNoise(this);
+              return origToBlob.call(this, callback, ...rest);
+            }
+          );
+        }
       }
     }
 
-    // 4. AudioContext 噪点防护
+    // 4. AudioContext 噪点防护与幂等性保障
     if (typeof window !== 'undefined' && window.AudioBuffer && AudioBuffer.prototype.getChannelData) {
       const origGetChannelData = AudioBuffer.prototype.getChannelData;
+      const poisonedAudioBuffers = new WeakSet();
       AudioBuffer.prototype.getChannelData = makeMethod(
         'getChannelData',
         origGetChannelData,
         function() {
           const data = origGetChannelData.apply(this, arguments);
-          if (data && data.length > 10) {
+          if (data && data.length > 10 && !poisonedAudioBuffers.has(this)) {
             const offset = ((CFG.audioSeed % 97) + 1) * 1e-7;
             data[0] = data[0] + offset;
+            poisonedAudioBuffers.add(this);
           }
           return data;
         }
@@ -769,6 +797,62 @@
       }
       if (window.outerHeight === 0 && window.innerHeight) {
         window.outerHeight = window.innerHeight;
+      }
+    }
+
+    // 12. Client Hints (navigator.userAgentData) 高熵值对齐与防反爬探测
+    if (typeof navigator !== 'undefined' && navigator.userAgentData) {
+      const uad = navigator.userAgentData;
+      const uadProto = Object.getPrototypeOf(uad) || uad;
+
+      const defineUadGetter = (prop, getterFn) => {
+        const getter = makeGetter(prop, getterFn);
+        if (uadProto) {
+          try { delete uad[prop]; } catch (_) {}
+          try { delete uadProto[prop]; } catch (_) {}
+          Object.defineProperty(uadProto, prop, {
+            get: getter,
+            set: undefined,
+            enumerable: true,
+            configurable: true,
+          });
+        } else {
+          try {
+            Object.defineProperty(uad, prop, {
+              get: getter,
+              set: undefined,
+              enumerable: true,
+              configurable: true,
+            });
+          } catch (_) {}
+        }
+      };
+
+      if (typeof uad.platform !== 'undefined' || (uadProto && 'platform' in uadProto)) {
+        defineUadGetter('platform', () => 'Windows');
+      }
+      if (typeof uad.mobile !== 'undefined' || (uadProto && 'mobile' in uadProto)) {
+        defineUadGetter('mobile', () => false);
+      }
+
+      if (uadProto.getHighEntropyValues) {
+        const origGetHighEntropy = uadProto.getHighEntropyValues;
+        uadProto.getHighEntropyValues = makeMethod(
+          'getHighEntropyValues',
+          origGetHighEntropy,
+          function(hints) {
+            return origGetHighEntropy.call(this, hints).then((vals) => {
+              const res = Object.assign({}, vals);
+              if (Array.isArray(hints)) {
+                if (hints.includes('platform')) res.platform = 'Windows';
+                if (hints.includes('mobile')) res.mobile = false;
+                if (hints.includes('bitness')) res.bitness = '64';
+                if (hints.includes('architecture')) res.architecture = 'x86';
+              }
+              return res;
+            });
+          }
+        );
       }
     }
 

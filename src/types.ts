@@ -16,6 +16,9 @@
  *     - Core interfaces: `GoogleAccount`, `VaultStatus`, `TotpResult`, `AppVersionInfo`
  */
 
+/**
+ * Core account entity representing a single authenticated or stored account.
+ */
 export interface GoogleAccount {
   id: string;
   account_type: string; // "Google" | "ChatGPT" | "Other"
@@ -44,14 +47,23 @@ export interface GoogleAccount {
   updated_at: number;
 }
 
+/**
+ * Type alias for account entity domain mapping.
+ */
 export type AccountEntity = GoogleAccount;
 
+/**
+ * High-level lock and capacity state of the active encrypted vault.
+ */
 export interface VaultStatus {
   is_unlocked: boolean;
   vault_path: string | null;
   account_count: number;
 }
 
+/**
+ * Detailed filesystem and encryption metadata for a discovered vault file.
+ */
 export interface VaultFileMetadata {
   raw_path: string;
   absolute_path: string;
@@ -66,12 +78,18 @@ export interface VaultFileMetadata {
   is_dir_writable: boolean;
 }
 
+/**
+ * TOTP verification result payload containing dynamic 6-digit code and countdown.
+ */
 export interface TotpResult {
   code: string;
   remaining_seconds: number;
   period: number;
 }
 
+/**
+ * Semantic version and runtime capability metadata of the application.
+ */
 export interface AppVersionInfo {
   version: string;
   formatted_version: string;
@@ -84,6 +102,9 @@ export interface AppVersionInfo {
   capabilities: string[];
 }
 
+/**
+ * Dedicated inbound listening port details for proxy routing.
+ */
 export interface ProxyPortInfo {
   port: number;
   url: string;
@@ -91,6 +112,9 @@ export interface ProxyPortInfo {
   bound_group: string;
 }
 
+/**
+ * Remote egress proxy node descriptors.
+ */
 export interface ProxyNode {
   name: string;
   node_type: string;
@@ -98,6 +122,9 @@ export interface ProxyNode {
   delay?: number | null;
 }
 
+/**
+ * Detected local proxy client software instance (e.g. Clash, v2rayN).
+ */
 export interface DetectedClientInfo {
   id: string;
   name: string;
@@ -107,12 +134,18 @@ export interface DetectedClientInfo {
   matched_processes: string[];
 }
 
+/**
+ * Operating system global proxy configuration status.
+ */
 export interface SystemProxyInfo {
   enabled: boolean;
   server: string;
   pac_url?: string | null;
 }
 
+/**
+ * Comprehensive proxy environment overview spanning controller, ports, and nodes.
+ */
 export interface ProxyEnvironment {
   client_name: string;
   controller_online: boolean;
@@ -123,6 +156,9 @@ export interface ProxyEnvironment {
   detected_clients?: DetectedClientInfo[];
 }
 
+/**
+ * Execution outcome from launching an isolated fingerprint browser session.
+ */
 export interface LaunchResult {
   ok: boolean;
   profile_dir: string;
@@ -133,8 +169,14 @@ export interface LaunchResult {
   warning?: string;
 }
 
+/**
+ * UI layout representation mode for the account list view.
+ */
 export type ViewMode = 'compact' | 'full' | 'table';
 
+/**
+ * Sorting strategy modes supported by the account list view.
+ */
 export type SortMode =
   | 'group'
   | 'name_asc'
@@ -146,6 +188,9 @@ export type SortMode =
   | 'status'
   | 'oauth_unauth_first';
 
+/**
+ * Account usage lifecycle metrics (active duration and visual status).
+ */
 export interface UsageInfo {
   duration_days: number;
   status_label: string;
