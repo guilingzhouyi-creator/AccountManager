@@ -1,6 +1,6 @@
 {
-  "lastUpdated": "2026-11-06T03:19:01.185Z",
-  "currentVersion": "0.1.2",
+  "lastUpdated": "2026-11-06T10:59:20.613Z",
+  "currentVersion": "0.1.3",
   "builds": [
     {
       "version": "0.1.0",
@@ -60,6 +60,28 @@
         "Google-Account-Manager-v0.1.1-windows-x64.zip",
         "Google-Account-Manager-v0.1.2-windows-x64-setup.exe",
         "Google-Account-Manager-v0.1.2-windows-x64.zip",
+        "Google-Account-Manager-w.exe",
+        "GoogleAccountManager-w.exe",
+        "WebView2Loader.dll",
+        "使用与安装说明.txt",
+        "卸载快捷方式.bat",
+        "快捷方式创建助手.bat"
+      ]
+    },
+    {
+      "version": "0.1.3",
+      "formattedVersion": "v0.1.3w",
+      "platform": "windows",
+      "builtAt": "2026-11-06T10:59:20.613Z",
+      "artifacts": [
+        "Google-Account-Manager-v0.1.0-windows-x64-setup.exe",
+        "Google-Account-Manager-v0.1.0-windows-x64.zip",
+        "Google-Account-Manager-v0.1.1-windows-x64-setup.exe",
+        "Google-Account-Manager-v0.1.1-windows-x64.zip",
+        "Google-Account-Manager-v0.1.2-windows-x64-setup.exe",
+        "Google-Account-Manager-v0.1.2-windows-x64.zip",
+        "Google-Account-Manager-v0.1.3-windows-x64-setup.exe",
+        "Google-Account-Manager-v0.1.3-windows-x64.zip",
         "Google-Account-Manager-w.exe",
         "GoogleAccountManager-w.exe",
         "WebView2Loader.dll",
