@@ -35,6 +35,8 @@ test('inject.js stealth hardening and prototype protection', () => {
     console,
     Intl,
     Date,
+    Blob,
+    URL,
   };
   sandbox.window = sandbox;
 
@@ -105,14 +107,14 @@ test('inject.js stealth hardening and prototype protection', () => {
       }
     }
     class MockAudioBuffer {
-      constructor() {
-        this._data = new Float32Array(32);
+      constructor(len = 32) {
+        this._data = new Float32Array(len);
       }
       getChannelData(_ch) {
         return this._data;
       }
       copyFromChannel(dest, _ch) {
-        dest.set(this._data);
+        dest.set(this._data.subarray(0, dest.length));
       }
     }
     class MockRTCPeerConnection {
@@ -262,7 +264,9 @@ test('inject.js stealth hardening and prototype protection', () => {
           navigator: new IFrameNavigator(),
           screen: {},
         };
-        this._contentDocument = {};
+        this._contentDocument = {
+          defaultView: this._contentWindow,
+        };
       }
       get contentWindow() {
         return this._contentWindow;
@@ -358,6 +362,20 @@ test('inject.js stealth hardening and prototype protection', () => {
     globalThis.document = { fonts: new MockFontFaceSet() };
     globalThis.matchMedia = (q) => new MockMediaQueryList(q, false);
     globalThis.HTMLIFrameElement = MockHTMLIFrameElement;
+    class MockWorker {
+      constructor(url, options) {
+        this.url = url;
+        this.options = options;
+      }
+    }
+    class MockSharedWorker {
+      constructor(url, options) {
+        this.url = url;
+        this.options = options;
+      }
+    }
+    globalThis.Worker = MockWorker;
+    globalThis.SharedWorker = MockSharedWorker;
   `, sandbox);
 
   // Execute inject.js inside the isolated VM
@@ -871,6 +889,32 @@ test('inject.js stealth hardening and prototype protection', () => {
 
   // 41. Assert outerWidth / outerHeight screen dimension clamping guard
   assert.ok(vmGlobal.window.outerWidth <= vmGlobal.screen.width, 'outerWidth must not exceed screen width');
+
+  // 42. Assert iframe contentDocument.defaultView Realm synchronization
+  const ifrDoc = ifr.contentDocument;
+  assert.ok(ifrDoc && ifrDoc.defaultView);
+  assert.equal(ifrDoc.defaultView.navigator.platform, vmGlobal.navigator.platform);
+  assert.equal(ifrDoc.defaultView.navigator.hardwareConcurrency, vmGlobal.navigator.hardwareConcurrency);
+  assert.equal(ifrDoc.defaultView.navigator.webdriver, false);
+
+  // 43. Assert Worker and Blob script wrapper stealth and native disguise
+  assert.equal(vmGlobal.Worker.name, 'Worker');
+  assert.equal(vmGlobal.Worker.length, 1);
+  assert.equal(vmGlobal.Worker.toString(), 'function Worker() { [native code] }');
+  assert.equal(vmGlobal.SharedWorker.name, 'SharedWorker');
+  assert.equal(vmGlobal.SharedWorker.length, 1);
+  assert.equal(vmGlobal.SharedWorker.toString(), 'function SharedWorker() { [native code] }');
+
+  // Test Blob wrapping with worker JS code
+  const workerCode = 'self.onmessage = e => postMessage(navigator.hardwareConcurrency);';
+  const jsBlob = new vmGlobal.Blob([workerCode], { type: 'application/javascript' });
+  assert.ok(jsBlob instanceof vmGlobal.Blob);
+
+  // 44. Assert AudioBuffer full buffer and 4500~5000 interval noise injection
+  const fullAudio = new vmGlobal.AudioBuffer(5000);
+  const fullData = fullAudio.getChannelData(0);
+  assert.notEqual(fullData[0], 0, 'AudioBuffer sample 0 must have noise');
+  assert.notEqual(fullData[4500], 0, 'AudioBuffer sample in 4500~5000 must have noise');
 });
 
 test('inject.js macOS profile alignment and Metal WebGPU spoofing', () => {
@@ -884,6 +928,8 @@ test('inject.js macOS profile alignment and Metal WebGPU spoofing', () => {
     console,
     Intl,
     Date,
+    Blob,
+    URL,
   };
   sandbox.window = sandbox;
 
@@ -972,7 +1018,9 @@ test('inject.js macOS profile alignment and Metal WebGPU spoofing', () => {
           navigator: new IFrameNavigator(),
           screen: {},
         };
-        this._contentDocument = {};
+        this._contentDocument = {
+          defaultView: this._contentWindow,
+        };
       }
       get contentWindow() {
         return this._contentWindow;

@@ -342,7 +342,16 @@
           if (origGetChannelData) {
             const data = origGetChannelData.call(buf, ch || 0);
             if (data && data.length > 0) {
-              data[0] = data[0] + audioOffset;
+              const step = Math.max(1, Math.floor(data.length / 50));
+              for (let i = 0; i < data.length; i += step) {
+                data[i] = data[i] + audioOffset;
+              }
+              if (data.length > 4500) {
+                const targetIdx = 4500 + (CFG.audioSeed % 400);
+                if (targetIdx < data.length) {
+                  data[targetIdx] = data[targetIdx] + audioOffset;
+                }
+              }
             }
           }
         } catch (_) {}
@@ -370,7 +379,16 @@
             poisonBuffer(this, ch || 0);
             origCopyFromChannel.apply(this, arguments);
             if (dest && dest.length > 0 && dest[0] === 0) {
-              dest[0] = dest[0] + audioOffset;
+              const step = Math.max(1, Math.floor(dest.length / 50));
+              for (let i = 0; i < dest.length; i += step) {
+                dest[i] = dest[i] + audioOffset;
+              }
+              if (dest.length > 4500) {
+                const targetIdx = 4500 + (CFG.audioSeed % 400);
+                if (targetIdx < dest.length) {
+                  dest[targetIdx] = dest[targetIdx] + audioOffset;
+                }
+              }
             }
           }
         );
@@ -1413,6 +1431,266 @@
           enumerable: true,
         });
       }
+      const origContentDocDesc = Object.getOwnPropertyDescriptor(iframeProto, 'contentDocument');
+      if (origContentDocDesc && origContentDocDesc.get) {
+        const origContentDocGetter = origContentDocDesc.get;
+        Object.defineProperty(iframeProto, 'contentDocument', {
+          get: makeMethod('get contentDocument', origContentDocGetter, function() {
+            const doc = origContentDocGetter.call(this);
+            if (doc && doc.defaultView) {
+              patchRealm(doc.defaultView);
+            }
+            return doc;
+          }),
+          configurable: true,
+          enumerable: true,
+        });
+      }
+    }
+
+    // 22. Web Worker 与 SharedWorker 隔离对齐 (消除 CreepJS lws: lied worker scope 逃逸判定)
+    const workerBootstrap = `(() => {
+  try {
+    const p = ${JSON.stringify(targetNavPlatform)};
+    const c = ${JSON.stringify(CFG.cpu || 8)};
+    const m = ${JSON.stringify(CFG.memory || 8)};
+    const langs = ${JSON.stringify(CFG.languages || ['en-US', 'en'])};
+    const v = ${JSON.stringify(CFG.vendor || 'Google Inc.')};
+    const r = ${JSON.stringify(CFG.renderer || '')};
+    const tz = ${JSON.stringify(CFG.timezone || 'UTC')};
+
+    if (typeof navigator !== 'undefined') {
+      const navProto = Object.getPrototypeOf(navigator) || navigator;
+      const def = (prop, getterFn) => {
+        try {
+          const h = { get [prop]() { return getterFn(); } };
+          const g = Object.getOwnPropertyDescriptor(h, prop).get;
+          try { delete navigator[prop]; } catch (_) {}
+          try { delete navProto[prop]; } catch (_) {}
+          Object.defineProperty(navProto, prop, {
+            get: g,
+            set: undefined,
+            enumerable: true,
+            configurable: true,
+          });
+        } catch (_) {}
+      };
+      def('platform', () => p);
+      def('hardwareConcurrency', () => c);
+      def('deviceMemory', () => m);
+      def('webdriver', () => false);
+      def('languages', () => Object.freeze([...langs]));
+      def('language', () => langs[0] || 'en-US');
+    }
+
+    try {
+      if (typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
+        const origDTF = Intl.DateTimeFormat;
+        const origResolved = origDTF.prototype.resolvedOptions;
+        origDTF.prototype.resolvedOptions = function() {
+          const res = origResolved.call(this);
+          if (res) res.timeZone = tz;
+          return res;
+        };
+      }
+    } catch (_) {}
+
+    try {
+      if (typeof OffscreenCanvas !== 'undefined' && OffscreenCanvas.prototype.getContext) {
+        const origCtx = OffscreenCanvas.prototype.getContext;
+        OffscreenCanvas.prototype.getContext = function(type) {
+          const ctx = origCtx.apply(this, arguments);
+          if (ctx && (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl')) {
+            const origGetParam = ctx.getParameter;
+            ctx.getParameter = function(param) {
+              if (param === 37445) return v;
+              if (param === 37446) return r;
+              return origGetParam.apply(this, arguments);
+            };
+          }
+          return ctx;
+        };
+      }
+    } catch (_) {}
+  } catch (_) {}
+})();\n`;
+
+    if (typeof Blob !== 'undefined') {
+      const OrigBlob = window.Blob || Blob;
+      const PatchedBlob = function Blob(blobParts, options) {
+        if (!(this instanceof PatchedBlob)) {
+          throw new TypeError(
+            "Failed to construct 'Blob': Please use the 'new' operator, this DOM object constructor cannot be called as a function."
+          );
+        }
+        let parts = blobParts;
+        if (Array.isArray(parts) && parts.length > 0) {
+          let isWorkerScript = false;
+          if (options && typeof options.type === 'string') {
+            const t = options.type.toLowerCase();
+            if (t.includes('javascript') || t.includes('ecmascript')) {
+              isWorkerScript = true;
+            }
+          }
+          if (!isWorkerScript && typeof parts[0] === 'string') {
+            const s = parts[0];
+            if (
+              s.includes('postMessage') ||
+              s.includes('onmessage') ||
+              s.includes('importScripts') ||
+              s.includes('hardwareConcurrency') ||
+              s.includes('navigator.platform')
+            ) {
+              isWorkerScript = true;
+            }
+          }
+          if (isWorkerScript) {
+            parts = [workerBootstrap, ...parts];
+          }
+        }
+        return new OrigBlob(parts, options);
+      };
+      PatchedBlob.prototype = OrigBlob.prototype;
+      Object.setPrototypeOf(PatchedBlob, OrigBlob);
+      makeNative(PatchedBlob, OrigBlob, 'Blob');
+      try {
+        Object.defineProperty(PatchedBlob, 'length', { value: 0, configurable: true });
+      } catch (_) {}
+      try {
+        window.Blob = PatchedBlob;
+      } catch (_) {}
+    }
+
+    if (typeof Worker !== 'undefined') {
+      const OrigWorker = window.Worker || Worker;
+      const OrigBlobRef = window.Blob || (typeof Blob !== 'undefined' ? Blob : null);
+      const PatchedWorker = function Worker(scriptURL, options) {
+        if (!(this instanceof PatchedWorker)) {
+          throw new TypeError(
+            "Failed to construct 'Worker': Please use the 'new' operator, this DOM object constructor cannot be called as a function."
+          );
+        }
+        if (arguments.length === 0) {
+          throw new TypeError("Failed to construct 'Worker': 1 argument required, but only 0 present.");
+        }
+        let targetURL = scriptURL;
+        let urlStr = '';
+        try {
+          urlStr = typeof scriptURL === 'string'
+            ? scriptURL
+            : (scriptURL && scriptURL.href ? scriptURL.href : String(scriptURL));
+        } catch (_) {}
+
+        if (
+          urlStr &&
+          !urlStr.startsWith('blob:') &&
+          !urlStr.startsWith('data:') &&
+          OrigBlobRef &&
+          typeof URL !== 'undefined' &&
+          URL.createObjectURL
+        ) {
+          try {
+            const resolvedUrl = new URL(
+              urlStr,
+              window.location ? window.location.href : 'http://localhost'
+            ).href;
+            const isModule = options && options.type === 'module';
+            const importStmt = isModule
+              ? `import ${JSON.stringify(resolvedUrl)};`
+              : `importScripts(${JSON.stringify(resolvedUrl)});`;
+            const code = `${workerBootstrap}${importStmt}`;
+            const blob = new OrigBlobRef([code], { type: 'application/javascript' });
+            targetURL = URL.createObjectURL(blob);
+          } catch (_) {
+            targetURL = scriptURL;
+          }
+        }
+
+        try {
+          return new OrigWorker(targetURL, options);
+        } catch (e) {
+          if (targetURL !== scriptURL) {
+            return new OrigWorker(scriptURL, options);
+          }
+          throw e;
+        }
+      };
+      PatchedWorker.prototype = OrigWorker.prototype;
+      Object.setPrototypeOf(PatchedWorker, OrigWorker);
+      makeNative(PatchedWorker, OrigWorker, 'Worker');
+      try {
+        Object.defineProperty(PatchedWorker, 'length', { value: 1, configurable: true });
+      } catch (_) {}
+      try {
+        window.Worker = PatchedWorker;
+      } catch (_) {}
+    }
+
+    if (typeof SharedWorker !== 'undefined') {
+      const OrigSharedWorker = window.SharedWorker || SharedWorker;
+      const OrigBlobRef = window.Blob || (typeof Blob !== 'undefined' ? Blob : null);
+      const PatchedSharedWorker = function SharedWorker(scriptURL, options) {
+        if (!(this instanceof PatchedSharedWorker)) {
+          throw new TypeError(
+            "Failed to construct 'SharedWorker': Please use the 'new' operator, this DOM object constructor cannot be called as a function."
+          );
+        }
+        if (arguments.length === 0) {
+          throw new TypeError(
+            "Failed to construct 'SharedWorker': 1 argument required, but only 0 present."
+          );
+        }
+        let targetURL = scriptURL;
+        let urlStr = '';
+        try {
+          urlStr = typeof scriptURL === 'string'
+            ? scriptURL
+            : (scriptURL && scriptURL.href ? scriptURL.href : String(scriptURL));
+        } catch (_) {}
+
+        if (
+          urlStr &&
+          !urlStr.startsWith('blob:') &&
+          !urlStr.startsWith('data:') &&
+          OrigBlobRef &&
+          typeof URL !== 'undefined' &&
+          URL.createObjectURL
+        ) {
+          try {
+            const resolvedUrl = new URL(
+              urlStr,
+              window.location ? window.location.href : 'http://localhost'
+            ).href;
+            const isModule = typeof options === 'object' && options && options.type === 'module';
+            const importStmt = isModule
+              ? `import ${JSON.stringify(resolvedUrl)};`
+              : `importScripts(${JSON.stringify(resolvedUrl)});`;
+            const code = `${workerBootstrap}${importStmt}`;
+            const blob = new OrigBlobRef([code], { type: 'application/javascript' });
+            targetURL = URL.createObjectURL(blob);
+          } catch (_) {
+            targetURL = scriptURL;
+          }
+        }
+
+        try {
+          return new OrigSharedWorker(targetURL, options);
+        } catch (e) {
+          if (targetURL !== scriptURL) {
+            return new OrigSharedWorker(scriptURL, options);
+          }
+          throw e;
+        }
+      };
+      PatchedSharedWorker.prototype = OrigSharedWorker.prototype;
+      Object.setPrototypeOf(PatchedSharedWorker, OrigSharedWorker);
+      makeNative(PatchedSharedWorker, OrigSharedWorker, 'SharedWorker');
+      try {
+        Object.defineProperty(PatchedSharedWorker, 'length', { value: 1, configurable: true });
+      } catch (_) {}
+      try {
+        window.SharedWorker = PatchedSharedWorker;
+      } catch (_) {}
     }
 
   } catch (_) {}

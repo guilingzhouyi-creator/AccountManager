@@ -281,12 +281,45 @@
         clientY = Math.round(rect.top + rect.height * (0.35 + Math.random() * 0.3));
       }
     } catch (_) {}
-    const mouseOpts = { bubbles: true, cancelable: true, clientX, clientY, screenX: clientX, screenY: clientY };
+    const mouseOpts = {
+      bubbles: true,
+      cancelable: true,
+      clientX,
+      clientY,
+      screenX: clientX,
+      screenY: clientY,
+    };
+    const hasPointer = typeof PointerEvent !== 'undefined';
+    const pointerOpts = {
+      ...mouseOpts,
+      pointerId: 1,
+      pointerType: 'mouse',
+      isPrimary: true,
+      width: 1,
+      height: 1,
+      pressure: 0.5,
+    };
+    if (hasPointer) {
+      try { btn.dispatchEvent(new PointerEvent('pointerover', pointerOpts)); } catch (_) {}
+    }
     btn.dispatchEvent(new MouseEvent('mouseover', mouseOpts));
+    if (hasPointer) {
+      try { btn.dispatchEvent(new PointerEvent('pointerenter', pointerOpts)); } catch (_) {}
+    }
+    btn.dispatchEvent(new MouseEvent('mouseenter', mouseOpts));
+    if (hasPointer) {
+      try { btn.dispatchEvent(new PointerEvent('pointermove', pointerOpts)); } catch (_) {}
+    }
     btn.dispatchEvent(new MouseEvent('mousemove', mouseOpts));
+    if (hasPointer) {
+      try { btn.dispatchEvent(new PointerEvent('pointerdown', pointerOpts)); } catch (_) {}
+    }
     btn.dispatchEvent(new MouseEvent('mousedown', mouseOpts));
     setTimeout(() => {
       try {
+        if (hasPointer) {
+          try { btn.dispatchEvent(new PointerEvent('pointerup', pointerOpts)); } catch (_) {}
+        }
         btn.dispatchEvent(new MouseEvent('mouseup', mouseOpts));
         btn.click();
       } catch (_) {}
