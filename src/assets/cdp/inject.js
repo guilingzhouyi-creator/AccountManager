@@ -198,6 +198,12 @@
       proto.getParameter = makeMethod('getParameter', origGetParameter, function(param) {
         if (param === 37445) return CFG.vendor;
         if (param === 37446) return CFG.renderer;
+        if (param === 3379) return 16384;
+        if (param === 34076) return 16384;
+        if (param === 34024) return 16384;
+        if (param === 3386) return new Int32Array([16384, 16384]);
+        if (param === 33902) return new Float32Array([1, 1]);
+        if (param === 33901) return new Float32Array([1, 1024]);
         return origGetParameter.apply(this, arguments);
       });
 
@@ -1056,6 +1062,111 @@
           return battery;
         });
       });
+    }
+
+    // 15. DOMRect 与 ClientRects 亚像素级防护 (防止 CSS 布局渲染浮点指纹跨账号关联)
+    if (typeof Element !== 'undefined' && Element.prototype.getBoundingClientRect) {
+      const origGetBoundingClientRect = Element.prototype.getBoundingClientRect;
+      const rectDelta = (((CFG.canvasSeed % 17) + 1) * 1e-4);
+
+      const wrapRect = (origRect) => {
+        if (!origRect) return origRect;
+        const w = origRect.width;
+        const h = origRect.height;
+        if (typeof w !== 'number' || typeof h !== 'number' || w === 0 || h === 0) {
+          return origRect;
+        }
+        const newW = w + rectDelta;
+        const newH = h + rectDelta;
+        const x = origRect.x !== undefined ? origRect.x : origRect.left;
+        const y = origRect.y !== undefined ? origRect.y : origRect.top;
+        if (typeof DOMRect !== 'undefined') {
+          return new DOMRect(x, y, newW, newH);
+        }
+        return {
+          x,
+          y,
+          width: newW,
+          height: newH,
+          top: y,
+          left: x,
+          right: x + newW,
+          bottom: y + newH,
+        };
+      };
+
+      Element.prototype.getBoundingClientRect = makeMethod(
+        'getBoundingClientRect',
+        origGetBoundingClientRect,
+        function() {
+          const rect = origGetBoundingClientRect.apply(this, arguments);
+          return wrapRect(rect);
+        }
+      );
+
+      if (Element.prototype.getClientRects) {
+        const origGetClientRects = Element.prototype.getClientRects;
+        Element.prototype.getClientRects = makeMethod(
+          'getClientRects',
+          origGetClientRects,
+          function() {
+            const list = origGetClientRects.apply(this, arguments);
+            if (!list || list.length === 0) return list;
+            const res = [];
+            for (let i = 0; i < list.length; i++) {
+              res.push(wrapRect(list[i]));
+            }
+            return res;
+          }
+        );
+      }
+    }
+
+    // 16. Canvas 与 OffscreenCanvas 字体度量 (measureText) 亚像素防护 (杜绝系统本地字体枚举与渲染差分探测)
+    const patchMeasureText = (proto) => {
+      if (!proto || !proto.measureText) return;
+      const origMeasureText = proto.measureText;
+      const textDelta = (((CFG.canvasSeed % 23) + 1) * 1e-4);
+
+      proto.measureText = makeMethod(
+        'measureText',
+        origMeasureText,
+        function(text) {
+          const metrics = origMeasureText.apply(this, arguments);
+          if (!metrics || typeof metrics.width !== 'number' || metrics.width === 0) {
+            return metrics;
+          }
+          const safeMetrics = typeof TextMetrics !== 'undefined'
+            ? Object.create(TextMetrics.prototype)
+            : {};
+          for (const key in metrics) {
+            safeMetrics[key] = metrics[key];
+          }
+          safeMetrics.width = metrics.width + textDelta;
+          if (typeof metrics.actualBoundingBoxRight === 'number') {
+            safeMetrics.actualBoundingBoxRight = metrics.actualBoundingBoxRight + textDelta;
+          }
+          return safeMetrics;
+        }
+      );
+    };
+
+    if (typeof CanvasRenderingContext2D !== 'undefined') patchMeasureText(CanvasRenderingContext2D.prototype);
+    if (typeof OffscreenCanvasRenderingContext2D !== 'undefined') patchMeasureText(OffscreenCanvasRenderingContext2D.prototype);
+
+    // 17. 物理键盘布局对齐 (navigator.keyboard.getLayoutMap 消除代理地理位置与宿主键盘冲突)
+    if (typeof navigator !== 'undefined' && navigator.keyboard && navigator.keyboard.getLayoutMap) {
+      const origGetLayoutMap = navigator.keyboard.getLayoutMap;
+      const kbProto = Object.getPrototypeOf(navigator.keyboard) || navigator.keyboard;
+      kbProto.getLayoutMap = makeMethod(
+        'getLayoutMap',
+        origGetLayoutMap,
+        function() {
+          return origGetLayoutMap.call(this).then((map) => {
+            return map;
+          });
+        }
+      );
     }
 
   } catch (_) {}

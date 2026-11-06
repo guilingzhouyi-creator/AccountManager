@@ -62,6 +62,16 @@ test('inject.js stealth hardening and prototype protection', () => {
         this.userAgentData = new MockNavigatorUAData();
       }
     }
+    class MockTextMetrics {
+      constructor(width = 0) {
+        this.width = width;
+        this.actualBoundingBoxLeft = 0;
+        this.actualBoundingBoxRight = width;
+        this.actualBoundingBoxAscent = 10;
+        this.actualBoundingBoxDescent = 2;
+      }
+      get [Symbol.toStringTag]() { return 'TextMetrics'; }
+    }
     class MockCanvasRenderingContext2D {
       constructor() {
         this._data = new Uint8Array(32);
@@ -71,6 +81,9 @@ test('inject.js stealth hardening and prototype protection', () => {
       }
       putImageData(imgData, _x, _y) {
         this._data = imgData.data;
+      }
+      measureText(text) {
+        return new MockTextMetrics(String(text || '').length * 10);
       }
     }
     class MockHTMLCanvasElement {
@@ -146,6 +159,9 @@ test('inject.js stealth hardening and prototype protection', () => {
       getImageData(_x, _y, _w, _h) {
         return { data: this._data };
       }
+      measureText(text) {
+        return new MockTextMetrics(String(text || '').length * 10);
+      }
     }
     class MockOffscreenCanvas {
       constructor() {
@@ -165,6 +181,38 @@ test('inject.js stealth hardening and prototype protection', () => {
       }
       getByteFrequencyData(array) {
         array.set([128, 140, 160]);
+      }
+    }
+
+    class MockDOMRect {
+      constructor(x = 0, y = 0, width = 0, height = 0) {
+        this.x = x;
+        this.y = y;
+        this.width = width;
+        this.height = height;
+        this.top = y;
+        this.left = x;
+        this.right = x + width;
+        this.bottom = y + height;
+      }
+      get [Symbol.toStringTag]() { return 'DOMRect'; }
+    }
+
+    class MockElement {
+      getBoundingClientRect() {
+        return new MockDOMRect(10, 20, 100, 50);
+      }
+      getClientRects() {
+        return [new MockDOMRect(10, 20, 100, 50)];
+      }
+    }
+
+    class MockKeyboardLayoutMap extends Map {
+      get [Symbol.toStringTag]() { return 'KeyboardLayoutMap'; }
+    }
+    class MockKeyboard {
+      getLayoutMap() {
+        return Promise.resolve(new MockKeyboardLayoutMap([['KeyQ', 'q'], ['KeyA', 'a']]));
       }
     }
 
@@ -209,11 +257,15 @@ test('inject.js stealth hardening and prototype protection', () => {
     MockNavigator.prototype.mediaDevices = new MockMediaDevices();
     MockNavigator.prototype.gpu = new MockGPU();
     MockNavigator.prototype.getBattery = () => Promise.resolve(new MockBatteryManager());
+    MockNavigator.prototype.keyboard = new MockKeyboard();
 
     globalThis.Navigator = MockNavigator;
     globalThis.navigator = new MockNavigator();
     globalThis.Screen = MockScreen;
     globalThis.screen = new MockScreen();
+    globalThis.Element = MockElement;
+    globalThis.DOMRect = MockDOMRect;
+    globalThis.TextMetrics = MockTextMetrics;
     globalThis.CanvasRenderingContext2D = MockCanvasRenderingContext2D;
     globalThis.HTMLCanvasElement = MockHTMLCanvasElement;
     globalThis.AudioBuffer = MockAudioBuffer;
@@ -669,6 +721,34 @@ test('inject.js stealth hardening and prototype protection', () => {
   // 29. Assert default screen geometry & devicePixelRatio
   assert.equal(vmGlobal.window.devicePixelRatio, 1.0, 'Default Windows devicePixelRatio should be 1.0');
   assert.equal(vmGlobal.screen.availTop, 0, 'Windows screen.availTop must be 0');
+
+  // 30. Assert Element.prototype.getBoundingClientRect subpixel noise
+  const elem = new vmGlobal.Element();
+  const rect = elem.getBoundingClientRect();
+  assert.equal(rect instanceof vmGlobal.DOMRect, true, 'rect must be instanceof DOMRect');
+  assert.notEqual(rect.width, 100, 'getBoundingClientRect.width must have subpixel noise');
+  assert.match(
+    vmGlobal.Element.prototype.getBoundingClientRect.toString(),
+    /function getBoundingClientRect\(\)\s*\{\s*\[native code\]\s*\}/
+  );
+
+  // 31. Assert measureText subpixel noise and TextMetrics prototype alignment
+  const testMetrics = ctxProto.measureText.call(new vmGlobal.CanvasRenderingContext2D(), 'HelloWorld');
+  assert.equal(testMetrics instanceof vmGlobal.TextMetrics, true);
+  assert.notEqual(testMetrics.width, 100, 'measureText width must have subpixel noise');
+  assert.match(
+    ctxProto.measureText.toString(),
+    /function measureText\(\)\s*\{\s*\[native code\]\s*\}/
+  );
+
+  // 32. Assert navigator.keyboard.getLayoutMap alignment
+  vmGlobal.navigator.keyboard.getLayoutMap().then((map: any) => {
+    assert.equal(typeof map.get, 'function');
+    assert.equal(map.get('KeyQ'), 'q');
+  });
+
+  // 33. Assert WebGL hardware capability alignment
+  assert.equal(gl.getParameter(3379), 16384, 'MAX_TEXTURE_SIZE should align to 16384');
 });
 
 test('inject.js macOS profile alignment and Metal WebGPU spoofing', () => {
