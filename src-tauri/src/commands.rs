@@ -364,6 +364,28 @@ pub fn export_diagnostic_file(target_path: Option<String>) -> Result<String, Str
 }
 
 #[tauri::command]
+pub fn get_crash_log() -> Result<Option<String>, String> {
+    Ok(crate::logger::read_crash_log())
+}
+
+#[tauri::command]
+pub fn clear_crash_log() -> Result<(), String> {
+    crate::logger::remove_crash_log_file()
+}
+
+#[tauri::command]
+pub fn get_log_level() -> Result<String, String> {
+    Ok(crate::logger::get_min_log_level().to_level_name().to_string())
+}
+
+#[tauri::command]
+pub fn set_log_level(level: String) -> Result<(), String> {
+    let lvl = crate::logger::LogLevel::from_str(&level);
+    crate::logger::set_min_log_level(lvl);
+    Ok(())
+}
+
+#[tauri::command]
 pub fn get_app_version_info() -> Result<crate::version::AppVersionInfo, String> {
     Ok(crate::version::get_version_info())
 }

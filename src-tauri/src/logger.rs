@@ -46,13 +46,17 @@ pub struct FileLogger {
     current_size: u64,
 }
 
+use std::sync::atomic::{AtomicU8, Ordering};
+
+static MIN_LOG_LEVEL: AtomicU8 = AtomicU8::new(0); // 0=Debug, 1=Info, 2=Warn, 3=Error
+
 /// Standardized severity classification for application log entries
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LogLevel {
-    Debug,
-    Info,
-    Warn,
-    Error,
+    Debug = 0,
+    Info = 1,
+    Warn = 2,
+    Error = 3,
 }
 
 impl LogLevel {
@@ -65,6 +69,15 @@ impl LogLevel {
         }
     }
 
+    pub fn to_level_name(&self) -> &'static str {
+        match self {
+            LogLevel::Debug => "DEBUG",
+            LogLevel::Info => "INFO",
+            LogLevel::Warn => "WARN",
+            LogLevel::Error => "ERROR",
+        }
+    }
+
     pub fn from_str(s: &str) -> Self {
         match s.to_uppercase().trim() {
             "DEBUG" => LogLevel::Debug,
@@ -73,6 +86,20 @@ impl LogLevel {
             _ => LogLevel::Info,
         }
     }
+}
+
+pub fn get_min_log_level() -> LogLevel {
+    match MIN_LOG_LEVEL.load(Ordering::Relaxed) {
+        0 => LogLevel::Debug,
+        1 => LogLevel::Info,
+        2 => LogLevel::Warn,
+        3 => LogLevel::Error,
+        _ => LogLevel::Debug,
+    }
+}
+
+pub fn set_min_log_level(level: LogLevel) {
+    MIN_LOG_LEVEL.store(level as u8, Ordering::Relaxed);
 }
 
 /// Scoped execution timer for performance observability and profiling metrics
@@ -127,13 +154,22 @@ pub fn sanitize_sensitive_data(message: &str) -> String {
     let sensitive_json_keys = [
         "\"password\"",
         "\"two_factor_secret\"",
+        "\"initial_two_factor_secret\"",
         "\"client_secret\"",
         "\"access_token\"",
         "\"refresh_token\"",
         "\"token\"",
         "\"secret\"",
         "\"private_key\"",
+        "\"master_key\"",
+        "\"salt\"",
+        "\"salt_hex\"",
+        "\"encrypted_data\"",
         "\"recovery_code\"",
+        "\"recovery_email\"",
+        "\"totp\"",
+        "\"api_key\"",
+        "\"apikey\"",
     ];
 
     for key in &sensitive_json_keys {
@@ -173,8 +209,15 @@ pub fn sanitize_sensitive_data(message: &str) -> String {
         "refresh_token=",
         "access_token=",
         "two_factor_secret=",
+        "initial_secret=",
         "secret=",
         "recovery_code=",
+        "totp=",
+        "twofa=",
+        "key=",
+        "api_key=",
+        "apikey=",
+        "auth=",
     ];
 
     for param in &sensitive_query_params {
@@ -483,6 +526,10 @@ pub fn init_logger(custom_path: Option<PathBuf>) {
 }
 
 pub fn log_entry(level: LogLevel, file: &str, line: u32, message: &str) {
+    if level < get_min_log_level() {
+        return;
+    }
+
     if let Some(lock) = LOGGER_INSTANCE.get() {
         if let Ok(mut logger) = lock.lock() {
             logger.write_entry(level, file, line, message);
@@ -514,13 +561,16 @@ pub fn read_recent_logs(max_lines: usize) -> Vec<String> {
     let mut lines = Vec::new();
     let main_log = default_log_path();
 
+    // 严谨时序：先读旧的备份文件（如 app.2.log, app.1.log），再读当前主日志（app.log），确保严格按时间升序排列
     let mut files_to_read = Vec::new();
-    if main_log.exists() {
-        files_to_read.push(main_log.clone());
+    for i in (1..=MAX_BACKUP_FILES).rev() {
+        let backup = main_log.with_extension(format!("{i}.log"));
+        if backup.exists() {
+            files_to_read.push(backup);
+        }
     }
-    let backup_1 = main_log.with_extension("1.log");
-    if backup_1.exists() {
-        files_to_read.push(backup_1);
+    if main_log.exists() {
+        files_to_read.push(main_log);
     }
 
     for f_path in files_to_read {
@@ -541,6 +591,40 @@ pub fn read_recent_logs(max_lines: usize) -> Vec<String> {
     } else {
         lines
     }
+}
+
+/// 读取最近的系统崩溃日志 (crash.log)
+pub fn read_crash_log() -> Option<String> {
+    let paths = [
+        crate::paths::get_crash_log_path(),
+        PathBuf::from("crash.log"),
+    ];
+
+    for path in &paths {
+        if path.exists() {
+            if let Ok(content) = fs::read_to_string(path) {
+                if !content.trim().is_empty() {
+                    return Some(content);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// 清理历史崩溃记录 (crash.log)
+pub fn remove_crash_log_file() -> Result<(), String> {
+    let paths = [
+        crate::paths::get_crash_log_path(),
+        PathBuf::from("crash.log"),
+    ];
+
+    for path in &paths {
+        if path.exists() {
+            let _ = fs::remove_file(path);
+        }
+    }
+    Ok(())
 }
 
 /// 清空所有日志文件
@@ -827,6 +911,39 @@ mod tests {
         let sanitized_cookie = sanitize_sensitive_data(cookie_line);
         assert!(!sanitized_cookie.contains("abc123secret"));
         assert!(sanitized_cookie.contains("[REDACTED_COOKIE]"));
+
+        let deep_vault_json = r#"{"master_key":"mk_topsecret","salt_hex":"001122aabb","totp":"654321","recovery_email":"rec@example.com"}"#;
+        let sanitized_vault = sanitize_sensitive_data(deep_vault_json);
+        assert!(!sanitized_vault.contains("mk_topsecret"));
+        assert!(!sanitized_vault.contains("001122aabb"));
+        assert!(!sanitized_vault.contains("654321"));
+        assert!(!sanitized_vault.contains("rec@example.com"));
+        assert!(sanitized_vault.contains("\"master_key\":\"******\""));
+        assert!(sanitized_vault.contains("\"salt_hex\":\"******\""));
+        assert!(sanitized_vault.contains("\"totp\":\"******\""));
+        assert!(sanitized_vault.contains("\"recovery_email\":\"******\""));
+
+        let deep_query = "https://api.internal/verify?totp=123456&api_key=sk_live_99999&auth=xyz";
+        let sanitized_deep_q = sanitize_sensitive_data(deep_query);
+        assert!(!sanitized_deep_q.contains("123456"));
+        assert!(!sanitized_deep_q.contains("sk_live_99999"));
+        assert!(!sanitized_deep_q.contains("xyz"));
+        assert!(sanitized_deep_q.contains("totp=[REDACTED]"));
+        assert!(sanitized_deep_q.contains("api_key=[REDACTED]"));
+        assert!(sanitized_deep_q.contains("auth=[REDACTED]"));
+    }
+
+    #[test]
+    fn test_log_level_ordering_and_filtering() {
+        assert!(LogLevel::Debug < LogLevel::Info);
+        assert!(LogLevel::Info < LogLevel::Warn);
+        assert!(LogLevel::Warn < LogLevel::Error);
+
+        set_min_log_level(LogLevel::Warn);
+        assert_eq!(get_min_log_level(), LogLevel::Warn);
+
+        set_min_log_level(LogLevel::Debug);
+        assert_eq!(get_min_log_level(), LogLevel::Debug);
     }
 
     #[test]

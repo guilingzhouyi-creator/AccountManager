@@ -755,6 +755,10 @@ fn main() {
                 get_log_stats,
                 export_diagnostic_report,
                 export_diagnostic_file,
+                get_crash_log,
+                clear_crash_log,
+                get_log_level,
+                set_log_level,
                 get_app_version_info,
             ])
             .build(tauri::generate_context!());

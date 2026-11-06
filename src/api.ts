@@ -241,6 +241,29 @@ export const api = {
   clearLogs: () => tauriInvoke<void>('clear_logs'),
   openLogsDir: () => tauriInvoke<void>('open_logs_dir'),
   getLogStats: () => tauriInvoke<{ path: string; size_bytes: number; size_mb: string; exists: boolean }>('get_log_stats'),
+  getCrashLog: async (): Promise<string | null> => {
+    try {
+      const res = await tauriInvoke<any>('get_crash_log');
+      if (res === null || res === undefined) return null;
+      if (typeof res === 'string') return res;
+      if (typeof res === 'object' && 'content' in res) return res.content ?? null;
+      return null;
+    } catch {
+      return null;
+    }
+  },
+  clearCrashLog: () => tauriInvoke<void>('clear_crash_log'),
+  getLogLevel: async (): Promise<string> => {
+    try {
+      const res = await tauriInvoke<any>('get_log_level');
+      if (typeof res === 'string') return res;
+      if (res && typeof res.level === 'string') return res.level;
+      return 'INFO';
+    } catch {
+      return 'INFO';
+    }
+  },
+  setLogLevel: (level: string) => tauriInvoke<void>('set_log_level', { level }),
   exportDiagnosticReport: async (): Promise<string> => {
     try {
       const res = await tauriInvoke<any>('export_diagnostic_report');

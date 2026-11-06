@@ -611,6 +611,36 @@ fn handle_api_request(
                 "report": report
             }));
         }
+        "/api/get_crash_log" => {
+            let crash = crate::logger::read_crash_log();
+            send_json_response(stream, 200, &serde_json::json!({
+                "ok": true,
+                "content": crash
+            }));
+        }
+        "/api/clear_crash_log" => {
+            match crate::logger::remove_crash_log_file() {
+                Ok(()) => send_json_response(stream, 200, &serde_json::json!({ "ok": true })),
+                Err(e) => send_error_response(stream, 500, &e),
+            }
+        }
+        "/api/get_log_level" => {
+            let lvl = crate::logger::get_min_log_level().to_level_name();
+            send_json_response(stream, 200, &serde_json::json!({
+                "ok": true,
+                "level": lvl
+            }));
+        }
+        "/api/set_log_level" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            if let Some(lvl_str) = val.get("level").and_then(|v| v.as_str()) {
+                let lvl = crate::logger::LogLevel::from_str(lvl_str);
+                crate::logger::set_min_log_level(lvl);
+                send_json_response(stream, 200, &serde_json::json!({ "ok": true }));
+            } else {
+                send_error_response(stream, 400, "Missing 'level' field in JSON request");
+            }
+        }
         _ => {
             send_error_response(stream, 404, &format!("API endpoint not found: {path}"));
         }
