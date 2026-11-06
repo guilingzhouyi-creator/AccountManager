@@ -15,7 +15,8 @@
         "height": 800,
         "minWidth": 900,
         "minHeight": 620,
-        "maximized": true,
+        "maximized": false,
+        "visible": false,
         "center": true,
         "resizable": true,
         "theme": "Dark"

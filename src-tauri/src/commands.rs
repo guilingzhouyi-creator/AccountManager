@@ -142,6 +142,15 @@ pub fn batch_import_accounts(
 }
 
 #[tauri::command]
+pub fn batch_update_accounts(
+    state: State<'_, AppState>,
+    accounts: Vec<GoogleAccount>,
+) -> Result<usize, String> {
+    let mut mgr = state.lock().map_err(|e| e.to_string())?;
+    mgr.batch_update_accounts(accounts).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub fn batch_set_account_group(
     state: State<'_, AppState>,
     account_ids: Vec<String>,

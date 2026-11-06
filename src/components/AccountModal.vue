@@ -42,8 +42,12 @@ user@gmail.com----pwd123----recovery@outlook.com----JBSWY3DPEHPK3PXP
                   :current-group="batchGroup"
                   :existing-groups="existingGroups"
                   placeholder="未指定 (按各行原样)"
-                  @change="batchGroup = $event"
+                  @change="handleBatchGroupChange"
                 />
+                <span class="batch-alias-hint" v-if="batchGroup">
+                  ⚡ 自动递增别名: {{ extractGroupPrefix(batchGroup) }}1,
+                  {{ extractGroupPrefix(batchGroup) }}2...
+                </span>
               </div>
               <div class="batch-preview-list">
                 <span v-for="(item, idx) in parsedBatch.slice(0, 3)" :key="idx" class="batch-item-pill">
@@ -100,11 +104,20 @@ user@gmail.com----pwd123----recovery@outlook.com----JBSWY3DPEHPK3PXP
           <div class="form-group flex-1">
             <div class="label-header">
               <label>别名备注</label>
+              <button
+                type="button"
+                class="text-btn auto-alias-btn"
+                v-if="suggestedAlias"
+                @click="form.account_name = suggestedAlias"
+                title="依据当前分组自动递增编号填充别名"
+              >
+                ⚡ 递增编号: {{ suggestedAlias }}
+              </button>
             </div>
             <input
               type="text"
               v-model="form.account_name"
-              placeholder="例如: 主力号 / 2号机"
+              :placeholder="suggestedAlias ? `例如: ${suggestedAlias}` : '例如: Google1 / 主力号'"
             />
           </div>
           <div class="form-group flex-1">
@@ -116,7 +129,7 @@ user@gmail.com----pwd123----recovery@outlook.com----JBSWY3DPEHPK3PXP
                 :current-group="form.group"
                 :existing-groups="existingGroups"
                 placeholder="+ 选择所属分组"
-                @change="form.group = $event"
+                @change="handleGroupChange"
               />
             </div>
           </div>
@@ -320,10 +333,17 @@ import type { GoogleAccount, TotpResult } from '../types';
 import { api } from '../api';
 import { parseAccountText } from '../utils/parser';
 import AccountGroupSelect from './AccountGroupSelect.vue';
+import {
+  normalizeGroupName,
+  extractGroupPrefix,
+  generateGroupAlias,
+  getNextGroupIndex,
+} from '../utils/group-helper';
 
 const props = defineProps<{
   account?: GoogleAccount | null;
   existingGroups?: string[];
+  accounts?: GoogleAccount[];
 }>();
 
 const emit = defineEmits<{
@@ -371,6 +391,36 @@ const form = reactive<GoogleAccount>({
 const totpPreview = ref<TotpResult | null>(null);
 const totpError = ref<string | null>(null);
 
+const suggestedAlias = computed(() => {
+  const norm = normalizeGroupName(form.group);
+  if (!norm) return '';
+  const prefix = extractGroupPrefix(norm);
+  const idx = getNextGroupIndex(props.accounts || [], norm);
+  return generateGroupAlias(prefix, idx);
+});
+
+function handleGroupChange(newGroup: string) {
+  const norm = normalizeGroupName(newGroup);
+  const oldPrefix = form.group ? extractGroupPrefix(form.group) : '';
+  form.group = norm;
+
+  // 新增账号且别名为空或跟随旧前缀时，自动填充新分组递增别名
+  if (!form.id) {
+    if (!form.account_name) {
+      if (norm) form.account_name = suggestedAlias.value;
+    } else if (oldPrefix) {
+      const oldRegex = new RegExp(`^${oldPrefix}\\d+$`, 'i');
+      if (oldRegex.test(form.account_name)) {
+        form.account_name = suggestedAlias.value;
+      }
+    }
+  }
+}
+
+function handleBatchGroupChange(newGroup: string) {
+  batchGroup.value = normalizeGroupName(newGroup);
+}
+
 function handleSmartInput() {
   const text = smartRawText.value.trim();
   if (!text) {
@@ -386,7 +436,7 @@ function handleSmartInput() {
     if (item.account_type) form.account_type = item.account_type;
     if (item.account_email) form.account_email = item.account_email;
     if (item.account_name) form.account_name = item.account_name;
-    if (item.group) form.group = item.group;
+    if (item.group) handleGroupChange(item.group);
     if (item.password) form.password = item.password;
     if (item.recovery_email) form.recovery_email = item.recovery_email;
     if (item.recovery_phone) form.recovery_phone = item.recovery_phone;
@@ -401,10 +451,31 @@ function handleSmartInput() {
 
 function handleBatchImport() {
   if (parsedBatch.value.length > 0) {
-    const list = parsedBatch.value.map((acc) => ({
-      ...acc,
-      group: batchGroup.value.trim() || acc.group || form.group || '',
-    }));
+    const rawTarget = batchGroup.value.trim() || form.group;
+    const targetGroup = normalizeGroupName(rawTarget);
+    const prefix = extractGroupPrefix(targetGroup);
+    let nextIdx = getNextGroupIndex(props.accounts || [], targetGroup);
+
+    const list = parsedBatch.value.map((acc) => {
+      const finalGroup = normalizeGroupName(acc.group) || targetGroup;
+      let finalName = (acc.account_name || '').trim();
+      if (!finalName && finalGroup) {
+        if (finalGroup === targetGroup) {
+          finalName = generateGroupAlias(prefix, nextIdx++);
+        } else {
+          const accPrefix = extractGroupPrefix(finalGroup);
+          finalName = generateGroupAlias(
+            accPrefix,
+            getNextGroupIndex(props.accounts || [], finalGroup)
+          );
+        }
+      }
+      return {
+        ...acc,
+        group: finalGroup,
+        account_name: finalName || (acc.account_email ? acc.account_email.split('@')[0] : ''),
+      };
+    });
     emit('batch-save', list);
   }
 }
@@ -460,10 +531,21 @@ function openDatePicker(e: MouseEvent) {
 
 function handleSave() {
   saving.value = true;
+  const finalGroup = normalizeGroupName(form.group);
+  let finalName = form.account_name.trim();
+  if (!finalName && finalGroup) {
+    const prefix = extractGroupPrefix(finalGroup);
+    const nextIdx = getNextGroupIndex(props.accounts || [], finalGroup);
+    finalName = generateGroupAlias(prefix, nextIdx);
+  } else if (!finalName) {
+    finalName = form.account_email.trim().split('@')[0];
+  }
+
   const payload: GoogleAccount = {
     ...form,
+    group: finalGroup,
     account_email: form.account_email.trim(),
-    account_name: form.account_name.trim() || form.account_email.trim().split('@')[0],
+    account_name: finalName,
     password: form.password.trim(),
     recovery_email: form.recovery_email.trim(),
     recovery_phone: form.recovery_phone.trim(),
@@ -881,6 +963,26 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 .batch-assign-label {
   font-weight: 500;
   color: #94a3b8;
+}
+
+.auto-alias-btn {
+  font-size: 11px;
+  color: #38bdf8;
+  padding: 1px 6px;
+  background: rgba(56, 189, 248, 0.1);
+  border-radius: 4px;
+}
+.auto-alias-btn:hover {
+  background: rgba(56, 189, 248, 0.2);
+  color: #bae6fd;
+}
+
+.batch-alias-hint {
+  font-size: 11px;
+  color: #34d399;
+  background: rgba(52, 211, 153, 0.1);
+  padding: 2px 6px;
+  border-radius: 4px;
 }
 
 .modal-actions {

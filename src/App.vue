@@ -385,6 +385,14 @@
           </button>
         </div>
         <div class="batch-bar-actions">
+          <button
+            type="button"
+            class="btn-batch-rename"
+            @click="showBatchRenameModal = true"
+            title="依据「XXX分组」与「XX1, XX2...」规范批量重命名与归组"
+          >
+            ✏️ 批量重命名 / 归组 ({{ selectedAccountIds.size }})
+          </button>
           <div class="batch-group-selector">
             <span class="batch-selector-label">🏷️ 批量设置分组:</span>
             <AccountGroupSelect
@@ -414,9 +422,21 @@
       v-if="showAccountModal"
       :account="selectedAccount"
       :existing-groups="existingGroupNames"
+      :accounts="accounts"
       @close="showAccountModal = false"
       @save="handleAccountSaved"
       @batch-save="handleBatchSaved"
+    />
+
+    <!-- 弹窗: 批量重命名与归组规范化 -->
+    <BatchRenameModal
+      v-if="showBatchRenameModal"
+      :accounts="accounts"
+      :selected-ids="Array.from(selectedAccountIds)"
+      :existing-groups="existingGroupNames"
+      :initial-group="selectedGroup"
+      @close="showBatchRenameModal = false"
+      @apply="handleBatchRenameApply"
     />
 
     <!-- 弹窗: 分组管理中心 -->
@@ -442,6 +462,7 @@
     <ExportImportModal
       v-if="showExportModal"
       :existing-groups="existingGroupNames"
+      :accounts="accounts"
       @close="showExportModal = false"
       @toast="showToast"
       @refresh="loadAccounts"
@@ -488,10 +509,17 @@ import LogViewerModal from './components/LogViewerModal.vue';
 import GroupManagerModal from './components/GroupManagerModal.vue';
 import GroupBadge from './components/GroupBadge.vue';
 import AccountGroupSelect from './components/AccountGroupSelect.vue';
+import BatchRenameModal from './components/BatchRenameModal.vue';
+import {
+  normalizeGroupName,
+  extractGroupPrefix,
+  batchGenerateGroupAliases,
+} from './utils/group-helper';
 
 const appVersion = ref<AppVersionInfo | null>(null);
 const showLogModal = ref(false);
 const showGroupManagerModal = ref(false);
+const showBatchRenameModal = ref(false);
 const selectedAccountIds = ref<Set<string>>(new Set());
 const persistentGroups = ref<string[]>([]);
 
@@ -698,12 +726,56 @@ function clearSelection() {
   selectedAccountIds.value = new Set();
 }
 
+async function handleBatchRenameApply(
+  payload: Array<{ id: string; newName: string; newGroup?: string }>
+) {
+  try {
+    const idMap = new Map(payload.map((p) => [p.id, p]));
+    const updatedAccounts: GoogleAccount[] = [];
+
+    for (const acc of accounts.value) {
+      const match = idMap.get(acc.id);
+      if (match) {
+        updatedAccounts.push({
+          ...acc,
+          account_name: match.newName,
+          group: match.newGroup !== undefined ? match.newGroup : acc.group,
+        });
+      }
+    }
+
+    const updatedCount = await api.batchUpdateAccounts(updatedAccounts);
+    showToast(`🎉 成功将 ${updatedCount} 个账号批量重命名并归组！`);
+    showBatchRenameModal.value = false;
+    clearSelection();
+    await loadAccounts();
+  } catch (err: unknown) {
+    showToast(`批量重命名失败: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 async function handleBatchAssignGroup(targetGroup: string) {
   if (selectedAccountIds.value.size === 0) return;
-  const finalGroup = targetGroup === '__UNGROUPED__' ? '' : targetGroup;
+  const finalGroup = targetGroup === '__UNGROUPED__' ? '' : normalizeGroupName(targetGroup);
 
   try {
     const ids = Array.from(selectedAccountIds.value);
+    if (finalGroup) {
+      const prefix = extractGroupPrefix(finalGroup);
+      const confirmMsg =
+        `已选择分组「${finalGroup}」。\n\n` +
+        `是否同时按「${prefix}1, ${prefix}2...」规范为所选 ${ids.length} 个账号批量重命名？\n\n` +
+        `【确定】：同时更新别名为 ${prefix}1, ${prefix}2... 并归组\n` +
+        `【取消】：仅设置分组，保留原别名`;
+      const shouldRename = window.confirm(confirmMsg);
+      if (shouldRename) {
+        const selectedObjs = accounts.value.filter((a) => selectedAccountIds.value.has(a.id));
+        const renamedItems = batchGenerateGroupAliases(selectedObjs, accounts.value, finalGroup);
+        await handleBatchRenameApply(renamedItems);
+        return;
+      }
+    }
+
     const count = await api.batchSetAccountGroup(ids, finalGroup);
     showToast(`🎉 成功为 ${count} 个账号设置分组:「${finalGroup || '未分组'}」！`);
     clearSelection();
@@ -758,11 +830,12 @@ async function handleBatchDelete() {
 }
 
 async function handleQuickUpdateGroup(accountId: string, newGroup: string) {
+  const finalGroup = newGroup === '__UNGROUPED__' ? '' : normalizeGroupName(newGroup);
   try {
-    await api.batchSetAccountGroup([accountId], newGroup);
+    await api.batchSetAccountGroup([accountId], finalGroup);
     const target = accounts.value.find((a) => a.id === accountId);
     const name = target ? target.account_name || target.account_email : '账号';
-    showToast(`已更新「${name}」的分组为: ${newGroup || '未分组'}`);
+    showToast(`已更新「${name}」的分组为: ${finalGroup || '未分组'}`);
     await loadAccounts();
   } catch (err: unknown) {
     showToast(`更新分组失败: ${err instanceof Error ? err.message : String(err)}`);
@@ -1613,6 +1686,25 @@ onUnmounted(() => {
   color: #cbd5e1;
   font-weight: 500;
   white-space: nowrap;
+}
+
+.btn-batch-rename {
+  background: rgba(56, 189, 248, 0.15);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #38bdf8;
+  border-radius: 6px;
+  padding: 5px 12px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.15s ease;
+}
+.btn-batch-rename:hover {
+  background: rgba(56, 189, 248, 0.28);
+  color: #bae6fd;
 }
 
 .btn-batch-oauth {

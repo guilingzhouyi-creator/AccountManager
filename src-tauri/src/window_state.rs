@@ -61,8 +61,18 @@ impl Default for WindowState {
             y: DEFAULT_NORMAL_Y,
             width: DEFAULT_NORMAL_WIDTH,
             height: DEFAULT_NORMAL_HEIGHT,
-            is_maximized: true, // 工业标准默认：首次运行全屏呈现
+            is_maximized: false, // 工业标准默认：居中常规窗口，杜绝首次启动拉伸全屏后闪缩
         }
+    }
+}
+
+impl std::fmt::Display for WindowState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{}x{} at ({}, {}), 最大化: {}",
+            self.width, self.height, self.x, self.y, self.is_maximized
+        )
     }
 }
 
@@ -127,14 +137,7 @@ pub fn save_window_state(state: &WindowState) -> Result<(), String> {
     std::fs::write(&path, json_bytes)
         .map_err(|e| format!("写入 window_state.json 失败: {e}"))?;
 
-    crate::log_debug!(
-        "[WINDOW] 窗口状态成功持久化: {}x{} at ({}, {}), 最大化: {}",
-        state.width,
-        state.height,
-        state.x,
-        state.y,
-        state.is_maximized
-    );
+    crate::log_debug!("[WINDOW] 窗口状态成功持久化: {state}");
     Ok(())
 }
 
@@ -160,19 +163,19 @@ pub fn track_window_geometry(window: &Window) {
 #[cfg(feature = "desktop")]
 pub fn apply_saved_state_or_default(window: &Window) {
     let Some(state) = load_window_state() else {
-        crate::log_info!("[WINDOW] 首次启动应用，执行商业标准策略：默认全屏 (最大化窗口)");
-        let _ = window.maximize();
+        crate::log_info!("[WINDOW] 首次启动应用，执行商业标准策略：默认居中常规窗口呈现");
+        let _ = window.unmaximize();
+        let _ = window.set_size(Size::Physical(PhysicalSize::new(
+            DEFAULT_NORMAL_WIDTH,
+            DEFAULT_NORMAL_HEIGHT,
+        )));
+        let _ = window.center();
+        let _ = window.show();
+        let _ = window.set_focus();
         return;
     };
 
-    crate::log_info!(
-        "[WINDOW] 发现历史窗口状态: {}x{} at ({}, {}), 最大化: {}，执行几何恢复",
-        state.width,
-        state.height,
-        state.x,
-        state.y,
-        state.is_maximized
-    );
+    crate::log_info!("[WINDOW] 发现历史窗口状态: {state}，执行几何恢复");
 
     // 存入内存跟踪器，以便退出时能保持未最大化时的真实尺寸
     if let Ok(mut lock) = LAST_NORMAL_GEOMETRY.lock() {
@@ -188,6 +191,9 @@ pub fn apply_saved_state_or_default(window: &Window) {
     } else {
         let _ = window.unmaximize();
     }
+
+    let _ = window.show();
+    let _ = window.set_focus();
 }
 
 /// 退出或销毁窗口前，安全采集当前状态并执行持久化
@@ -227,7 +233,7 @@ mod tests {
     #[test]
     fn test_window_state_default() {
         let state = WindowState::default();
-        assert!(state.is_maximized, "首次默认应为全屏/最大化");
+        assert!(!state.is_maximized, "首次默认应为常规居中窗口");
         assert_eq!(state.width, DEFAULT_NORMAL_WIDTH);
         assert_eq!(state.height, DEFAULT_NORMAL_HEIGHT);
     }

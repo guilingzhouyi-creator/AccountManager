@@ -347,6 +347,20 @@ fn handle_api_request(
                 Err(e) => send_error_response(stream, 400, &format!("Invalid batch data: {e}")),
             }
         }
+        "/api/batch_update_accounts" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let accounts_val = val.get("accounts").unwrap_or(&val);
+            match serde_json::from_value::<Vec<GoogleAccount>>(accounts_val.clone()) {
+                Ok(records) => {
+                    let mut mgr = vault.lock().expect("mutex poison invariant");
+                    match mgr.batch_update_accounts(records) {
+                        Ok(count) => send_json_response(stream, 200, &count),
+                        Err(e) => send_error_response(stream, 400, &e.to_string()),
+                    }
+                }
+                Err(e) => send_error_response(stream, 400, &format!("Invalid accounts data: {e}")),
+            }
+        }
         "/api/batch_set_account_group" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let ids: Vec<String> = val.get("account_ids")

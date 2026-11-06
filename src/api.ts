@@ -145,6 +145,8 @@ export const api = {
     tauriInvoke<GoogleAccount>('create_account', { account }),
   updateAccount: (account: GoogleAccount) =>
     tauriInvoke<GoogleAccount>('update_account', { account }),
+  batchUpdateAccounts: (accounts: GoogleAccount[]) =>
+    tauriInvoke<number>('batch_update_accounts', { accounts }),
   deleteAccount: (id: string) => tauriInvoke<void>('delete_account', { id }),
   batchImportAccounts: (records: Partial<GoogleAccount>[]) =>
     tauriInvoke<number>('batch_import_accounts', { records }),

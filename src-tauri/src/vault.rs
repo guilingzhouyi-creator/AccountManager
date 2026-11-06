@@ -439,6 +439,29 @@ impl VaultManager {
         Ok(count)
     }
 
+    /// 批量更新多个已有账号的字段信息并原子持久化
+    pub fn batch_update_accounts(
+        &mut self,
+        updates: Vec<GoogleAccount>,
+    ) -> Result<usize, VaultError> {
+        let data = self.data.as_mut().ok_or(VaultError::NotUnlocked)?;
+        let now = current_timestamp();
+        let mut count = 0;
+
+        for mut updated in updates {
+            if let Some(pos) = data.accounts.iter().position(|a| a.id == updated.id) {
+                updated.updated_at = now;
+                data.accounts[pos] = updated;
+                count += 1;
+            }
+        }
+
+        if count > 0 {
+            self.persist()?;
+        }
+        Ok(count)
+    }
+
     /// 获取所有自定义分组列表（包含空分组与已分配给账号的分组）
     pub fn list_groups(&self) -> Result<Vec<String>, VaultError> {
         let data = self.data.as_ref().ok_or(VaultError::NotUnlocked)?;
@@ -844,6 +867,20 @@ mod tests {
         assert!(groups.contains(&"学生组".to_string()));
         let list_g = mgr.list_groups().unwrap();
         assert!(list_g.contains(&"学生组".to_string()));
+
+        // 5. 批量更新账号 (如批量重命名与归入新分组)
+        let mut target1 = acc1.clone();
+        target1.account_name = "Google1".to_string();
+        target1.group = "Google分组".to_string();
+        let mut target2 = acc2.clone();
+        target2.account_name = "Google2".to_string();
+        target2.group = "Google分组".to_string();
+        let batch_up_count = mgr.batch_update_accounts(vec![target1, target2]).unwrap();
+        assert_eq!(batch_up_count, 2);
+        let list4 = mgr.list_accounts().unwrap();
+        let updated1 = list4.iter().find(|a| a.id == acc1.id).unwrap();
+        assert_eq!(updated1.account_name, "Google1");
+        assert_eq!(updated1.group, "Google分组");
 
         let _ = fs::remove_dir_all(&temp_dir);
     }

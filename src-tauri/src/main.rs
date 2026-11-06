@@ -726,6 +726,7 @@ fn main() {
                 list_accounts,
                 create_account,
                 update_account,
+                batch_update_accounts,
                 delete_account,
                 batch_import_accounts,
                 batch_set_account_group,

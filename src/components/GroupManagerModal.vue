@@ -19,7 +19,7 @@
           <input
             v-model="newGroupName"
             type="text"
-            placeholder="输入新分组名称（如：主力组、海外矩阵、测试梯队）..."
+            placeholder="输入新分组名称（格式统一采用「XXX分组」，如输入 Google 自动设为 Google分组）..."
             class="input-new-group"
             @keyup.enter="handleCreateGroup"
           />
@@ -161,6 +161,7 @@ import { ref, computed, nextTick, onMounted } from 'vue';
 import type { GoogleAccount } from '../types';
 import { api } from '../api';
 import GroupBadge from './GroupBadge.vue';
+import { normalizeGroupName } from '../utils/group-helper';
 
 const props = defineProps<{
   accounts: GoogleAccount[];
@@ -228,7 +229,7 @@ function filterAndClose(groupName: string) {
 }
 
 async function handleCreateGroup() {
-  const name = newGroupName.value.trim();
+  const name = normalizeGroupName(newGroupName.value);
   if (!name) return;
 
   if (groupsWithCounts.value.some((g) => g.name.toLowerCase() === name.toLowerCase())) {
@@ -259,7 +260,7 @@ function handleStartRename(name: string) {
 }
 
 async function handleConfirmRename(oldName: string) {
-  const newName = renameTargetName.value.trim();
+  const newName = normalizeGroupName(renameTargetName.value);
   if (!newName || newName === oldName) {
     editingGroupName.value = null;
     return;

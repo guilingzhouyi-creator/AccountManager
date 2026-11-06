@@ -111,12 +111,13 @@
             <span class="section-badge" v-if="isDefaultPath">默认用户目录</span>
           </div>
 
-          <!-- 路径展示与原生操作按钮栏 (只读地址栏，禁止直接手动键入篡改) -->
+          <!-- 路径展示与原生操作按钮栏 (只读地址栏，禁止直接手动键入篡改与鼠标点击唤起) -->
           <div class="path-action-row">
             <div
-              class="path-input-wrapper"
-              :title="mode === 'unlock' ? '当前选定的保险箱文件路径（只读模式，请点击上方密码箱列表切换或点击右侧「系统浏览」）' : '新保险箱保存路径（只读模式，请点击右侧「另存位置」）'"
-              @click="handleNativeBrowse"
+              class="path-input-wrapper is-readonly-display"
+              :title="mode === 'unlock'
+                ? '当前选定的保险箱文件路径（只读展示，切换请点上方列表或右侧系统浏览）'
+                : '新保险箱保存路径（只读展示，请点击右侧另存位置）'"
             >
               <span class="input-icon">🔒</span>
               <input
@@ -163,31 +164,9 @@
             </button>
           </div>
 
-          <!-- 实时文件状态诊断卡片 (消除脆弱字符串的不确定性) -->
-          <div v-if="metadata" class="vault-metadata-card" :class="metaStatusClass">
-            <div class="meta-header-row">
-              <div class="meta-title-group">
-                <span class="meta-icon">{{ metaStatusIcon }}</span>
-                <span class="meta-filename" :title="metadata.absolute_path">{{ metadata.file_name }}</span>
-                <span v-if="metadata.exists" class="meta-size-tag">{{ metadata.formatted_size }}</span>
-              </div>
-              <span class="meta-state-tag" :class="metaStatusClass">
-                {{ metaStatusText }}
-              </span>
-            </div>
-
-            <div class="meta-dir-row mono" :title="metadata.absolute_path">
-              <span class="meta-dir-label">存储路径:</span>
-              <span class="meta-dir-text">{{ metadata.absolute_path }}</span>
-            </div>
-
-            <div v-if="metadata.modified_at" class="meta-hint-row">
-              <span class="meta-hint-text">最近同步修改: {{ metadata.modified_at }}</span>
-            </div>
-
-            <div v-if="metaWarningHint" class="meta-warning-row">
-              <span>{{ metaWarningHint }}</span>
-            </div>
+          <!-- 异常警告提示条（删除冗余卡片，仅在存在预警时显示） -->
+          <div v-if="metaWarningHint" class="meta-warning-row">
+            <span>{{ metaWarningHint }}</span>
           </div>
         </div>
 
@@ -646,48 +625,6 @@ function saveRecentPath(pathStr: string) {
   } catch {}
 }
 
-const metaStatusClass = computed(() => {
-  if (!metadata.value) return 'status-neutral';
-  if (mode.value === 'unlock') {
-    if (metadata.value.exists) {
-      return metadata.value.is_valid_vault ? 'status-success' : 'status-warning';
-    }
-    return 'status-danger';
-  } else {
-    // create mode
-    if (metadata.value.exists) {
-      return 'status-warning';
-    }
-    return metadata.value.is_dir_writable ? 'status-success' : 'status-danger';
-  }
-});
-
-const metaStatusIcon = computed(() => {
-  if (!metadata.value) return '📄';
-  if (mode.value === 'unlock') {
-    if (metadata.value.exists) {
-      return metadata.value.is_valid_vault ? '🔒' : '⚠️';
-    }
-    return '❌';
-  } else {
-    if (metadata.value.exists) return '⚠️';
-    return metadata.value.is_dir_writable ? '✨' : '❌';
-  }
-});
-
-const metaStatusText = computed(() => {
-  if (!metadata.value) return '';
-  if (mode.value === 'unlock') {
-    if (metadata.value.exists) {
-      return metadata.value.is_valid_vault ? '加密文件就绪' : '未知格式文件';
-    }
-    return '文件不存在';
-  } else {
-    if (metadata.value.exists) return '文件将覆盖';
-    return metadata.value.is_dir_writable ? '新建位置就绪' : '目录不可写';
-  }
-});
-
 const metaWarningHint = computed(() => {
   if (!metadata.value) return null;
   if (mode.value === 'unlock' && !metadata.value.exists) {
@@ -1096,19 +1033,13 @@ async function executeCreateVault() {
 }
 
 .readonly-address-bar {
-  cursor: pointer !important;
+  cursor: default !important;
   background: rgba(15, 23, 42, 0.72) !important;
   color: #cbd5e1 !important;
   border: 1px solid rgba(51, 65, 85, 0.6) !important;
   padding-right: 52px !important;
   user-select: all;
   text-overflow: ellipsis;
-  transition: all 0.15s ease;
-}
-
-.readonly-address-bar:hover {
-  border-color: #38bdf8 !important;
-  background: rgba(15, 23, 42, 0.88) !important;
 }
 
 .readonly-badge {

@@ -122,9 +122,16 @@ import { ref, onMounted } from 'vue';
 import { api } from '../api';
 import { parseAccountText } from '../utils/parser';
 import type { GoogleAccount } from '../types';
+import {
+  normalizeGroupName,
+  extractGroupPrefix,
+  generateGroupAlias,
+  getNextGroupIndex,
+} from '../utils/group-helper';
 
-defineProps<{
+const props = defineProps<{
   existingGroups?: string[];
+  accounts?: GoogleAccount[];
 }>();
 
 const emit = defineEmits(['close', 'toast', 'refresh']);
@@ -215,13 +222,31 @@ async function handleImport() {
   importing.value = true;
   importError.value = '';
 
-  const fallbackGroup = importGroup.value.trim();
-  const listToImport = fallbackGroup
-    ? parsedList.map((item) => ({
-        ...item,
-        group: item.group || fallbackGroup,
-      }))
-    : parsedList;
+  const rawGroup = importGroup.value.trim();
+  const fallbackGroup = normalizeGroupName(rawGroup);
+  const prefix = extractGroupPrefix(fallbackGroup);
+  let nextIdx = fallbackGroup ? getNextGroupIndex(props.accounts || [], fallbackGroup) : 1;
+
+  const listToImport = parsedList.map((item) => {
+    const itemGroup = normalizeGroupName(item.group) || fallbackGroup;
+    let alias = (item.account_name || '').trim();
+    if (!alias && itemGroup) {
+      if (itemGroup === fallbackGroup) {
+        alias = generateGroupAlias(prefix, nextIdx++);
+      } else {
+        const itemPrefix = extractGroupPrefix(itemGroup);
+        alias = generateGroupAlias(
+          itemPrefix,
+          getNextGroupIndex(props.accounts || [], itemGroup)
+        );
+      }
+    }
+    return {
+      ...item,
+      group: itemGroup,
+      account_name: alias || (item.account_email ? item.account_email.split('@')[0] : ''),
+    };
+  });
 
   try {
     const imported = await api.batchImportAccounts(listToImport);
