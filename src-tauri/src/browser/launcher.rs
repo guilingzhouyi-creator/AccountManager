@@ -494,6 +494,7 @@ pub fn prepare_profile_dir_with_geo(
         "version": "1.1.0",
         "description": format!("Hardware fingerprint & auto-login paired to {}", account.account_email),
         "permissions": ["tabs", "privacy", "storage"],
+        "host_permissions": ["<all_urls>"],
         "background": {
             "service_worker": "background.js"
         },
@@ -506,14 +507,7 @@ pub fn prepare_profile_dir_with_geo(
                 "all_frames": true
             },
             {
-                "matches": [
-                    "https://chatgpt.com/*",
-                    "https://*.openai.com/*",
-                    "https://accounts.google.com/*",
-                    "https://myaccount.google.com/*",
-                    "http://127.0.0.1/*",
-                    "http://localhost/*"
-                ],
+                "matches": ["<all_urls>"],
                 "js": ["autologin.js"],
                 "run_at": "document_idle",
                 "all_frames": false

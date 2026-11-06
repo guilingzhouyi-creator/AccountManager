@@ -10,7 +10,7 @@ if ($links.Count -eq 0) {
     $sc.TargetPath = $targetExe
     $sc.WorkingDirectory = $workDir
     $sc.IconLocation = "$targetExe,0"
-    $sc.Description = "Google & ChatGPT 账号管理保险箱 v0.1.5"
+    $sc.Description = "Google & ChatGPT 账号管理保险箱 v0.1.6"
     $sc.Save()
     Write-Host "Created new shortcut: $desktop\Google 账号管理保险箱.lnk"
 } else {
@@ -19,7 +19,7 @@ if ($links.Count -eq 0) {
         $sc.TargetPath = $targetExe
         $sc.WorkingDirectory = $workDir
         $sc.IconLocation = "$targetExe,0"
-        $sc.Description = "Google & ChatGPT 账号管理保险箱 v0.1.5"
+        $sc.Description = "Google & ChatGPT 账号管理保险箱 v0.1.6"
         $sc.Save()
         Write-Host "Updated: $($lnk.Name) -> $($sc.TargetPath)"
     }

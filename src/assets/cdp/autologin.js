@@ -207,8 +207,10 @@
     }
   }
 
-  let autoEnabled = safeGetSession('autologin_enabled') !== '0';
-  let statusText = '⚡ 正在检测登录表单...';
+  let autoEnabled = safeGetSession('autologin_enabled') === '1';
+  let statusText = autoEnabled
+    ? '⚡ 正在检测登录表单...'
+    : '⏸ 智能填写助手就绪 (默认关闭自动填入，可点击下方按钮填入)';
   let statusUiUpdater = null;
   let lastFocusedInput = null;
 
@@ -553,11 +555,19 @@
   let mountedHostEl = null;
 
   function mountCapsule() {
-    const rootTarget = document.documentElement || document.body;
-    if (!rootTarget || (mountedHostEl && mountedHostEl.isConnected)) return;
+    const rootTarget = document.body || document.documentElement;
+    if (!rootTarget) return;
+    if (mountedHostEl && mountedHostEl.isConnected) {
+      if (document.body && mountedHostEl.parentElement !== document.body) {
+        try { document.body.appendChild(mountedHostEl); } catch (_) {}
+      }
+      return;
+    }
     const hostEl = document.createElement('div');
     // 不设置固定特征 ID，杜绝 document.getElementById('__kv_autologin_host') 自动化感知 (SEC-09)
-    hostEl.style.cssText = 'all: initial; position: fixed; top: 14px; right: 14px; z-index: 2147483647; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;';
+    hostEl.style.cssText =
+      'all: initial; position: fixed; top: 14px; right: 14px; z-index: 2147483647; ' +
+      'font-family: system-ui, -apple-system, "Segoe UI", sans-serif; pointer-events: auto;';
     const shadow = hostEl.attachShadow({ mode: 'closed' });
     mountedHostEl = hostEl;
 
@@ -756,12 +766,21 @@
         const head = mkEl('div', 'kv-head');
         const title = mkEl('span', 'kv-title', '🔐 智能管家 · ' + AUTH.profileCode);
         const actionsTop = mkEl('div', 'kv-actions-top');
-        const toggleBtn = mkEl('button', 'kv-mini-btn' + (autoEnabled ? ' active' : ''), autoEnabled ? '自动: 开' : '自动: 关');
+        const toggleBtn = mkEl(
+          'button',
+          'kv-mini-btn' + (autoEnabled ? ' active' : ''),
+          autoEnabled ? '自动: 开' : '自动: 关'
+        );
         toggleBtn.onclick = (e) => {
           e.stopPropagation();
           autoEnabled = !autoEnabled;
           safeSetSession('autologin_enabled', autoEnabled ? '1' : '0');
-          setStatus(autoEnabled ? '⚡ 已开启自动登录检测' : '⏸ 已暂停自动提交，可点击下方按钮手动填入');
+          setStatus(
+            autoEnabled
+              ? '⚡ 已开启自动登录检测'
+              : '⏸ 默认关闭自动填入，可点击下方按钮一键填入'
+          );
+          render();
           if (autoEnabled) runAutoLoginTick(true);
         };
         const minBtn = mkEl('button', 'kv-mini-btn', '—');
@@ -777,7 +796,8 @@
         const row = mkEl('div', 'kv-row');
         const accSpan = mkEl('span', '', AUTH.maskedAccount || AUTH.account);
         accSpan.title = AUTH.account;
-        accSpan.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:145px;';
+        accSpan.style.cssText =
+          'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:145px;';
         const totpSpan = mkEl('span', 'kv-totp', fmtCode + ' (' + rem + 's)');
         totpSpan.title = '点击复制 2FA';
         totpSpan.onclick = (e) => {
@@ -792,7 +812,7 @@
         const statusEl = mkEl('div', 'kv-status', statusText);
 
         const btns = mkEl('div', 'kv-btns');
-        const runNowBtn = mkEl('button', 'kv-btn primary', '⚡ 自动登录');
+        const runNowBtn = mkEl('button', 'kv-btn primary', '⚡ 一键填入');
         runNowBtn.onclick = (e) => {
           e.stopPropagation();
           runAutoLoginTick(true);
@@ -939,7 +959,11 @@
     }
     ensureMounted = () => {
       try { mountCapsule(); } catch (_) {}
-      try { runAutoLoginTick(false); } catch (_) {}
+      try {
+        if (autoEnabled) {
+          runAutoLoginTick(false);
+        }
+      } catch (_) {}
     };
     ensureMounted();
     setInterval(ensureMounted, 900);
