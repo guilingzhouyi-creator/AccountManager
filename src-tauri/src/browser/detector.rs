@@ -134,16 +134,21 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
             .unwrap_or_else(|_| r"C:\Program Files (x86)".into());
         let local_app_data = std::env::var("LOCALAPPDATA").unwrap_or_default();
 
-        let chrome_candidates = [
-            format!(r"{prog_files}\Google\Chrome\Application\chrome.exe"),
-            format!(r"{prog_files_x86}\Google\Chrome\Application\chrome.exe"),
-            format!(r"{local_app_data}\Google\Chrome\Application\chrome.exe"),
+        // 优先使用 Edge：完整原生支持 --load-extension 扩展沙箱注入，
+        // 确保智能填写助手悬浮窗可靠呈现，同时配合 Edg/{version} 对齐规避 Botguard 拦截
+        let edge_candidates = [
+            format!(r"{prog_files_x86}\Microsoft\Edge\Application\msedge.exe"),
+            format!(r"{prog_files}\Microsoft\Edge\Application\msedge.exe"),
+            format!(r"{local_app_data}\Microsoft\Edge\Application\msedge.exe"),
         ];
 
-        for cand in &chrome_candidates {
+        for cand in &edge_candidates {
             let p = PathBuf::from(cand);
             if p.exists() {
-                log_info!("[BROWSER] 🎯 优先选用官方 Google Chrome 浏览器: {path}", path = p.display());
+                log_info!(
+                    "[BROWSER] 🎯 选用系统内置 Microsoft Edge 浏览器: {path}",
+                    path = p.display()
+                );
                 return Some(p);
             }
         }
@@ -161,19 +166,22 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
             }
         }
 
-        let edge_and_fallback_candidates = [
-            format!(r"{prog_files_x86}\Microsoft\Edge\Application\msedge.exe"),
-            format!(r"{prog_files}\Microsoft\Edge\Application\msedge.exe"),
-            format!(r"{local_app_data}\Microsoft\Edge\Application\msedge.exe"),
+        let fallback_candidates = [
+            format!(r"{prog_files}\Google\Chrome\Application\chrome.exe"),
+            format!(r"{prog_files_x86}\Google\Chrome\Application\chrome.exe"),
+            format!(r"{local_app_data}\Google\Chrome\Application\chrome.exe"),
             format!(r"{prog_files}\BraveSoftware\Brave-Browser\Application\brave.exe"),
             format!(r"{local_app_data}\BraveSoftware\Brave-Browser\Application\brave.exe"),
             format!(r"{local_app_data}\Chromium\Application\chrome.exe"),
         ];
 
-        for cand in &edge_and_fallback_candidates {
+        for cand in &fallback_candidates {
             let p = PathBuf::from(cand);
             if p.exists() {
-                log_info!("[BROWSER] 选用备用 Chromium/Edge 浏览器: {path}", path = p.display());
+                log_info!(
+                    "[BROWSER] 选用备用 Chromium/Chrome 浏览器: {path}",
+                    path = p.display()
+                );
                 return Some(p);
             }
         }
@@ -302,16 +310,11 @@ mod tests {
         let p = exe.unwrap();
         assert!(p.exists());
         let lower = p.to_string_lossy().to_lowercase();
-        // 若环境已安装官方 Chrome，必须优先解析并选用 Chrome
-        if Path::new(r"C:\Program Files\Google\Chrome\Application\chrome.exe").exists() {
-            assert!(lower.contains("chrome"));
-        } else {
-            assert!(
-                lower.contains("edge")
-                    || lower.contains("chrome")
-                    || lower.contains("chromium")
-                    || lower.contains("brave")
-            );
-        }
+        assert!(
+            lower.contains("edge")
+                || lower.contains("chrome")
+                || lower.contains("chromium")
+                || lower.contains("brave")
+        );
     }
 }

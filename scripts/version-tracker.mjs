@@ -439,6 +439,9 @@ function main() {
 版本号追踪管理系统 CLI:
   node scripts/version-tracker.mjs check [--platform=windows|macos|all] [--exit-on-overlap]
   node scripts/version-tracker.mjs bump [patch|minor|major]
+    • patch (第3位): 修复小 Bug（小修小补）
+    • minor (第2位): 新增功能
+    • major (第1位): 重大数项改动（风格UI以及技术栈更换）
   node scripts/version-tracker.mjs set <版本号>
   node scripts/version-tracker.mjs status
 `);

@@ -250,6 +250,7 @@ pub fn sync_browser_password_vault(profile_dir: &Path, exe_path: &Path) {
     }
 }
 
+#[allow(dead_code)]
 fn extract_proxy_host(proxy_str: &str) -> Option<String> {
     let trimmed = proxy_str.trim();
     if trimmed.is_empty() {
@@ -280,6 +281,7 @@ fn extract_proxy_host(proxy_str: &str) -> Option<String> {
     }
 }
 
+#[allow(dead_code)]
 fn is_loopback_or_ip(host: &str) -> bool {
     if host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1" {
         return true;
@@ -390,14 +392,6 @@ pub fn build_browser_launch_args_with_url_and_geo(
         args.push(format!("--proxy-server={proxy_server}"));
         // 代理回环与绕行规则规范化 (SEC-06)：明确标准写法，确保本地 OAuth 回调直连穿透 (含 IPv6 回环)
         args.push("--proxy-bypass-list=127.0.0.1;[::1];localhost;*.local;<local>".to_string());
-        // 彻底杜绝本地 DNS 泄露 (SEC-08): 强制仅允许解析回环地址与域名代理，其余域名交由远程解析
-        let mut resolver_rules = "MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE [::1] , EXCLUDE localhost".to_string();
-        if let Some(host) = extract_proxy_host(proxy_server) {
-            if !is_loopback_or_ip(&host) {
-                resolver_rules.push_str(&format!(" , EXCLUDE {host}"));
-            }
-        }
-        args.push(format!("--host-resolver-rules={resolver_rules}"));
     }
 
     let tz = &geo.timezone;
@@ -757,8 +751,10 @@ mod tests {
         assert!(args.iter().any(|a| a == "--enable-features=WebRtcHideLocalIpsWithMdns"));
         assert!(!args.iter().any(|a| a.contains("disable-features=WebRtcHideLocalIpsWithMdns")));
         assert!(args.iter().any(|a| a == "--proxy-server=http://127.0.0.1:7890"));
-        assert!(args.iter().any(|a| a == "--proxy-bypass-list=127.0.0.1;[::1];localhost;*.local;<local>"));
-        assert!(args.iter().any(|a| a.starts_with("--host-resolver-rules=")));
+        let bypass_rule = "--proxy-bypass-list=127.0.0.1;[::1];localhost;*.local;<local>";
+        assert!(args.iter().any(|a| a == bypass_rule));
+        // 确保不携带未经支持的诊断参数，杜绝顶部警告黄条
+        assert!(!args.iter().any(|a| a.starts_with("--host-resolver-rules=")));
         assert!(args.iter().any(|a| a.starts_with("--user-agent=")));
         assert!(args.last().unwrap().starts_with("https://accounts.google.com/"));
     }
@@ -782,7 +778,8 @@ mod tests {
         assert!(args.last().unwrap().starts_with("https://accounts.google.com/o/oauth2/v2/auth"));
         assert!(args.last().unwrap().contains("hl=en-US"));
         assert!(args.iter().any(|a| a == "--proxy-server=http://127.0.0.1:8330"));
-        assert!(args.iter().any(|a| a == "--proxy-bypass-list=127.0.0.1;[::1];localhost;*.local;<local>"));
+        let bypass_rule = "--proxy-bypass-list=127.0.0.1;[::1];localhost;*.local;<local>";
+        assert!(args.iter().any(|a| a == bypass_rule));
         assert!(args.iter().any(|a| a == "--timezone=America/Los_Angeles"));
         assert!(args.iter().any(|a| a == "--lang=en-US"));
     }
@@ -841,10 +838,6 @@ mod tests {
         let dummy_exe = Path::new("C:\\dummy\\chrome.exe");
 
         let args = build_browser_launch_args(&account, dummy_profile, dummy_exe);
-
-        // 验证 DNS 泄露兜底防护策略
-        assert!(args.iter().any(|a| a.contains("--host-resolver-rules=")));
-        assert!(args.iter().any(|a| a.contains("MAP * ~NOTFOUND")));
 
         // 验证局域网拓扑扫描与后台优化关闭
         assert!(args.iter().any(|a| a.contains("MediaRouter")));
@@ -980,8 +973,8 @@ mod tests {
         // 验证窗口几何初始尺寸注入
         assert!(args.iter().any(|a| a.starts_with("--window-size=")));
 
-        // 验证域名代理白名单放行至 --host-resolver-rules
-        let resolver_rule = args.iter().find(|a| a.starts_with("--host-resolver-rules=")).unwrap();
-        assert!(resolver_rule.contains("EXCLUDE hk-proxy.example.com"));
+        // 验证代理服务器参数注入且不携带触发警告条的 --host-resolver-rules
+        assert!(args.iter().any(|a| a == "--proxy-server=http://hk-proxy.example.com:8080"));
+        assert!(!args.iter().any(|a| a.starts_with("--host-resolver-rules=")));
     }
 }
