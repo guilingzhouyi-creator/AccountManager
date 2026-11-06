@@ -399,11 +399,7 @@
       if (force || canRunStep('google_totp', 4500)) {
         const code = computeTotp(secret, Date.now());
         setNativeInputValue(totpInput, code);
-        setStatus('⚡ 已自动填入 2FA 验证码: ' + code);
-        setTimeout(() => {
-          const btn = findGoogleNextButton('#totpNext');
-          if (btn) clickButton(btn);
-        }, 450);
+        setStatus('⚡ 已填入 2FA 验证码 (' + code + ')，请点击「下一步」或按回车');
       }
       return;
     }
@@ -416,25 +412,23 @@
     if (recInput && AUTH.recoveryEmail) {
       if (force || canRunStep('google_rec', 4500)) {
         setNativeInputValue(recInput, AUTH.recoveryEmail);
-        setStatus('⚡ 已自动填入辅助邮箱: ' + AUTH.recoveryEmail);
-        setTimeout(() => {
-          const btn = findGoogleNextButton(null);
-          if (btn) clickButton(btn);
-        }, 450);
+        setStatus('⚡ 已填入辅助邮箱，请点击「下一步」或按回车');
       }
       return;
     }
 
-    const totpChallengeOption = document.querySelector('div[data-challengetype="6"], li div[data-challengetype="6"]');
+    const totpChallengeOption = document.querySelector(
+      'div[data-challengetype="6"], li div[data-challengetype="6"]'
+    );
     if (totpChallengeOption && isVisible(totpChallengeOption) && getActiveTotpSecret() && (force || canRunStep('google_pick_totp', 4200))) {
-      setStatus('⚡ 自动选择 Google 身份验证器 2FA 验证...');
-      setTimeout(() => clickButton(totpChallengeOption), 400);
+      setStatus('⚡ 请点击下方 Google 身份验证器选项进行 2FA 验证');
       return;
     }
-    const recChallengeOption = document.querySelector('div[data-challengetype="12"], li div[data-challengetype="12"]');
+    const recChallengeOption = document.querySelector(
+      'div[data-challengetype="12"], li div[data-challengetype="12"]'
+    );
     if (recChallengeOption && isVisible(recChallengeOption) && AUTH.recoveryEmail && (force || canRunStep('google_pick_rec', 4200))) {
-      setStatus('⚡ 自动选择确认辅助邮箱验证...');
-      setTimeout(() => clickButton(recChallengeOption), 400);
+      setStatus('⚡ 请点击下方确认辅助邮箱选项进行安全验证');
       return;
     }
 
@@ -451,11 +445,7 @@
     if (pwdInput && AUTH.password) {
       if (force || canRunStep('google_pwd', 4500)) {
         setNativeInputValue(pwdInput, AUTH.password);
-        setStatus('⚡ 已自动填入 Google 密码，正在下一步...');
-        setTimeout(() => {
-          const btn = findGoogleNextButton('#passwordNext');
-          if (btn) clickButton(btn);
-        }, 450);
+        setStatus('⚡ 已安全填入 Google 密码，请点击「下一步」或按回车');
       }
       return;
     }
@@ -473,11 +463,7 @@
     if (emailInput && AUTH.account) {
       if (force || canRunStep('google_email', 4500)) {
         setNativeInputValue(emailInput, AUTH.account);
-        setStatus('⚡ 已自动填入 Google 邮箱，正在下一步...');
-        setTimeout(() => {
-          const btn = findGoogleNextButton('#identifierNext');
-          if (btn) clickButton(btn);
-        }, 450);
+        setStatus('⚡ 已安全填入 Google 账号，请点击「下一步」或按回车');
       }
       return;
     }

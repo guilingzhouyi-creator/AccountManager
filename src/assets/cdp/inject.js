@@ -1,4 +1,36 @@
 (() => {
+  // 关键安全防线：在 Google 官方账号登录与认证域 (accounts.google.*, myaccount.google.* 等)
+  // 必须保持 V8 引擎与 DOM 原生环境绝对纯净，严禁篡改 Function.prototype.toString、
+  // Navigator.prototype、iframe 或 Worker，杜绝 Google Botguard 原型链完整性校验阻断 (SEC-AUTH)
+  let currentHost = '';
+  try {
+    currentHost = (typeof location !== 'undefined' && location.hostname || '').toLowerCase();
+  } catch (_) {}
+
+  let topHost = '';
+  try {
+    const hasTop = typeof window !== 'undefined' && window.top && window.top !== window;
+    if (hasTop && window.top.location) {
+      topHost = (window.top.location.hostname || '').toLowerCase();
+    }
+  } catch (_) {}
+
+  const isGoogleDomain = (h) => {
+    if (!h) return false;
+    return (
+      h === 'google.com' ||
+      h.endsWith('.google.com') ||
+      h.includes('.google.') ||
+      h.includes('accounts.google') ||
+      h.includes('myaccount.google') ||
+      h.endsWith('.googleapis.com')
+    );
+  };
+
+  if (isGoogleDomain(currentHost) || isGoogleDomain(topHost)) {
+    return;
+  }
+
   // 安全闭包沙箱：配置直接封闭于 IIFE 局部作用域，禁止挂载到 window，阻断反爬特征扫描与明文泄露 (SEC-09)
   const CFG = /*__KV_FP_CONFIG_INJECTED__*/ (typeof window !== 'undefined' && window.__KV_FP_CONFIG) || {
     profileCode: "FP-000",

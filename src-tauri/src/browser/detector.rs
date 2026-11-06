@@ -13,9 +13,7 @@
 //!   - Agent Quick Reference:
 //!     - Primary functions: `find_chromium_executable()`, `get_system_default_browser()`
 
-use std::path::PathBuf;
-#[cfg(target_os = "macos")]
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use crate::log_info;
 
 #[cfg(target_os = "windows")]
@@ -128,45 +126,52 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
 
     #[cfg(target_os = "windows")]
     {
-        if let Some(default_browser) = get_windows_default_browser() {
-            let lower = default_browser.to_string_lossy().to_lowercase();
-            if lower.contains("msedge") || lower.contains("edge") || lower.contains("chrome") || lower.contains("brave") || lower.contains("chromium") {
-                log_info!("[BROWSER] 🎯 成功探测并优先调用 Windows 系统默认浏览器: {path}", path = default_browser.display());
-                return Some(default_browser);
-            }
-        }
-
-        let prog_files = std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into());
-        let prog_files_x86 = std::env::var("ProgramFiles(x86)").unwrap_or_else(|_| r"C:\Program Files (x86)".into());
+        let prog_files = std::env::var("ProgramFiles")
+            .unwrap_or_else(|_| r"C:\Program Files".into());
+        let prog_files_x86 = std::env::var("ProgramFiles(x86)")
+            .unwrap_or_else(|_| r"C:\Program Files (x86)".into());
         let local_app_data = std::env::var("LOCALAPPDATA").unwrap_or_default();
-
-        let edge_candidates = [
-            format!(r"{prog_files_x86}\Microsoft\Edge\Application\msedge.exe"),
-            format!(r"{prog_files}\Microsoft\Edge\Application\msedge.exe"),
-            format!(r"{local_app_data}\Microsoft\Edge\Application\msedge.exe"),
-        ];
-
-        for cand in &edge_candidates {
-            let p = PathBuf::from(cand);
-            if p.exists() {
-                log_info!("[BROWSER] 优先选用系统内置 Microsoft Edge 浏览器: {path}", path = p.display());
-                return Some(p);
-            }
-        }
 
         let chrome_candidates = [
             format!(r"{prog_files}\Google\Chrome\Application\chrome.exe"),
             format!(r"{prog_files_x86}\Google\Chrome\Application\chrome.exe"),
             format!(r"{local_app_data}\Google\Chrome\Application\chrome.exe"),
-            format!(r"{prog_files}\BraveSoftware\Brave-Browser\Application\brave.exe"),
-            format!(r"{local_app_data}\BraveSoftware\Brave-Browser\Application\brave.exe"),
-            format!(r"{local_app_data}\Chromium\Application\chrome.exe"),
         ];
 
         for cand in &chrome_candidates {
             let p = PathBuf::from(cand);
             if p.exists() {
-                log_info!("[BROWSER] 选用 Chromium/Chrome 浏览器: {path}", path = p.display());
+                log_info!("[BROWSER] 🎯 优先选用官方 Google Chrome 浏览器: {path}", path = p.display());
+                return Some(p);
+            }
+        }
+
+        if let Some(default_browser) = get_windows_default_browser() {
+            let lower = default_browser.to_string_lossy().to_lowercase();
+            if lower.contains("msedge") || lower.contains("edge") || lower.contains("chrome")
+                || lower.contains("brave") || lower.contains("chromium")
+            {
+                log_info!(
+                    "[BROWSER] 🎯 选用 Windows 系统默认 Chromium 浏览器: {path}",
+                    path = default_browser.display()
+                );
+                return Some(default_browser);
+            }
+        }
+
+        let edge_and_fallback_candidates = [
+            format!(r"{prog_files_x86}\Microsoft\Edge\Application\msedge.exe"),
+            format!(r"{prog_files}\Microsoft\Edge\Application\msedge.exe"),
+            format!(r"{local_app_data}\Microsoft\Edge\Application\msedge.exe"),
+            format!(r"{prog_files}\BraveSoftware\Brave-Browser\Application\brave.exe"),
+            format!(r"{local_app_data}\BraveSoftware\Brave-Browser\Application\brave.exe"),
+            format!(r"{local_app_data}\Chromium\Application\chrome.exe"),
+        ];
+
+        for cand in &edge_and_fallback_candidates {
+            let p = PathBuf::from(cand);
+            if p.exists() {
+                log_info!("[BROWSER] 选用备用 Chromium/Edge 浏览器: {path}", path = p.display());
                 return Some(p);
             }
         }
@@ -174,19 +179,42 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
 
     #[cfg(target_os = "macos")]
     {
-        if let Some(default_browser) = get_macos_default_browser() {
-            let lower = default_browser.to_string_lossy().to_lowercase();
-            if lower.contains("chrome") || lower.contains("edge") || lower.contains("brave") || lower.contains("arc") || lower.contains("chromium") || lower.contains("vivaldi") || lower.contains("opera") {
-                log_info!("[BROWSER] 🎯 成功探测并优先选用 macOS 默认浏览器: {path}", path = default_browser.display());
-                return Some(default_browser);
-            } else {
-                log_info!("[BROWSER] ℹ️ 检测到 macOS 默认浏览器为 {path} (WebKit/Gecko 内核，非 Chromium)，指纹沙箱需使用 Chromium，正在自动寻找已安装的 Chrome/Edge/Brave/Arc...", path = default_browser.display());
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+        let mac_chrome_candidates = [
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome".to_string(),
+            format!("{home}/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+        ];
+        for cand in &mac_chrome_candidates {
+            let p = PathBuf::from(cand);
+            if p.is_file() {
+                log_info!(
+                    "[BROWSER] 🎯 优先选用 macOS 官方 Google Chrome 浏览器: {path}",
+                    path = p.display()
+                );
+                return Some(p);
             }
         }
 
-        let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+        if let Some(default_browser) = get_macos_default_browser() {
+            let lower = default_browser.to_string_lossy().to_lowercase();
+            if lower.contains("chrome") || lower.contains("edge") || lower.contains("brave")
+                || lower.contains("arc") || lower.contains("chromium")
+                || lower.contains("vivaldi") || lower.contains("opera")
+            {
+                log_info!(
+                    "[BROWSER] 🎯 选用 macOS 默认 Chromium 浏览器: {path}",
+                    path = default_browser.display()
+                );
+                return Some(default_browser);
+            } else {
+                log_info!(
+                    "[BROWSER] ℹ️ 检测到 macOS 默认浏览器为 {path} (非 Chromium)，正在寻找 Edge/Brave/Arc...",
+                    path = default_browser.display()
+                );
+            }
+        }
+
         let mac_candidates = [
-            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome".to_string(),
             "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge".to_string(),
             "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser".to_string(),
             "/Applications/Arc.app/Contents/MacOS/Arc".to_string(),
@@ -194,7 +222,6 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
             "/Applications/Vivaldi.app/Contents/MacOS/Vivaldi".to_string(),
             "/Applications/Opera.app/Contents/MacOS/Opera".to_string(),
             "/Applications/Opera GX.app/Contents/MacOS/Opera GX".to_string(),
-            format!("{home}/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
             format!("{home}/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
             format!("{home}/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"),
             format!("{home}/Applications/Arc.app/Contents/MacOS/Arc"),
@@ -273,6 +300,16 @@ mod tests {
         let p = exe.unwrap();
         assert!(p.exists());
         let lower = p.to_string_lossy().to_lowercase();
-        assert!(lower.contains("edge") || lower.contains("chrome") || lower.contains("chromium") || lower.contains("brave"));
+        // 若环境已安装官方 Chrome，必须优先解析并选用 Chrome
+        if Path::new(r"C:\Program Files\Google\Chrome\Application\chrome.exe").exists() {
+            assert!(lower.contains("chrome"));
+        } else {
+            assert!(
+                lower.contains("edge")
+                    || lower.contains("chrome")
+                    || lower.contains("chromium")
+                    || lower.contains("brave")
+            );
+        }
     }
 }

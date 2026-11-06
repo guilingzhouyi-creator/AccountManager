@@ -1128,3 +1128,51 @@ test('inject.js macOS profile alignment and Metal WebGPU spoofing', () => {
   assert.equal(vmGlobal.matchMedia('(color-gamut: p3)').matches, true);
   assert.equal(vmGlobal.navigator.maxTouchPoints, 0);
 });
+
+test('inject.js bypasses prototype manipulation on Google auth domains', () => {
+  const injectCode = fs.readFileSync(
+    path.join(__dirname, '../src/assets/cdp/inject.js'),
+    'utf-8'
+  );
+
+  const sandbox: Record<string, any> = {
+    location: { hostname: 'accounts.google.com' },
+    console,
+    Function,
+    Intl,
+    Date,
+    Blob,
+    URL,
+  };
+  sandbox.window = sandbox;
+
+  vm.createContext(sandbox);
+
+  vm.runInContext(`
+    class MockNavigator {
+      constructor() {
+        this.webdriver = true;
+      }
+    }
+    const origToString = Function.prototype.toString;
+    window.navigator = new MockNavigator();
+    window.Navigator = MockNavigator;
+    window.origToString = origToString;
+  `, sandbox);
+
+  // Run inject.js on accounts.google.com
+  vm.runInContext(injectCode, sandbox);
+
+  const vmGlobal: any = sandbox;
+  // Verify that on accounts.google.com, inject.js exited immediately without touching anything
+  assert.equal(
+    vmGlobal.Function.prototype.toString,
+    vmGlobal.origToString,
+    'Function.prototype.toString must remain strictly unmodified on accounts.google.com'
+  );
+  assert.equal(
+    vmGlobal.navigator.webdriver,
+    true,
+    'navigator.webdriver must remain untampered on Google authentication domains'
+  );
+});

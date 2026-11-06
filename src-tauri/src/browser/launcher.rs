@@ -374,17 +374,7 @@ pub fn build_browser_launch_args_with_url_and_geo(
         "--disable-blink-features=AutomationControlled".to_string(),
         "--disk-cache-size=52428800".to_string(),
         "--media-cache-size=20971520".to_string(),
-        // 消除各种警告信息条
-        "--test-type".to_string(),
-        "--silent-debugger-extension-api".to_string(),
         "--disable-infobars".to_string(),
-        // 阻断 Google 后台遥测、语音与钓鱼安全上报信道 (SEC-08)
-        "--disable-speech-api".to_string(),
-        "--disable-client-side-phishing-detection".to_string(),
-        "--disable-breakpad".to_string(),
-        "--disable-component-extensions-with-background-pages".to_string(),
-        "--password-store=basic".to_string(),
-        "--use-mock-keychain".to_string(),
         // WebRTC 强防护（防止真实 IP / 局域网 IP 穿透代理泄漏）
         "--force-webrtc-ip-handling-policy=disable_non_proxied_udp".to_string(),
         "--webrtc-ip-handling-policy=disable_non_proxied_udp".to_string(),
@@ -414,7 +404,14 @@ pub fn build_browser_launch_args_with_url_and_geo(
     let lang = &geo.lang_code;
     args.push(format!("--timezone={tz}"));
     args.push(format!("--lang={lang}"));
-    args.push(format!("--user-agent={}", fp.user_agent));
+
+    // 若检测为 Edge，同步对齐 Edg/ 版本标识，避免 Sec-CH-UA 客户端提示与 UA 发生物理冲突
+    let mut ua = fp.user_agent.clone();
+    let exe_lower = exe_path.to_string_lossy().to_lowercase();
+    if (exe_lower.contains("msedge") || exe_lower.contains("edge")) && !ua.contains("Edg/") {
+        ua = format!("{ua} Edg/{}", fp.chrome_version);
+    }
+    args.push(format!("--user-agent={ua}"));
 
     // 注入窗口几何比例尺寸，杜绝 outerWidth 大于屏幕分辨率的物理矛盾 (SEC-01)
     let win_w = ((fp.screen_width as f32) * 0.85).round() as u32;
@@ -855,12 +852,18 @@ mod tests {
         assert!(args.iter().any(|a| a.contains("--host-resolver-rules=")));
         assert!(args.iter().any(|a| a.contains("MAP * ~NOTFOUND")));
 
-        // 验证局域网拓扑扫描与后台 Google 遥测关闭
+        // 验证局域网拓扑扫描与后台优化关闭
         assert!(args.iter().any(|a| a.contains("MediaRouter")));
-        assert!(args.iter().any(|a| a.contains("--disable-speech-api")));
-        assert!(args.iter().any(|a| a.contains("--disable-client-side-phishing-detection")));
-        assert!(args.iter().any(|a| a.contains("--disable-breakpad")));
-        assert!(args.iter().any(|a| a.contains("--password-store=basic")));
+
+        // 验证彻底清除测试自动化与破坏原生凭据/安全的危险标志 (杜绝 Google Botguard 拦截)
+        assert!(!args.iter().any(|a| a == "--test-type"));
+        assert!(!args.iter().any(|a| a == "--silent-debugger-extension-api"));
+        assert!(!args.iter().any(|a| a == "--password-store=basic"));
+        assert!(!args.iter().any(|a| a == "--use-mock-keychain"));
+        assert!(!args.iter().any(|a| a == "--disable-speech-api"));
+        assert!(!args.iter().any(|a| a == "--disable-client-side-phishing-detection"));
+        assert!(!args.iter().any(|a| a == "--disable-breakpad"));
+        assert!(!args.iter().any(|a| a == "--disable-component-extensions-with-background-pages"));
     }
 
     #[test]
@@ -881,6 +884,7 @@ mod tests {
         assert!(final_url.contains("accounts.google.com/o/oauth2/v2/auth"));
         assert!(final_url.contains("login_hint=developer.test%40gmail.com"));
         assert!(final_url.contains("hl="));
+        assert!(args.iter().any(|a| a.starts_with("--user-agent=") && a.contains("Edg/")));
     }
 
     #[test]
