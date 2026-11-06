@@ -951,13 +951,19 @@
       });
     }
 
-    // 11. 窗口外部尺寸防 0 泄漏 (Headless outer dimensions guard)
+    // 11. 窗口外部尺寸防 0 泄漏与越界防护 (Headless outer dimensions guard)
     if (typeof window !== 'undefined') {
-      if (window.outerWidth === 0 && window.innerWidth) {
-        window.outerWidth = window.innerWidth;
+      if (typeof window.outerWidth !== 'number' || window.outerWidth === 0) {
+        window.outerWidth = window.innerWidth || CFG.screenW;
       }
-      if (window.outerHeight === 0 && window.innerHeight) {
-        window.outerHeight = window.innerHeight;
+      if (typeof window.outerHeight !== 'number' || window.outerHeight === 0) {
+        window.outerHeight = window.innerHeight || (CFG.screenH - availHeightOffset);
+      }
+      if (window.outerWidth > CFG.screenW) {
+        window.outerWidth = CFG.screenW;
+      }
+      if (window.outerHeight > CFG.screenH) {
+        window.outerHeight = CFG.screenH - availHeightOffset;
       }
     }
 
@@ -1361,6 +1367,52 @@
           winProto.matchMedia = wrappedMatchMedia;
         }
       } catch (_) {}
+    }
+
+    // 21. 动态 Iframe 隔离同步 (HTMLIFrameElement.prototype.contentWindow 防范 CreepJS 逃逸)
+    const patchRealm = (targetWin) => {
+      if (!targetWin) return;
+      try {
+        const tNav = targetWin.navigator;
+        if (tNav) {
+          const tNavProto = Object.getPrototypeOf(tNav) || tNav;
+          const defTNav = (prop, getterFn) => {
+            const g = makeGetter(prop, getterFn);
+            try { delete tNav[prop]; } catch (_) {}
+            try { delete tNavProto[prop]; } catch (_) {}
+            Object.defineProperty(tNavProto, prop, {
+              get: g,
+              set: undefined,
+              enumerable: true,
+              configurable: true,
+            });
+          };
+          defTNav('hardwareConcurrency', () => CFG.cpu);
+          defTNav('deviceMemory', () => CFG.memory);
+          defTNav('webdriver', () => false);
+          defTNav('platform', () => targetNavPlatform);
+          defTNav('maxTouchPoints', () => 0);
+          defTNav('pdfViewerEnabled', () => true);
+          defTNav('vendor', () => 'Google Inc.');
+        }
+      } catch (_) {}
+    };
+
+    if (typeof HTMLIFrameElement !== 'undefined') {
+      const iframeProto = HTMLIFrameElement.prototype;
+      const origContentWindowDesc = Object.getOwnPropertyDescriptor(iframeProto, 'contentWindow');
+      if (origContentWindowDesc && origContentWindowDesc.get) {
+        const origContentWindowGetter = origContentWindowDesc.get;
+        Object.defineProperty(iframeProto, 'contentWindow', {
+          get: makeMethod('get contentWindow', origContentWindowGetter, function() {
+            const win = origContentWindowGetter.call(this);
+            patchRealm(win);
+            return win;
+          }),
+          configurable: true,
+          enumerable: true,
+        });
+      }
     }
 
   } catch (_) {}

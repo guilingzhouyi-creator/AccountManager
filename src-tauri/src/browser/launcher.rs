@@ -250,6 +250,43 @@ pub fn sync_browser_password_vault(profile_dir: &Path, exe_path: &Path) {
     }
 }
 
+fn extract_proxy_host(proxy_str: &str) -> Option<String> {
+    let trimmed = proxy_str.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let without_proto = if let Some(idx) = trimmed.find("://") {
+        &trimmed[idx + 3..]
+    } else {
+        trimmed
+    };
+    let without_auth = if let Some(idx) = without_proto.rfind('@') {
+        &without_proto[idx + 1..]
+    } else {
+        without_proto
+    };
+    let host_port = without_auth.split(['/', '?', '#']).next().unwrap_or("");
+    let host = if let Some(bracket_end) = host_port.rfind(']') {
+        &host_port[1..bracket_end]
+    } else if let Some(colon_idx) = host_port.rfind(':') {
+        &host_port[..colon_idx]
+    } else {
+        host_port
+    };
+    if host.is_empty() {
+        None
+    } else {
+        Some(host.to_string())
+    }
+}
+
+fn is_loopback_or_ip(host: &str) -> bool {
+    if host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1" {
+        return true;
+    }
+    host.parse::<std::net::IpAddr>().is_ok()
+}
+
 pub fn build_browser_launch_args(
     account: &AccountEntity,
     profile_dir: &Path,
@@ -363,8 +400,14 @@ pub fn build_browser_launch_args_with_url_and_geo(
         args.push(format!("--proxy-server={proxy_server}"));
         // 代理回环与绕行规则规范化 (SEC-06)：明确标准写法，确保本地 OAuth 回调直连穿透 (含 IPv6 回环)
         args.push("--proxy-bypass-list=127.0.0.1;[::1];localhost;*.local;<local>".to_string());
-        // 彻底杜绝本地 DNS 泄露 (SEC-08): 强制仅允许解析回环地址，其余所有外部域名均交由代理端远程 DNS (socks5h/HTTP CONNECT) 解析
-        args.push("--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE [::1] , EXCLUDE localhost".to_string());
+        // 彻底杜绝本地 DNS 泄露 (SEC-08): 强制仅允许解析回环地址与域名代理，其余域名交由远程解析
+        let mut resolver_rules = "MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE [::1] , EXCLUDE localhost".to_string();
+        if let Some(host) = extract_proxy_host(proxy_server) {
+            if !is_loopback_or_ip(&host) {
+                resolver_rules.push_str(&format!(" , EXCLUDE {host}"));
+            }
+        }
+        args.push(format!("--host-resolver-rules={resolver_rules}"));
     }
 
     let tz = &geo.timezone;
@@ -372,6 +415,11 @@ pub fn build_browser_launch_args_with_url_and_geo(
     args.push(format!("--timezone={tz}"));
     args.push(format!("--lang={lang}"));
     args.push(format!("--user-agent={}", fp.user_agent));
+
+    // 注入窗口几何比例尺寸，杜绝 outerWidth 大于屏幕分辨率的物理矛盾 (SEC-01)
+    let win_w = ((fp.screen_width as f32) * 0.85).round() as u32;
+    let win_h = ((fp.screen_height as f32) * 0.85).round() as u32;
+    args.push(format!("--window-size={win_w},{win_h}"));
 
     args.push(target_url);
     args
@@ -650,8 +698,11 @@ pub fn launch_account_browser_with_url(
     let mut cmd = std::process::Command::new(&exe);
     cmd.args(&args[1..]);
     cmd.current_dir(&profile_dir);
-    // 操作系统进程时区环境变量注入 (SEC-07)：对齐 OS C 运行时与 V8 引擎底层时钟
+    // 操作系统进程时区与语言环境变量注入 (SEC-07)：对齐 OS C 运行时与 V8 引擎底层时钟
     cmd.env("TZ", &geo.timezone);
+    let full_locale = format!("{}.UTF-8", geo.lang_code.replace('-', "_"));
+    cmd.env("LANG", &full_locale);
+    cmd.env("LC_ALL", &full_locale);
 
     match cmd.spawn() {
         Ok(child) => {
@@ -912,5 +963,27 @@ mod tests {
         assert_eq!(chrome, Some(app_support.join("Google").join("Chrome")));
 
         let _ = std::fs::remove_dir_all(&temp_home);
+    }
+
+    #[test]
+    fn test_build_launch_args_window_size_and_domain_proxy() {
+        let account = AccountEntity {
+            id: "domain_proxy_test".into(),
+            account_email: "domain_proxy@gmail.com".into(),
+            proxy_url: "http://hk-proxy.example.com:8080".into(),
+            account_type: "Google".into(),
+            ..Default::default()
+        };
+        let dummy_profile = Path::new("C:\\temp\\dummy_profile");
+        let dummy_exe = Path::new("C:\\dummy\\chrome.exe");
+
+        let args = build_browser_launch_args(&account, dummy_profile, dummy_exe);
+
+        // 验证窗口几何初始尺寸注入
+        assert!(args.iter().any(|a| a.starts_with("--window-size=")));
+
+        // 验证域名代理白名单放行至 --host-resolver-rules
+        let resolver_rule = args.iter().find(|a| a.starts_with("--host-resolver-rules=")).unwrap();
+        assert!(resolver_rule.contains("EXCLUDE hk-proxy.example.com"));
     }
 }

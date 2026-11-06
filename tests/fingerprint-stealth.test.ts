@@ -249,6 +249,29 @@ test('inject.js stealth hardening and prototype protection', () => {
       }
     }
 
+    class MockHTMLIFrameElement {
+      constructor() {
+        class IFrameNavigator {
+          constructor() {
+            this.webdriver = true;
+            this.hardwareConcurrency = 4;
+            this.platform = 'Linux';
+          }
+        }
+        this._contentWindow = {
+          navigator: new IFrameNavigator(),
+          screen: {},
+        };
+        this._contentDocument = {};
+      }
+      get contentWindow() {
+        return this._contentWindow;
+      }
+      get contentDocument() {
+        return this._contentDocument;
+      }
+    }
+
     class MockKeyboardLayoutMap extends Map {
       get [Symbol.toStringTag]() { return 'KeyboardLayoutMap'; }
     }
@@ -334,6 +357,7 @@ test('inject.js stealth hardening and prototype protection', () => {
     globalThis.FontFaceSet = MockFontFaceSet;
     globalThis.document = { fonts: new MockFontFaceSet() };
     globalThis.matchMedia = (q) => new MockMediaQueryList(q, false);
+    globalThis.HTMLIFrameElement = MockHTMLIFrameElement;
   `, sandbox);
 
   // Execute inject.js inside the isolated VM
@@ -837,6 +861,16 @@ test('inject.js stealth hardening and prototype protection', () => {
 
   // 39. Assert window.matchMedia color-gamut: p3 alignment
   assert.equal(vmGlobal.matchMedia('(color-gamut: p3)').matches, false);
+
+  // 40. Assert dynamic iframe Realm synchronization (CreepJS Iframe Lie defense)
+  const ifr = new vmGlobal.HTMLIFrameElement();
+  const ifrWin = ifr.contentWindow;
+  assert.equal(ifrWin.navigator.platform, vmGlobal.navigator.platform);
+  assert.equal(ifrWin.navigator.hardwareConcurrency, vmGlobal.navigator.hardwareConcurrency);
+  assert.equal(ifrWin.navigator.webdriver, false);
+
+  // 41. Assert outerWidth / outerHeight screen dimension clamping guard
+  assert.ok(vmGlobal.window.outerWidth <= vmGlobal.screen.width, 'outerWidth must not exceed screen width');
 });
 
 test('inject.js macOS profile alignment and Metal WebGPU spoofing', () => {
@@ -925,6 +959,29 @@ test('inject.js macOS profile alignment and Metal WebGPU spoofing', () => {
       }
     }
 
+    class MockHTMLIFrameElement {
+      constructor() {
+        class IFrameNavigator {
+          constructor() {
+            this.webdriver = true;
+            this.hardwareConcurrency = 4;
+            this.platform = 'Linux';
+          }
+        }
+        this._contentWindow = {
+          navigator: new IFrameNavigator(),
+          screen: {},
+        };
+        this._contentDocument = {};
+      }
+      get contentWindow() {
+        return this._contentWindow;
+      }
+      get contentDocument() {
+        return this._contentDocument;
+      }
+    }
+
     MockNavigator.prototype.gpu = new MockGPU();
     globalThis.Navigator = MockNavigator;
     globalThis.navigator = new MockNavigator();
@@ -937,6 +994,7 @@ test('inject.js macOS profile alignment and Metal WebGPU spoofing', () => {
     globalThis.FontFaceSet = MockFontFaceSet;
     globalThis.document = { fonts: new MockFontFaceSet() };
     globalThis.matchMedia = (q) => new MockMediaQueryList(q, false);
+    globalThis.HTMLIFrameElement = MockHTMLIFrameElement;
 
     window.__KV_FP_CONFIG = {
       profileCode: "FP-MAC-01",

@@ -245,6 +245,7 @@
     if (!input || val === undefined || val === null) return false;
     input.focus();
     try {
+      input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Process' }));
       input.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true, data: val }));
     } catch (_) {}
     const proto = (typeof HTMLTextAreaElement !== 'undefined' && input instanceof HTMLTextAreaElement)
@@ -261,6 +262,9 @@
     } catch (_) {
       input.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
     }
+    try {
+      input.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, cancelable: true, key: 'Process' }));
+    } catch (_) {}
     input.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }));
     return true;
   }
@@ -268,9 +272,25 @@
   function clickButton(btn) {
     if (!btn) return false;
     btn.focus?.();
-    btn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-    btn.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
-    btn.click();
+    let clientX = 0;
+    let clientY = 0;
+    try {
+      const rect = btn.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        clientX = Math.round(rect.left + rect.width * (0.35 + Math.random() * 0.3));
+        clientY = Math.round(rect.top + rect.height * (0.35 + Math.random() * 0.3));
+      }
+    } catch (_) {}
+    const mouseOpts = { bubbles: true, cancelable: true, clientX, clientY, screenX: clientX, screenY: clientY };
+    btn.dispatchEvent(new MouseEvent('mouseover', mouseOpts));
+    btn.dispatchEvent(new MouseEvent('mousemove', mouseOpts));
+    btn.dispatchEvent(new MouseEvent('mousedown', mouseOpts));
+    setTimeout(() => {
+      try {
+        btn.dispatchEvent(new MouseEvent('mouseup', mouseOpts));
+        btn.click();
+      } catch (_) {}
+    }, 60 + Math.floor(Math.random() * 40));
     return true;
   }
 
