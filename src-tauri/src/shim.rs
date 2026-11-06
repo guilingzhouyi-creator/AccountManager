@@ -26,7 +26,10 @@ pub fn is_agy_oauth(url: &str) -> bool {
     (lower.contains("redirect_uri=http%3a%2f%2f127.0.0.1") ||
      lower.contains("redirect_uri=http://127.0.0.1") ||
      lower.contains("redirect_uri=http%3a%2f%2flocalhost") ||
-     lower.contains("redirect_uri=http://localhost"))
+     lower.contains("redirect_uri=http://localhost") ||
+     lower.contains("redirect_uri=http%3a%2f%2f%5b%3a%3a1%5d") ||
+     lower.contains("redirect_uri=http://[::1]") ||
+     lower.contains("oauth2callback"))
 }
 
 #[cfg(target_os = "windows")]
@@ -541,6 +544,7 @@ mod tests {
     fn test_is_agy_oauth() {
         assert!(is_agy_oauth("https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http://127.0.0.1:8321/cb"));
         assert!(is_agy_oauth("https://accounts.google.com/o/oauth2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A8321%2Fcb"));
+        assert!(is_agy_oauth("https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F%5B%3A%3A1%5D%3A41321%2Foauth2callback"));
         assert!(!is_agy_oauth("https://google.com/search"));
     }
 

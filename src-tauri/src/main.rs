@@ -38,7 +38,10 @@ pub fn is_agy_oauth(url: &str) -> bool {
     (lower.contains("redirect_uri=http%3a%2f%2f127.0.0.1") ||
      lower.contains("redirect_uri=http://127.0.0.1") ||
      lower.contains("redirect_uri=http%3a%2f%2flocalhost") ||
-     lower.contains("redirect_uri=http://localhost"))
+     lower.contains("redirect_uri=http://localhost") ||
+     lower.contains("redirect_uri=http%3a%2f%2f%5b%3a%3a1%5d") ||
+     lower.contains("redirect_uri=http://[::1]") ||
+     lower.contains("oauth2callback"))
 }
 
 fn post_local_http(port: u16, path: &str, body: &str) -> Result<String, String> {
@@ -582,9 +585,28 @@ fn main() {
         let _instance_guard = match SingleInstanceMutex::acquire("Global\\GoogleAccountManager_SingleInstance_Mutex_2026") {
             Some(guard) => guard,
             None => {
+                // 若本次启动携带了 --oauth-url，说明是外部唤醒传递 OAuth 请求
+                // 此时主进程已经在运行中，优先重试将请求投递至主进程端口并激活窗口，绝不弹出阻塞弹窗
+                let has_oauth_url = args.iter().position(|a| a == "--oauth-url").and_then(|idx| args.get(idx + 1));
+                if let Some(target_url) = has_oauth_url {
+                    log_info!("[MAIN] 辅助进程检测到主实例已运行，正在将 OAuth 请求重传至主进程: {}", target_url);
+                    let post_data = serde_json::json!({ "url": target_url }).to_string();
+                    for attempt in 1..=3 {
+                        if post_local_http(28888, "/api/oauth_request", &post_data).is_ok() {
+                            log_info!("[MAIN] ✅ 第 {} 次尝试成功将 OAuth 请求交接给主进程", attempt);
+                            bring_main_window_to_front();
+                            return;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(300));
+                    }
+                    bring_main_window_to_front();
+                    return;
+                }
+
+                bring_main_window_to_front();
                 show_message_dialog(
                     "Google 账号管理保险箱",
-                    "程序已经在运行中，请检查任务栏或切换至已打开的窗口。",
+                    "程序已经在运行中，已为您切换至已打开的窗口。",
                     false,
                 );
                 return;
@@ -782,6 +804,9 @@ mod tests {
 
         let valid_oauth_2 = "https://accounts.google.com/o/oauth2/auth?client_id=abc&redirect_uri=http://localhost:54321/cb&response_type=code";
         assert!(is_agy_oauth(valid_oauth_2));
+
+        let valid_oauth_3 = "https://accounts.google.com/o/oauth2/v2/auth?client_id=123&redirect_uri=http%3A%2F%2F%5B%3A%3A1%5D%3A41321%2Foauth2callback&response_type=code";
+        assert!(is_agy_oauth(valid_oauth_3));
 
         let invalid_1 = "https://www.bilibili.com/";
         assert!(!is_agy_oauth(invalid_1));

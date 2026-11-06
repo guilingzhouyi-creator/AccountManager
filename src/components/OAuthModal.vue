@@ -184,7 +184,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import type { GoogleAccount, ProxyNode } from '../types';
 import { api } from '../api';
 
@@ -289,7 +289,14 @@ watch(selectedAccount, (acc) => {
   }
 }, { immediate: true });
 
+function handleKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape') {
+    handleClose();
+  }
+}
+
 onMounted(async () => {
+  window.addEventListener('keydown', handleKeydown);
   try {
     const env = await api.detectProxyEnvironment('Google');
     if (env.nodes && env.nodes.length > 0) {
@@ -309,6 +316,10 @@ onMounted(async () => {
   } catch (e) {
     console.warn('探测代理环境失败', e);
   }
+});
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleKeydown);
 });
 
 function selectAccount(acc: GoogleAccount) {
@@ -377,6 +388,7 @@ async function confirmLaunch() {
 .modal-card {
   width: 988px;
   max-width: 96vw;
+  max-height: 92vh;
   background: #181825;
   border: 1px solid rgba(51, 65, 85, 0.7);
   border-radius: 18px;
@@ -387,6 +399,7 @@ async function confirmLaunch() {
 }
 
 .modal-header {
+  flex-shrink: 0;
   padding: 28px 36px;
   border-bottom: 1px solid #313244;
   display: flex;
@@ -430,10 +443,12 @@ async function confirmLaunch() {
 }
 
 .modal-body {
-  padding: 26px 36px;
+  padding: 24px 36px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
+  overflow-y: auto;
+  flex: 1;
 }
 
 .oauth-info-card {
@@ -778,6 +793,7 @@ async function confirmLaunch() {
 }
 
 .modal-footer {
+  flex-shrink: 0;
   padding: 20px 36px 24px;
   border-top: 1px solid #313244;
   display: flex;
