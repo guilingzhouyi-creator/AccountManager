@@ -8,7 +8,7 @@
  * Responsibilities:
  *   - Assert `navigator.hasOwnProperty('webdriver') === false` to bypass anti-bot detections.
  *   - Assert `navigator.webdriver === false` and prototype inheritance.
- *   - Assert function `.toString()` `[native code]` spoofing for intercepted Canvas / WebGL / WebRTC APIs.
+ *   - Assert function `.toString()` spoofing for intercepted Canvas / WebGL / WebRTC APIs.
  *   - Assert unpatched user functions retain native source representation.
  * Exit Semantics & Design Rationale:
  *   - Non-zero on assertion failure to protect anti-detect isolation guarantees.
@@ -565,6 +565,12 @@ test('inject.js stealth hardening and prototype protection', () => {
   );
 
   // 23. Assert navigator.userAgentData high entropy client hints alignment
+  assert.equal(vmGlobal.navigator.platform, 'Win32', 'Default navigator.platform must align with Win32');
+  assert.equal(
+    vmGlobal.Object.prototype.hasOwnProperty.call(vmGlobal.navigator, 'platform'),
+    false,
+    'navigator.hasOwnProperty("platform") must be false'
+  );
   assert.equal(vmGlobal.navigator.userAgentData.platform, 'Windows');
   assert.equal(vmGlobal.navigator.userAgentData.mobile, false);
   assert.match(
@@ -594,5 +600,131 @@ test('inject.js stealth hardening and prototype protection', () => {
     assert.equal(battery.charging, true, 'Desktop PC battery must report charging: true');
     assert.equal(battery.level, 1.0, 'Desktop PC battery must report level: 1.0');
     assert.equal(battery.chargingTime, 0, 'Desktop PC battery chargingTime must be 0');
+  });
+});
+
+test('inject.js macOS profile alignment and Metal WebGPU spoofing', () => {
+  const injectCode = fs.readFileSync(
+    path.join(__dirname, '../src/assets/cdp/inject.js'),
+    'utf-8'
+  );
+
+  const sandbox: Record<string, any> = {
+    window: {},
+    console,
+    Intl,
+    Date,
+  };
+  sandbox.window = sandbox;
+
+  vm.createContext(sandbox);
+
+  vm.runInContext(`
+    class MockNavigatorUAData {
+      constructor() {
+        this.platform = 'Linux';
+        this.mobile = true;
+      }
+      getHighEntropyValues(hints) {
+        return Promise.resolve({
+          platform: 'Linux',
+          mobile: true,
+          architecture: 'arm',
+          bitness: '32',
+        });
+      }
+    }
+    class MockNavigator {
+      constructor() {
+        this.webdriver = true;
+        this.userAgentData = new MockNavigatorUAData();
+      }
+    }
+    class MockGPUAdapterInfo {
+      get [Symbol.toStringTag]() { return 'GPUAdapterInfo'; }
+    }
+    class MockGPUAdapter {
+      constructor() {
+        this.info = { vendor: 'intel', architecture: 'gen9', device: '', description: '' };
+      }
+      requestAdapterInfo() {
+        return Promise.resolve(this.info);
+      }
+    }
+    class MockGPU {
+      requestAdapter() {
+        return Promise.resolve(new MockGPUAdapter());
+      }
+    }
+
+    MockNavigator.prototype.gpu = new MockGPU();
+    globalThis.Navigator = MockNavigator;
+    globalThis.navigator = new MockNavigator();
+    globalThis.GPUAdapterInfo = MockGPUAdapterInfo;
+
+    window.__KV_FP_CONFIG = {
+      profileCode: "FP-MAC-01",
+      platform: "macOS",
+      navPlatform: "MacIntel",
+      architecture: "arm",
+      vendor: "Google Inc. (Apple)",
+      renderer: "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+      cpu: 12,
+      memory: 16,
+      screenW: 2560,
+      screenH: 1440,
+      canvasSeed: 888888,
+      audioSeed: 999999,
+      timezone: "America/Los_Angeles",
+      locale: "en-US",
+      languages: ["en-US", "en"],
+    };
+  `, sandbox);
+
+  vm.runInContext(injectCode, sandbox);
+  const vmGlobal = vm.runInContext('globalThis', sandbox);
+
+  // Assert macOS platform and prototype alignment
+  assert.equal(
+    vmGlobal.navigator.platform,
+    'MacIntel',
+    'macOS navigator.platform must be "MacIntel"'
+  );
+  assert.equal(
+    vmGlobal.Object.prototype.hasOwnProperty.call(vmGlobal.navigator, 'platform'),
+    false,
+    'navigator.hasOwnProperty("platform") must be false'
+  );
+
+  // Assert macOS Client Hints
+  assert.equal(
+    vmGlobal.navigator.userAgentData.platform,
+    'macOS',
+    'macOS navigator.userAgentData.platform must be "macOS"'
+  );
+
+  vmGlobal.navigator.userAgentData
+    .getHighEntropyValues(['platform', 'architecture', 'platformVersion', 'model'])
+    .then((hints: any) => {
+      assert.equal(hints.platform, 'macOS');
+      assert.equal(hints.architecture, 'arm');
+      assert.equal(hints.platformVersion, '15.0.0');
+      assert.equal(hints.model, '');
+    });
+
+  // Assert WebGPU vendor alignment with Apple Metal
+  vmGlobal.navigator.gpu.requestAdapter().then((adapter: any) => {
+    assert.equal(
+      adapter.info.vendor,
+      'apple',
+      'Apple Silicon WebGPU adapter.info.vendor must be "apple"'
+    );
+    adapter.requestAdapterInfo().then((info: any) => {
+      assert.equal(
+        info.vendor,
+        'apple',
+        'requestAdapterInfo vendor must be "apple"'
+      );
+    });
   });
 });

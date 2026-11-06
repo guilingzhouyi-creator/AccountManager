@@ -13,6 +13,9 @@
     timezone: "Asia/Taipei",
     locale: "zh-TW",
     languages: ["zh-TW", "zh", "en-US", "en"],
+    platform: "Windows",
+    navPlatform: "Win32",
+    architecture: "x86",
   };
 
   try {
@@ -112,9 +115,16 @@
       }
     };
 
+    const targetPlatform = CFG.platform || 'Windows';
+    const targetNavPlatform = CFG.navPlatform || (targetPlatform === 'macOS' ? 'MacIntel' : 'Win32');
+    const targetArch = CFG.architecture || (targetPlatform === 'macOS'
+      ? (CFG.renderer && CFG.renderer.includes('Apple') ? 'arm' : 'x86')
+      : 'x86');
+
     defineNavGetter('hardwareConcurrency', () => CFG.cpu);
     defineNavGetter('deviceMemory', () => CFG.memory);
     defineNavGetter('webdriver', () => false);
+    defineNavGetter('platform', () => targetNavPlatform);
 
     const screenProto = (typeof screen !== 'undefined' &&
       (Object.getPrototypeOf(screen) ||
@@ -856,7 +866,7 @@
       };
 
       if (typeof uad.platform !== 'undefined' || (uadProto && 'platform' in uadProto)) {
-        defineUadGetter('platform', () => 'Windows');
+        defineUadGetter('platform', () => targetPlatform);
       }
       if (typeof uad.mobile !== 'undefined' || (uadProto && 'mobile' in uadProto)) {
         defineUadGetter('mobile', () => false);
@@ -871,10 +881,14 @@
             return origGetHighEntropy.call(this, hints).then((vals) => {
               const res = Object.assign({}, vals);
               if (Array.isArray(hints)) {
-                if (hints.includes('platform')) res.platform = 'Windows';
+                if (hints.includes('platform')) res.platform = targetPlatform;
                 if (hints.includes('mobile')) res.mobile = false;
                 if (hints.includes('bitness')) res.bitness = '64';
-                if (hints.includes('architecture')) res.architecture = 'x86';
+                if (hints.includes('architecture')) res.architecture = targetArch;
+                if (hints.includes('model')) res.model = '';
+                if (hints.includes('platformVersion')) {
+                  res.platformVersion = targetPlatform === 'macOS' ? '15.0.0' : '10.0.0';
+                }
               }
               return res;
             });
@@ -890,9 +904,15 @@
       gpuProto.requestAdapter = makeMethod('requestAdapter', origRequestAdapter, function(options) {
         return origRequestAdapter.call(this, options).then((adapter) => {
           if (!adapter) return adapter;
-          const gpuVendor = CFG.vendor.toLowerCase().includes('nvidia')
-            ? 'nvidia'
-            : (CFG.vendor.toLowerCase().includes('amd') ? 'amd' : (CFG.vendor.toLowerCase().includes('intel') ? 'intel' : 'google'));
+          const lowerVendor = (CFG.vendor || '').toLowerCase();
+          const lowerRenderer = (CFG.renderer || '').toLowerCase();
+          const gpuVendor = (lowerVendor.includes('apple') || lowerRenderer.includes('apple'))
+            ? 'apple'
+            : (lowerVendor.includes('nvidia')
+              ? 'nvidia'
+              : (lowerVendor.includes('amd')
+                ? 'amd'
+                : (lowerVendor.includes('intel') ? 'intel' : 'google')));
           const gpuDesc = CFG.renderer || '';
 
           const wrapAdapterInfo = (info) => {

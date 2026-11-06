@@ -31,14 +31,39 @@ pub const GPU_PROFILES: [(&str, &str, &str); 12] = [
     ("Google Inc. (Intel)", "ANGLE (Intel, Intel(R) Arc(TM) A770 Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)", "Arc A770"),
 ];
 
+pub const GPU_PROFILES_MACOS: [(&str, &str, &str); 12] = [
+    ("Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)", "Apple M1"),
+    ("Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Pro, Unspecified Version)", "Apple M1 Pro"),
+    ("Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)", "Apple M1 Max"),
+    ("Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)", "Apple M2"),
+    ("Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M2 Pro, Unspecified Version)", "Apple M2 Pro"),
+    ("Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M2 Max, Unspecified Version)", "Apple M2 Max"),
+    ("Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)", "Apple M3"),
+    ("Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)", "Apple M3 Pro"),
+    ("Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Max, Unspecified Version)", "Apple M3 Max"),
+    ("Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)", "Apple M4"),
+    ("Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)", "Apple M4 Pro"),
+    ("Google Inc. (Intel)", "ANGLE (Intel Inc., Intel(R) Iris(TM) Plus Graphics 655, OpenGL 4.1 Metal - 88)", "Iris Plus 655"),
+];
+
 pub const CPU_OPTIONS: [u32; 5] = [8, 12, 16, 20, 24];
+pub const CPU_OPTIONS_MACOS: [u32; 5] = [8, 10, 12, 14, 16];
 pub const MEMORY_OPTIONS: [u32; 3] = [8, 16, 32];
+pub const MEMORY_OPTIONS_MACOS: [u32; 4] = [8, 16, 24, 32];
 pub const SCREEN_OPTIONS: [(u32, u32); 6] = [
     (1920, 1080),
     (2560, 1440),
     (1920, 1200),
     (2560, 1600),
     (3440, 1440),
+    (3840, 2160),
+];
+pub const SCREEN_OPTIONS_MACOS: [(u32, u32); 6] = [
+    (1920, 1080),
+    (2560, 1440),
+    (2560, 1600),
+    (1728, 1117),
+    (3024, 1964),
     (3840, 2160),
 ];
 pub const CHROME_VERSIONS: [&str; 7] = [
@@ -50,6 +75,18 @@ pub const CHROME_VERSIONS: [&str; 7] = [
     "133.0.6943.99",
     "134.0.6998.45",
 ];
+
+fn default_platform() -> String {
+    "Windows".to_string()
+}
+
+fn default_nav_platform() -> String {
+    "Win32".to_string()
+}
+
+fn default_architecture() -> String {
+    "x86".to_string()
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FingerprintConfig {
@@ -69,8 +106,15 @@ pub struct FingerprintConfig {
     pub proxy: String,
     pub proxy_node: String,
     pub node_locked: bool,
+    #[serde(default = "default_platform")]
+    pub platform: String,
+    #[serde(default = "default_nav_platform")]
+    pub nav_platform: String,
+    #[serde(default = "default_architecture")]
+    pub architecture: String,
 }
 
+/// 生成指定账号的默认硬件指纹配置（根据当前宿主操作系统自动对齐）
 pub fn generate_fingerprint_config(
     account_id: &str,
     account_email: &str,
@@ -79,22 +123,50 @@ pub fn generate_fingerprint_config(
     node_locked: bool,
     salt: &str,
 ) -> FingerprintConfig {
+    generate_fingerprint_config_for_os(
+        account_id,
+        account_email,
+        proxy,
+        proxy_node,
+        node_locked,
+        salt,
+        std::env::consts::OS,
+    )
+}
+
+/// 依据指定目标平台生成确定性伪随机硬件指纹（支持 macOS、Windows 与 Linux 硬件架构对齐）
+pub fn generate_fingerprint_config_for_os(
+    account_id: &str,
+    account_email: &str,
+    proxy: Option<&str>,
+    proxy_node: Option<&str>,
+    node_locked: bool,
+    salt: &str,
+    target_os: &str,
+) -> FingerprintConfig {
     let trimmed_email = account_email.trim().to_lowercase();
     let seed_str = format!("KeyVault-FP-{account_id}-{trimmed_email}-{salt}");
     let mut hasher = Sha256::new();
     hasher.update(seed_str.as_bytes());
     let digest = hasher.finalize();
 
-    let gpu_idx = (u16::from_be_bytes([digest[0], digest[1]]) as usize) % GPU_PROFILES.len();
-    let cpu_idx = (digest[2] as usize) % CPU_OPTIONS.len();
-    let mem_idx = (digest[3] as usize) % MEMORY_OPTIONS.len();
-    let scr_idx = (digest[4] as usize) % SCREEN_OPTIONS.len();
+    let is_macos = target_os.eq_ignore_ascii_case("macos") || target_os.eq_ignore_ascii_case("darwin");
+
+    let gpu_pool = if is_macos { &GPU_PROFILES_MACOS[..] } else { &GPU_PROFILES[..] };
+    let cpu_pool = if is_macos { &CPU_OPTIONS_MACOS[..] } else { &CPU_OPTIONS[..] };
+    let mem_pool = if is_macos { &MEMORY_OPTIONS_MACOS[..] } else { &MEMORY_OPTIONS[..] };
+    let scr_pool = if is_macos { &SCREEN_OPTIONS_MACOS[..] } else { &SCREEN_OPTIONS[..] };
+
+    let gpu_idx = (u16::from_be_bytes([digest[0], digest[1]]) as usize) % gpu_pool.len();
+    let cpu_idx = (digest[2] as usize) % cpu_pool.len();
+    let mem_idx = (digest[3] as usize) % mem_pool.len();
+    let scr_idx = (digest[4] as usize) % scr_pool.len();
     let ver_idx = (digest[5] as usize) % CHROME_VERSIONS.len();
 
-    let (vendor, renderer, gpu_short) = GPU_PROFILES[gpu_idx];
-    let cpu_cores = CPU_OPTIONS[cpu_idx];
-    let memory_gb = MEMORY_OPTIONS[mem_idx];
-    let (scr_w, scr_h) = SCREEN_OPTIONS[scr_idx];
+    let (vendor, renderer, gpu_short) = gpu_pool[gpu_idx];
+    let cpu_cores = cpu_pool[cpu_idx];
+    let memory_gb = mem_pool[mem_idx];
+    let (scr_w, scr_h) = scr_pool[scr_idx];
     let chrome_ver = CHROME_VERSIONS[ver_idx];
 
     let canvas_seed =
@@ -104,9 +176,18 @@ pub fn generate_fingerprint_config(
         ((u32::from_be_bytes([digest[12], digest[13], digest[14], digest[15]]) as u64) % 900_000)
             + 100_001;
 
-    let ua = format!(
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{chrome_ver} Safari/537.36"
-    );
+    let (ua, platform, nav_platform, architecture) = if is_macos {
+        let arch = if gpu_short.starts_with("Apple") { "arm" } else { "x86" };
+        let mac_ua = format!(
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{chrome_ver} Safari/537.36"
+        );
+        (mac_ua, "macOS".to_string(), "MacIntel".to_string(), arch.to_string())
+    } else {
+        let win_ua = format!(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{chrome_ver} Safari/537.36"
+        );
+        (win_ua, "Windows".to_string(), "Win32".to_string(), "x86".to_string())
+    };
 
     let code_suffix = if let Ok(num) = account_id.parse::<u64>() {
         format!("{num:03}")
@@ -133,6 +214,9 @@ pub fn generate_fingerprint_config(
         proxy: proxy.unwrap_or("").trim().to_string(),
         proxy_node: proxy_node.unwrap_or("").trim().to_string(),
         node_locked,
+        platform,
+        nav_platform,
+        architecture,
     }
 }
 
@@ -157,5 +241,30 @@ mod tests {
         let fp3 = generate_fingerprint_config("102", "beta@gmail.com", None, None, false, "salt1");
         assert_ne!(fp1.profile_code, fp3.profile_code);
         assert!(fp1.canvas_seed != fp3.canvas_seed || fp1.audio_seed != fp3.audio_seed);
+    }
+
+    #[test]
+    fn test_fingerprint_macos_profile_generation() {
+        let fp_mac = generate_fingerprint_config_for_os(
+            "201",
+            "macuser@gmail.com",
+            None,
+            None,
+            false,
+            "salt_mac",
+            "macos",
+        );
+        assert_eq!(fp_mac.platform, "macOS");
+        assert_eq!(fp_mac.nav_platform, "MacIntel");
+        assert!(fp_mac.user_agent.contains("Macintosh; Intel Mac OS X 10_15_7"));
+        assert!(!fp_mac.user_agent.contains("Windows NT"));
+        assert!(fp_mac.webgl_vendor.contains("Apple") || fp_mac.webgl_vendor.contains("Intel"));
+        assert!(fp_mac.webgl_renderer.contains("Metal") || fp_mac.webgl_renderer.contains("Apple"));
+        assert!(!fp_mac.webgl_renderer.contains("Direct3D11"));
+        if fp_mac.gpu_short.starts_with("Apple") {
+            assert_eq!(fp_mac.architecture, "arm");
+        } else {
+            assert_eq!(fp_mac.architecture, "x86");
+        }
     }
 }

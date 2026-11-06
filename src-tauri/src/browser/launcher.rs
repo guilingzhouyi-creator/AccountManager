@@ -50,6 +50,20 @@ pub fn get_target_url(account_type: &str) -> &'static str {
     }
 }
 
+const DIR_USER_DATA: &str = "User Data";
+const DIR_GOOGLE: &str = "Google";
+const DIR_CHROME: &str = "Chrome";
+const DIR_MICROSOFT: &str = "Microsoft";
+const DIR_MICROSOFT_EDGE: &str = "Microsoft Edge";
+const DIR_EDGE: &str = "Edge";
+const DIR_BRAVE_SOFTWARE: &str = "BraveSoftware";
+const DIR_BRAVE_BROWSER: &str = "Brave-Browser";
+const DIR_CHROMIUM: &str = "Chromium";
+const DIR_ARC: &str = "Arc";
+const DIR_VIVALDI: &str = "Vivaldi";
+const DIR_OPERA: &str = "com.operasoftware.Opera";
+const DIR_OPERA_GX: &str = "com.operasoftware.OperaGX";
+
 /// 解析 Linux 系统下的宿主浏览器数据目录（支持 google-chrome、chromium 与 microsoft-edge）
 pub fn resolve_linux_user_data(
     home: &Path,
@@ -78,30 +92,96 @@ pub fn resolve_linux_user_data(
     None
 }
 
-fn detect_host_user_data(is_edge: bool, is_chrome: bool) -> Option<PathBuf> {
+/// 解析 macOS 系统下的宿主浏览器数据目录（支持 Chrome、Edge、Brave、Arc、Chromium、Vivaldi、Opera）
+pub fn resolve_macos_user_data(home: &Path, exe_name: &str) -> Option<PathBuf> {
+    let base = home.join("Library").join("Application Support");
+    let lower = exe_name.to_lowercase();
+
+    if lower.contains("edge") || lower.contains("msedge") {
+        return Some(base.join(DIR_MICROSOFT_EDGE));
+    }
+    if lower.contains("brave") {
+        return Some(base.join(DIR_BRAVE_SOFTWARE).join(DIR_BRAVE_BROWSER));
+    }
+    if lower.contains("arc") {
+        return Some(base.join(DIR_ARC).join(DIR_USER_DATA));
+    }
+    if lower.contains("chromium") {
+        return Some(base.join(DIR_CHROMIUM));
+    }
+    if lower.contains("vivaldi") {
+        return Some(base.join(DIR_VIVALDI));
+    }
+    if lower.contains("opera gx") || lower.contains("operagx") {
+        return Some(base.join(DIR_OPERA_GX));
+    }
+    if lower.contains("opera") {
+        return Some(base.join(DIR_OPERA));
+    }
+    if lower.contains("chrome") {
+        return Some(base.join(DIR_GOOGLE).join(DIR_CHROME));
+    }
+
+    let candidates = [
+        base.join(DIR_GOOGLE).join(DIR_CHROME),
+        base.join(DIR_MICROSOFT_EDGE),
+        base.join(DIR_BRAVE_SOFTWARE).join(DIR_BRAVE_BROWSER),
+        base.join(DIR_ARC).join(DIR_USER_DATA),
+        base.join(DIR_CHROMIUM),
+    ];
+    for cand in &candidates {
+        if cand.exists() {
+            return Some(cand.clone());
+        }
+    }
+    Some(base.join(DIR_GOOGLE).join(DIR_CHROME))
+}
+
+/// 解析 Windows 系统下的宿主浏览器数据目录
+pub fn resolve_windows_user_data(local_app: &Path, exe_name: &str) -> Option<PathBuf> {
+    let lower = exe_name.to_lowercase();
+    if lower.contains("edge") || lower.contains("msedge") {
+        return Some(local_app.join(DIR_MICROSOFT).join(DIR_EDGE).join(DIR_USER_DATA));
+    }
+    if lower.contains("brave") {
+        return Some(local_app.join(DIR_BRAVE_SOFTWARE).join(DIR_BRAVE_BROWSER).join(DIR_USER_DATA));
+    }
+    if lower.contains("chromium") {
+        return Some(local_app.join(DIR_CHROMIUM).join(DIR_USER_DATA));
+    }
+    if lower.contains("vivaldi") {
+        return Some(local_app.join(DIR_VIVALDI).join(DIR_USER_DATA));
+    }
+    if lower.contains("chrome") {
+        return Some(local_app.join(DIR_GOOGLE).join(DIR_CHROME).join(DIR_USER_DATA));
+    }
+
+    let candidates = [
+        local_app.join(DIR_GOOGLE).join(DIR_CHROME).join(DIR_USER_DATA),
+        local_app.join(DIR_MICROSOFT).join(DIR_EDGE).join(DIR_USER_DATA),
+        local_app.join(DIR_BRAVE_SOFTWARE).join(DIR_BRAVE_BROWSER).join(DIR_USER_DATA),
+        local_app.join(DIR_CHROMIUM).join(DIR_USER_DATA),
+    ];
+    for cand in &candidates {
+        if cand.exists() {
+            return Some(cand.clone());
+        }
+    }
+    Some(local_app.join(DIR_GOOGLE).join(DIR_CHROME).join(DIR_USER_DATA))
+}
+
+fn detect_host_user_data(exe_name: &str) -> Option<PathBuf> {
     #[cfg(target_os = "windows")]
     {
         if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
-            let base = PathBuf::from(local_app);
-            if is_edge {
-                return Some(base.join("Microsoft").join("Edge").join("User Data"));
-            }
-            if is_chrome {
-                return Some(base.join("Google").join("Chrome").join("User Data"));
-            }
+            return resolve_windows_user_data(Path::new(&local_app), exe_name);
         }
     }
 
     #[cfg(target_os = "macos")]
     {
         if let Ok(home) = std::env::var("HOME") {
-            let app_support = PathBuf::from(home).join("Library").join("Application Support");
-            if is_edge {
-                return Some(app_support.join("Microsoft Edge"));
-            }
-            if is_chrome {
-                return Some(app_support.join("Google").join("Chrome"));
-            }
+            return resolve_macos_user_data(Path::new(&home), exe_name);
         }
     }
 
@@ -109,7 +189,13 @@ fn detect_host_user_data(is_edge: bool, is_chrome: bool) -> Option<PathBuf> {
     {
         if let Ok(home) = std::env::var("HOME") {
             let xdg = std::env::var("XDG_CONFIG_HOME").ok().map(PathBuf::from);
-            return resolve_linux_user_data(Path::new(&home), xdg.as_deref(), is_edge, is_chrome);
+            let lower = exe_name.to_lowercase();
+            return resolve_linux_user_data(
+                Path::new(&home),
+                xdg.as_deref(),
+                lower.contains("edge") || lower.contains("msedge"),
+                lower.contains("chrome") || lower.contains("chromium"),
+            );
         }
     }
 
@@ -118,11 +204,8 @@ fn detect_host_user_data(is_edge: bool, is_chrome: bool) -> Option<PathBuf> {
 
 /// 挂载并同步宿主浏览器的密码库 (Login Data) 与表单辅助数据至独立沙箱，打通微软 Edge 密码箱 / Chrome 密码库
 pub fn sync_browser_password_vault(profile_dir: &Path, exe_path: &Path) {
-    let exe_name = exe_path.to_string_lossy().to_lowercase();
-    let is_edge = exe_name.contains("msedge") || exe_name.contains("edge");
-    let is_chrome = exe_name.contains("chrome");
-
-    let Some(src_data) = detect_host_user_data(is_edge, is_chrome) else {
+    let exe_name = exe_path.to_string_lossy();
+    let Some(src_data) = detect_host_user_data(&exe_name) else {
         return;
     };
     if !src_data.exists() {
@@ -152,7 +235,7 @@ pub fn sync_browser_password_vault(profile_dir: &Path, exe_path: &Path) {
     // 3. 清理并阻断 Login Data For Account*
     // 注意：切勿拷贝 Login Data For Account！
     // 该文件属于微软账户 (MSA) 云端同步密码库，一旦拷贝到未登录微软账户的独立沙箱中，
-    // Edge 就会强行尝试连网验证 Microsoft Password Manager 云服务，导致弹出 "Can't reach Microsoft Password Manager" 报错！
+    // Edge 就会强连网验证 Microsoft Password Manager 云服务，导致弹出连接报错！
     if let Ok(entries) = std::fs::read_dir(&default_dir) {
         for entry in entries.flatten() {
             let fname = entry.file_name();
@@ -292,6 +375,7 @@ pub fn build_browser_launch_args_with_url_and_geo(
     let lang = &geo.lang_code;
     args.push(format!("--timezone={tz}"));
     args.push(format!("--lang={lang}"));
+    args.push(format!("--user-agent={}", fp.user_agent));
 
     args.push(target_url);
     args
@@ -434,6 +518,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         "timezone": geo.timezone,
         "locale": geo.locale,
         "languages": geo.languages,
+        "platform": fp.platform,
+        "navPlatform": fp.nav_platform,
+        "architecture": fp.architecture,
     });
 
     let raw_inject = include_str!("../../../src/assets/cdp/inject.js");
@@ -633,6 +720,7 @@ mod tests {
         assert!(args.iter().any(|a| a == "--proxy-server=http://127.0.0.1:7890"));
         assert!(args.iter().any(|a| a == "--proxy-bypass-list=127.0.0.1;[::1];localhost;*.local;<local>"));
         assert!(args.iter().any(|a| a.starts_with("--host-resolver-rules=")));
+        assert!(args.iter().any(|a| a.starts_with("--user-agent=")));
         assert!(args.last().unwrap().starts_with("https://accounts.google.com/"));
     }
 
@@ -694,6 +782,8 @@ mod tests {
 
         let inject_content = std::fs::read_to_string(ext_dir.join("inject.js")).unwrap();
         assert!(!inject_content.contains("window.__KV_FP_CONFIG ="));
+        assert!(inject_content.contains("\"platform\":"));
+        assert!(inject_content.contains("\"navPlatform\":"));
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
@@ -793,6 +883,36 @@ mod tests {
         std::fs::create_dir_all(&chromium_dir).unwrap();
         let chrome_fallback = resolve_linux_user_data(&temp_home, None, false, true);
         assert_eq!(chrome_fallback, Some(chromium_dir));
+
+        let _ = std::fs::remove_dir_all(&temp_home);
+    }
+
+    #[test]
+    fn test_resolve_macos_user_data() {
+        let uid = uuid::Uuid::new_v4();
+        let temp_home = std::env::temp_dir().join(format!("test_mac_home_{uid}"));
+        let app_support = temp_home.join("Library").join("Application Support");
+        std::fs::create_dir_all(&app_support).unwrap();
+
+        // Edge
+        let edge = resolve_macos_user_data(&temp_home, "msedge");
+        assert_eq!(edge, Some(app_support.join("Microsoft Edge")));
+
+        // Brave
+        let brave = resolve_macos_user_data(&temp_home, "brave");
+        assert_eq!(brave, Some(app_support.join("BraveSoftware").join("Brave-Browser")));
+
+        // Arc
+        let arc = resolve_macos_user_data(&temp_home, "arc");
+        assert_eq!(arc, Some(app_support.join("Arc").join("User Data")));
+
+        // Chromium
+        let chromium = resolve_macos_user_data(&temp_home, "chromium");
+        assert_eq!(chromium, Some(app_support.join("Chromium")));
+
+        // Chrome
+        let chrome = resolve_macos_user_data(&temp_home, "google chrome");
+        assert_eq!(chrome, Some(app_support.join("Google").join("Chrome")));
 
         let _ = std::fs::remove_dir_all(&temp_home);
     }
