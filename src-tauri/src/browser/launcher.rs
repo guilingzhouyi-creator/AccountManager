@@ -129,10 +129,8 @@ pub fn resolve_macos_user_data(home: &Path, exe_name: &str) -> Option<PathBuf> {
         base.join(DIR_ARC).join(DIR_USER_DATA),
         base.join(DIR_CHROMIUM),
     ];
-    for cand in &candidates {
-        if cand.exists() {
-            return Some(cand.clone());
-        }
+    if let Some(existing) = candidates.into_iter().find(|p| p.exists()) {
+        return Some(existing);
     }
     Some(base.join(DIR_GOOGLE).join(DIR_CHROME))
 }
@@ -162,10 +160,8 @@ pub fn resolve_windows_user_data(local_app: &Path, exe_name: &str) -> Option<Pat
         local_app.join(DIR_BRAVE_SOFTWARE).join(DIR_BRAVE_BROWSER).join(DIR_USER_DATA),
         local_app.join(DIR_CHROMIUM).join(DIR_USER_DATA),
     ];
-    for cand in &candidates {
-        if cand.exists() {
-            return Some(cand.clone());
-        }
+    if let Some(existing) = candidates.into_iter().find(|p| p.exists()) {
+        return Some(existing);
     }
     Some(local_app.join(DIR_GOOGLE).join(DIR_CHROME).join(DIR_USER_DATA))
 }
@@ -521,6 +517,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         "platform": fp.platform,
         "navPlatform": fp.nav_platform,
         "architecture": fp.architecture,
+        "devicePixelRatio": fp.device_pixel_ratio,
     });
 
     let raw_inject = include_str!("../../../src/assets/cdp/inject.js");

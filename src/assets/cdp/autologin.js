@@ -247,7 +247,9 @@
     try {
       input.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true, data: val }));
     } catch (_) {}
-    const proto = window.HTMLInputElement ? window.HTMLInputElement.prototype : null;
+    const proto = (typeof HTMLTextAreaElement !== 'undefined' && input instanceof HTMLTextAreaElement)
+      ? HTMLTextAreaElement.prototype
+      : (window.HTMLInputElement ? window.HTMLInputElement.prototype : null);
     const setter = proto ? Object.getOwnPropertyDescriptor(proto, 'value')?.set : null;
     if (setter) {
       setter.call(input, val);

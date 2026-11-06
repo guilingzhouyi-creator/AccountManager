@@ -88,7 +88,11 @@ fn default_architecture() -> String {
     "x86".to_string()
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+fn default_device_pixel_ratio() -> f32 {
+    1.0
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct FingerprintConfig {
     pub profile_code: String,
     pub webgl_vendor: String,
@@ -112,6 +116,8 @@ pub struct FingerprintConfig {
     pub nav_platform: String,
     #[serde(default = "default_architecture")]
     pub architecture: String,
+    #[serde(default = "default_device_pixel_ratio")]
+    pub device_pixel_ratio: f32,
 }
 
 /// 生成指定账号的默认硬件指纹配置（根据当前宿主操作系统自动对齐）
@@ -197,6 +203,16 @@ pub fn generate_fingerprint_config_for_os(
         account_id.to_uppercase()
     };
 
+    let device_pixel_ratio = if is_macos {
+        2.0
+    } else if scr_w >= 3840 {
+        1.5
+    } else if scr_w >= 2560 {
+        1.25
+    } else {
+        1.0
+    };
+
     FingerprintConfig {
         profile_code: format!("FP-{code_suffix}"),
         webgl_vendor: vendor.to_string(),
@@ -217,6 +233,7 @@ pub fn generate_fingerprint_config_for_os(
         platform,
         nav_platform,
         architecture,
+        device_pixel_ratio,
     }
 }
 
@@ -241,6 +258,7 @@ mod tests {
         let fp3 = generate_fingerprint_config("102", "beta@gmail.com", None, None, false, "salt1");
         assert_ne!(fp1.profile_code, fp3.profile_code);
         assert!(fp1.canvas_seed != fp3.canvas_seed || fp1.audio_seed != fp3.audio_seed);
+        assert!(fp1.device_pixel_ratio >= 1.0);
     }
 
     #[test]
@@ -256,6 +274,7 @@ mod tests {
         );
         assert_eq!(fp_mac.platform, "macOS");
         assert_eq!(fp_mac.nav_platform, "MacIntel");
+        assert_eq!(fp_mac.device_pixel_ratio, 2.0);
         assert!(fp_mac.user_agent.contains("Macintosh; Intel Mac OS X 10_15_7"));
         assert!(!fp_mac.user_agent.contains("Windows NT"));
         assert!(fp_mac.webgl_vendor.contains("Apple") || fp_mac.webgl_vendor.contains("Intel"));

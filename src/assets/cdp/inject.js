@@ -16,6 +16,7 @@
     platform: "Windows",
     navPlatform: "Win32",
     architecture: "x86",
+    devicePixelRatio: 1.0,
   };
 
   try {
@@ -126,6 +127,26 @@
     defineNavGetter('webdriver', () => false);
     defineNavGetter('platform', () => targetNavPlatform);
 
+    const isMac = targetPlatform === 'macOS';
+    const targetDpr = typeof CFG.devicePixelRatio === 'number'
+      ? CFG.devicePixelRatio
+      : (isMac ? 2.0 : 1.0);
+
+    if (typeof window !== 'undefined') {
+      try {
+        const dprGetter = makeGetter('devicePixelRatio', () => targetDpr);
+        const winProto = Object.getPrototypeOf(window) || window;
+        try { delete window.devicePixelRatio; } catch (_) {}
+        try { delete winProto.devicePixelRatio; } catch (_) {}
+        Object.defineProperty(winProto, 'devicePixelRatio', {
+          get: dprGetter,
+          set: undefined,
+          enumerable: true,
+          configurable: true,
+        });
+      } catch (_) {}
+    }
+
     const screenProto = (typeof screen !== 'undefined' &&
       (Object.getPrototypeOf(screen) ||
         (typeof Screen !== 'undefined' && Screen.prototype))) ||
@@ -157,11 +178,15 @@
       }
     };
 
+    const availTopOffset = isMac ? 25 : 0;
+    const availHeightOffset = isMac ? 25 : 40;
     if (typeof window !== 'undefined' && window.screen) {
       defineScreenGetter('width', () => CFG.screenW);
       defineScreenGetter('height', () => CFG.screenH);
       defineScreenGetter('availWidth', () => CFG.screenW);
-      defineScreenGetter('availHeight', () => CFG.screenH - 40);
+      defineScreenGetter('availHeight', () => CFG.screenH - availHeightOffset);
+      defineScreenGetter('availTop', () => availTopOffset);
+      defineScreenGetter('availLeft', () => 0);
       defineScreenGetter('colorDepth', () => 24);
       defineScreenGetter('pixelDepth', () => 24);
     }
@@ -197,6 +222,17 @@
             return list.concat(['WEBGL_debug_renderer_info']);
           }
           return list;
+        });
+      }
+
+      if (proto.readPixels) {
+        const origReadPixels = proto.readPixels;
+        proto.readPixels = makeMethod('readPixels', origReadPixels, function(x, y, w, h, format, type, pixels) {
+          origReadPixels.apply(this, arguments);
+          if (pixels && pixels.length >= 4) {
+            const shift = (CFG.canvasSeed % 3) + 1;
+            pixels[0] = (pixels[0] + shift) & 255;
+          }
         });
       }
     };
@@ -263,6 +299,24 @@
           );
         }
       }
+
+      if (typeof OffscreenCanvasRenderingContext2D !== 'undefined' &&
+          OffscreenCanvasRenderingContext2D.prototype.getImageData) {
+        const origOffscreenGetImageData = OffscreenCanvasRenderingContext2D.prototype.getImageData;
+        OffscreenCanvasRenderingContext2D.prototype.getImageData = makeMethod(
+          'getImageData',
+          origOffscreenGetImageData,
+          function(x, y, w, h) {
+            const imgData = origOffscreenGetImageData.apply(this, arguments);
+            if (imgData && imgData.data && imgData.data.length >= 16) {
+              const delta = (CFG.canvasSeed % 3) + 1;
+              const idx = (CFG.canvasSeed % 12);
+              imgData.data[idx] = (imgData.data[idx] + delta) & 255;
+            }
+            return imgData;
+          }
+        );
+      }
     }
 
     // 4. AudioContext 噪点防护与幂等性保障
@@ -282,6 +336,37 @@
           return data;
         }
       );
+    }
+
+    if (typeof AnalyserNode !== 'undefined') {
+      if (AnalyserNode.prototype.getFloatFrequencyData) {
+        const origGetFloat = AnalyserNode.prototype.getFloatFrequencyData;
+        AnalyserNode.prototype.getFloatFrequencyData = makeMethod(
+          'getFloatFrequencyData',
+          origGetFloat,
+          function(array) {
+            origGetFloat.apply(this, arguments);
+            if (array && array.length > 0) {
+              const delta = ((CFG.audioSeed % 13) + 1) * 1e-4;
+              array[0] = array[0] + delta;
+            }
+          }
+        );
+      }
+      if (AnalyserNode.prototype.getByteFrequencyData) {
+        const origGetByte = AnalyserNode.prototype.getByteFrequencyData;
+        AnalyserNode.prototype.getByteFrequencyData = makeMethod(
+          'getByteFrequencyData',
+          origGetByte,
+          function(array) {
+            origGetByte.apply(this, arguments);
+            if (array && array.length > 0) {
+              const shift = (CFG.audioSeed % 3) + 1;
+              array[0] = (array[0] + shift) & 255;
+            }
+          }
+        );
+      }
     }
 
     // 5. WebRTC 深度防泄漏拦截（杜绝真实物理公网 IP 与局域网 IP 被 STUN/SDP 探测穿透）

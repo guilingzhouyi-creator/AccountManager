@@ -134,6 +134,38 @@ test('inject.js stealth hardening and prototype protection', () => {
       getParameter(param) { return 'mock'; }
       getExtension(name) { return null; }
       getSupportedExtensions() { return ['OES_texture_float']; }
+      readPixels(_x, _y, _w, _h, _fmt, _type, pixels) {
+        pixels.set([10, 20, 30, 40]);
+      }
+    }
+
+    class MockOffscreenCanvasRenderingContext2D {
+      constructor() {
+        this._data = new Uint8Array(32);
+      }
+      getImageData(_x, _y, _w, _h) {
+        return { data: this._data };
+      }
+    }
+    class MockOffscreenCanvas {
+      constructor() {
+        this._ctx = new MockOffscreenCanvasRenderingContext2D();
+      }
+      getContext(_type) {
+        return this._ctx;
+      }
+      convertToBlob() {
+        return Promise.resolve({ size: 32 });
+      }
+    }
+
+    class MockAnalyserNode {
+      getFloatFrequencyData(array) {
+        array.set([-50.0, -60.0, -70.0]);
+      }
+      getByteFrequencyData(array) {
+        array.set([128, 140, 160]);
+      }
     }
 
     class MockPluginArray {
@@ -198,6 +230,9 @@ test('inject.js stealth hardening and prototype protection', () => {
     globalThis.PermissionStatus = MockPermissionStatus;
     globalThis.GPUAdapterInfo = MockGPUAdapterInfo;
     globalThis.BatteryManager = MockBatteryManager;
+    globalThis.OffscreenCanvasRenderingContext2D = MockOffscreenCanvasRenderingContext2D;
+    globalThis.OffscreenCanvas = MockOffscreenCanvas;
+    globalThis.AnalyserNode = MockAnalyserNode;
   `, sandbox);
 
   // Execute inject.js inside the isolated VM
@@ -601,6 +636,39 @@ test('inject.js stealth hardening and prototype protection', () => {
     assert.equal(battery.level, 1.0, 'Desktop PC battery must report level: 1.0');
     assert.equal(battery.chargingTime, 0, 'Desktop PC battery chargingTime must be 0');
   });
+
+  // 26. Assert WebGL readPixels noise injection & native code disguise
+  const readPixelsBuf = new Uint8Array(4);
+  gl.readPixels(0, 0, 1, 1, 6408, 5121, readPixelsBuf);
+  assert.notEqual(readPixelsBuf[0], 10, 'WebGL readPixels must apply deterministic noise');
+  assert.match(
+    gl.readPixels.toString(),
+    /function readPixels\(\)\s*\{\s*\[native code\]\s*\}/
+  );
+
+  // 27. Assert OffscreenCanvas getImageData noise & native code disguise
+  const offCanvasCtx = new vmGlobal.OffscreenCanvasRenderingContext2D();
+  const offData = offCanvasCtx.getImageData(0, 0, 1, 1);
+  const origFirstByte = new Uint8Array(32)[0];
+  assert.notEqual(offData.data[0], origFirstByte, 'OffscreenCanvas getImageData must be poisoned');
+  assert.match(
+    offCanvasCtx.getImageData.toString(),
+    /function getImageData\(\)\s*\{\s*\[native code\]\s*\}/
+  );
+
+  // 28. Assert AnalyserNode frequency data noise & native code disguise
+  const analyser = new vmGlobal.AnalyserNode();
+  const freqBuf = new Float32Array(3);
+  analyser.getFloatFrequencyData(freqBuf);
+  assert.notEqual(freqBuf[0], -50.0, 'AnalyserNode getFloatFrequencyData must be poisoned');
+  assert.match(
+    analyser.getFloatFrequencyData.toString(),
+    /function getFloatFrequencyData\(\)\s*\{\s*\[native code\]\s*\}/
+  );
+
+  // 29. Assert default screen geometry & devicePixelRatio
+  assert.equal(vmGlobal.window.devicePixelRatio, 1.0, 'Default Windows devicePixelRatio should be 1.0');
+  assert.equal(vmGlobal.screen.availTop, 0, 'Windows screen.availTop must be 0');
 });
 
 test('inject.js macOS profile alignment and Metal WebGPU spoofing', () => {
@@ -657,9 +725,13 @@ test('inject.js macOS profile alignment and Metal WebGPU spoofing', () => {
       }
     }
 
+    class MockScreen {}
+
     MockNavigator.prototype.gpu = new MockGPU();
     globalThis.Navigator = MockNavigator;
     globalThis.navigator = new MockNavigator();
+    globalThis.Screen = MockScreen;
+    globalThis.screen = new MockScreen();
     globalThis.GPUAdapterInfo = MockGPUAdapterInfo;
 
     window.__KV_FP_CONFIG = {
@@ -727,4 +799,9 @@ test('inject.js macOS profile alignment and Metal WebGPU spoofing', () => {
       );
     });
   });
+
+  // Assert macOS Retina screen geometry & devicePixelRatio
+  assert.equal(vmGlobal.window.devicePixelRatio, 2.0, 'macOS devicePixelRatio must be 2.0');
+  assert.equal(vmGlobal.screen.availTop, 25, 'macOS screen.availTop must be 25 (menu bar)');
+  assert.equal(vmGlobal.screen.availHeight, 1440 - 25, 'macOS screen.availHeight must be screenH - 25');
 });

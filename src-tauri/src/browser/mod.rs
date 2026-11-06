@@ -9,9 +9,11 @@
 //!   - Coordinate browser detection, hardware fingerprinting, geolocation, and process launching.
 //!   - Re-export unified browser interface to maintain complete backward compatibility.
 //! Exit Semantics & Design Rationale:
-//!   - Modularized into submodules (detector, fingerprint, geo, launcher) for decoupled maintenance.
+//!   - Modularized into submodules (detector, fingerprint, geo, launcher)
+//!     for decoupled maintenance.
 //!   - Agent Quick Reference:
-//!     - Primary functions: `launch_account_browser()`, `find_chromium_executable()`, `generate_fingerprint_config()`
+//!     - Primary functions: `launch_account_browser()`, `find_chromium_executable()`,
+//!       and `generate_fingerprint_config()`
 
 pub mod detector;
 pub mod fingerprint;
