@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Git Hook: commit-msg
+# Role: Commit Message Structure & Conventional Semantics Validator
+# ==============================================================================
+
+MSG_FILE="$1"
+if [ ! -f "$MSG_FILE" ]; then
+  exit 0
+fi
+
+MSG_CONTENT=$(grep -v '^#' "$MSG_FILE" | tr '\n' ' ' | sed 's/[[:space:]]*$//')
+
+# Skip merge commits or empty messages
+if [[ "$MSG_CONTENT" =~ ^Merge ]] || [ -z "$MSG_CONTENT" ]; then
+  exit 0
+fi
+
+# Validate Conventional Commits pattern
+PATTERN="^(feat|fix|refactor|test|chore|docs|style|perf|ci)(\([a-zA-Z0-9_-]+\))?: .+"
+if [[ ! "$MSG_CONTENT" =~ $PATTERN ]]; then
+  echo "✖ [BLOCK] 提交信息不符合 Conventional Commits 规范！"
+  echo "  格式要求: <type>(<scope>): <subject>"
+  echo "  可选类型: feat, fix, refactor, test, chore, docs, style, perf, ci"
+  echo "  当前输入: \"$MSG_CONTENT\""
+  exit 1
+fi
+
+exit 0

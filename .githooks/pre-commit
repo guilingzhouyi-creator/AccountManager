@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Git Hook: pre-commit
+# Role: Local Quality Gatekeeper before commit creation
+# ==============================================================================
+
+if [ -n "$BYPASS_GATE" ]; then
+  echo "⚠️ [pre-commit] BYPASS_GATE set. Skipping pre-commit gate."
+  exit 0
+fi
+
+echo "================================================================="
+echo "🔒 执行提交前本地质量门禁 (pre-commit quality gate)..."
+echo "================================================================="
+
+# 1. Frontend & TypeScript unit tests
+echo "🧪 [1/3] 运行前端与算法单元测试 (npm test)..."
+npm test || {
+  echo "✖ [BLOCK] 前端单元测试失败，已拦截提交！"
+  exit 1
+}
+
+# 2. Rust core security tests
+echo "🦀 [2/3] 运行 Rust 核心引擎安全与加密测试 (cargo test)..."
+cargo test --no-default-features --manifest-path src-tauri/Cargo.toml -- --quiet || {
+  echo "✖ [BLOCK] Rust 单元测试失败，已拦截提交！"
+  exit 1
+}
+
+# 3. Version overlap check
+echo "🏷️ [3/3] 校验版本号产物重叠状态..."
+node scripts/version-tracker.mjs check || {
+  echo "⚠️ [WARN] 版本号检查出现提示"
+}
+
+echo "✔ [PASS] 本地提交前门禁全部通过！"
+exit 0

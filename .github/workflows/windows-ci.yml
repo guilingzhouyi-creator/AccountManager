@@ -1,0 +1,61 @@
+name: Windows Build & Test CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  test-and-build-windows:
+    name: Windows Quality Gate & Platform Verification
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Codebase
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js (v22 for native TypeScript strip-types)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Setup Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Install Frontend Dependencies
+        run: npm install
+
+      - name: Checkout Auto Review Engine (Optional / Non-blocking)
+        continue-on-error: true
+        run: |
+          git clone --depth 1 https://github.com/guilingzhouyi-creator/vscode-extensions.git ../vscode-extensions
+          cd ../vscode-extensions/auto-refactor
+          npm install
+          npm run build
+        shell: bash
+
+      - name: Run Auto Review Quality Gate
+        continue-on-error: true
+        run: npm run review:gate
+
+      - name: Run Frontend & Unit Tests
+        run: npm test
+
+      - name: Run Rust Core Tests on Real Windows
+        run: cargo test --no-default-features --manifest-path src-tauri/Cargo.toml
+
+      - name: Test Platform Slicing Engine
+        run: npm run slice:all
+
+      - name: Test Sliced Windows Source Package
+        run: cargo check --no-default-features --manifest-path dist-packages/source-windows/src-tauri/Cargo.toml
+
+      - name: Build Frontend Production Assets
+        run: npm run build
+
+      - name: Check Version Ledger Consistency
+        run: npm run version:check -- --strict

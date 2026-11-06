@@ -1,7 +1,7 @@
 {
   "name": "google-account-manager-ui",
   "private": true,
-  "version": "0.1.7",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -26,6 +26,9 @@
     "version:bump:minor": "node scripts/version-tracker.mjs bump minor",
     "version:bump:major": "node scripts/version-tracker.mjs bump major",
     "version:status": "node scripts/version-tracker.mjs status",
+    "audit": "powershell -ExecutionPolicy Bypass -File scripts/audit-all.ps1",
+    "hooks:install": "powershell -ExecutionPolicy Bypass -File scripts/install-hooks.ps1",
+    "release": "node scripts/release-orchestrator.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

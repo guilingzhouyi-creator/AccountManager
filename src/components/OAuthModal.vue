@@ -9,11 +9,33 @@
             <p class="subtitle">三层隔离联动风控 · 独立硬件指纹 · 专享出口 IP</p>
           </div>
         </div>
+
+        <!-- 绿框: 模糊搜索输入区 -->
+        <div class="header-search-bar">
+          <span class="search-icon">🔍</span>
+          <input
+            v-model="searchQuery"
+            type="text"
+            class="header-search-input"
+            placeholder="模糊搜索账号 / 别名 / 节点 / 备注..."
+            @keydown.stop
+          />
+          <button
+            v-if="searchQuery"
+            type="button"
+            class="clear-search-btn"
+            title="清空搜索"
+            @click="searchQuery = ''"
+          >
+            ×
+          </button>
+        </div>
+
         <button class="close-btn" @click="handleClose">×</button>
       </div>
 
       <div class="modal-body">
-        <!-- 待接管认证请求详情卡片 -->
+        <!-- 白框: 待接管认证请求详情卡片 (等比例缩小20%) -->
         <div class="oauth-info-card">
           <div class="info-tag">🎯 捕获到来自 Agy Studio 的授权请求</div>
           <div class="oauth-url mono" :title="oauthUrl">
@@ -23,7 +45,11 @@
 
         <div class="section-title">
           <div class="title-meta">
-            <span class="main-title">请选择用于授权的隔离账号 (共 {{ eligibleAccounts.length }} 个)</span>
+            <span class="main-title">
+              请选择用于授权的隔离账号 (共 {{ eligibleAccounts.length }} 个<template
+                v-if="searchQuery"
+              >，匹配 {{ displayAccounts.length }} 个</template>)
+            </span>
             <span class="sub-hint">选择后将启动独立 Profile 沙箱，与主机浏览器完全隔离</span>
           </div>
 
@@ -56,7 +82,7 @@
           </div>
         </div>
 
-        <!-- 账号列表单选 -->
+        <!-- 中间账号列表: 紧凑化以容纳更多行号预览 -->
         <div class="accounts-scroll">
           <div
             v-for="acc in displayAccounts"
@@ -72,17 +98,23 @@
               <div class="acc-main-row">
                 <span class="acc-email font-medium">{{ acc.account_email }}</span>
                 <span v-if="acc.account_name" class="acc-name">({{ acc.account_name }})</span>
-                
+
                 <!-- OAuth 认证状态指示徽章 -->
                 <span
                   class="badge-oauth"
                   :class="acc.oauth_authorized ? 'authed' : 'unauth'"
-                  :title="acc.oauth_authorized ? '该账号已完成 Agy OAuth 认证' : '该账号尚未进行 Agy OAuth 认证'"
+                  :title="acc.oauth_authorized ? '已完成 Agy OAuth 认证' : '尚未进行 Agy OAuth 认证'"
                 >
                   {{ acc.oauth_authorized ? '🛡️ 已完成 OAuth' : '⚪ 待认证' }}
                 </span>
 
-                <span v-if="acc.node_locked" class="badge-locked" title="该账号已锁定专属出口节点">🔒 节点锁</span>
+                <span
+                  v-if="acc.node_locked"
+                  class="badge-locked"
+                  title="该账号已锁定专属出口节点"
+                >
+                  🔒 节点锁
+                </span>
               </div>
 
               <div class="acc-proxy-row">
@@ -100,70 +132,52 @@
           </div>
 
           <div v-if="displayAccounts.length === 0" class="empty-hint">
-            <span v-if="filterTab === 'unauth'">🎉 所有 Google 账号均已完成 OAuth 认证！</span>
-            <span v-else-if="filterTab === 'authed'">暂无已完成 OAuth 认证的账号，请切换到待认证账号。</span>
+            <span v-if="searchQuery">🔍 未找到与 "{{ searchQuery }}" 匹配的隔离账号。</span>
+            <span v-else-if="filterTab === 'unauth'">🎉 所有 Google 账号均已完成 OAuth 认证！</span>
+            <span v-else-if="filterTab === 'authed'">暂无已完成 OAuth 认证账号，请切换到待认证。</span>
             <span v-else>保险箱中暂无 Google 账号，请先在主界面添加账号。</span>
           </div>
         </div>
 
-        <!-- 出口节点调整与 GeoIP 对齐预览 -->
-        <div v-if="selectedAccount" class="node-control-card">
-          <div class="node-control-header">
-            <span class="ctrl-title">🌐 出口 IP 节点调配与 GeoIP 对齐</span>
-            <span class="proxy-source mono">{{ currentProxyUrl }}</span>
+        <!-- 黄框缩小至蓝框区域: 出口节点调配与 GeoIP 对齐紧凑内联条 -->
+        <div v-if="selectedAccount" class="node-control-compact">
+          <div class="compact-left">
+            <div class="ctrl-row">
+              <span class="ctrl-title">🌐 出口节点:</span>
+              <select
+                v-model="activeNode"
+                class="node-dropdown"
+                :disabled="selectedAccount.node_locked"
+              >
+                <option
+                  v-if="activeNode && !availableNodes.some(n => n.name === activeNode)"
+                  :value="activeNode"
+                >
+                  {{ activeNode }} (当前绑定)
+                </option>
+                <option v-for="node in availableNodes" :key="node.name" :value="node.name">
+                  [{{ node.region }}] {{ node.name }}
+                </option>
+              </select>
+              <span
+                v-if="selectedAccount.node_locked"
+                class="node-lock-hint"
+                title="如需修改请在主看板解除节点锁"
+              >
+                🔒 已锁定
+              </span>
+              <span class="proxy-source mono" :title="currentProxyUrl">{{ currentProxyUrl }}</span>
+            </div>
           </div>
 
-          <div class="node-select-row">
-            <label class="ctrl-label">出口节点:</label>
-            <select v-model="activeNode" class="node-dropdown" :disabled="selectedAccount.node_locked">
-              <option v-if="activeNode && !availableNodes.some(n => n.name === activeNode)" :value="activeNode">
-                {{ activeNode }} (当前绑定)
-              </option>
-              <option v-for="node in availableNodes" :key="node.name" :value="node.name">
-                [{{ node.region }}] {{ node.name }}
-              </option>
-            </select>
-            <span v-if="selectedAccount.node_locked" class="node-lock-hint" title="如需修改请在主看板解除节点锁">🔒 已锁定</span>
-          </div>
-
-          <div class="geo-preview">
-            <div class="geo-item">
-              <span class="geo-label">匹配时区:</span>
-              <span class="geo-val mono">{{ geoInfo.timezone }}</span>
-            </div>
-            <div class="geo-item">
-              <span class="geo-label">匹配语言:</span>
-              <span class="geo-val mono">{{ geoInfo.lang }}</span>
-            </div>
-            <div class="geo-item">
-              <span class="geo-label">回环穿透:</span>
-              <span class="geo-val green">127.0.0.1 直连</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- 当前分配的网络安全策略说明 -->
-        <div class="security-grid">
-          <div class="sec-item">
-            <span class="sec-icon">🔒</span>
-            <div>
-              <div class="sec-title">指纹物理隔离</div>
-              <div class="sec-desc">独占 UserData 目录与硬件噪点</div>
-            </div>
-          </div>
-          <div class="sec-item">
-            <span class="sec-icon">🛡️</span>
-            <div>
-              <div class="sec-title">网络防泄漏</div>
-              <div class="sec-desc">WebRTC 穿透阻断 + 远端 DNS</div>
-            </div>
-          </div>
-          <div class="sec-item">
-            <span class="sec-icon">⚡</span>
-            <div>
-              <div class="sec-title">回环穿透保障</div>
-              <div class="sec-desc">直连 127.0.0.1 确保 Agy 回调秒达</div>
-            </div>
+          <div class="geo-preview-compact">
+            <span class="geo-tag" :title="'匹配时区: ' + geoInfo.timezone">
+              🕒 {{ geoInfo.timezone }}
+            </span>
+            <span class="geo-tag" :title="'匹配语言: ' + geoInfo.lang">
+              🌐 {{ geoInfo.lang }}
+            </span>
+            <span class="geo-tag green" title="本地 OAuth 回调直连穿透">⚡ 127.0.0.1 直连</span>
           </div>
         </div>
       </div>
@@ -199,6 +213,7 @@ const emit = defineEmits<{
 }>();
 
 const selectedAccountId = ref<string>('');
+const searchQuery = ref<string>('');
 const isLaunching = ref(false);
 const availableNodes = ref<ProxyNode[]>([]);
 const defaultAllocatedUrl = ref('http://127.0.0.1:8329');
@@ -220,13 +235,31 @@ const unauthCount = computed(() => {
   return eligibleAccounts.value.filter((a) => !a.oauth_authorized).length;
 });
 
-// 账号列表渲染：按筛选过滤，并对待认证账号优先置顶排列
+// 账号列表渲染：按筛选和模糊搜索过滤，并对待认证账号优先置顶排列
 const displayAccounts = computed(() => {
   let list = eligibleAccounts.value;
   if (filterTab.value === 'unauth') {
     list = list.filter((a) => !a.oauth_authorized);
   } else if (filterTab.value === 'authed') {
     list = list.filter((a) => Boolean(a.oauth_authorized));
+  }
+
+  const query = searchQuery.value.trim().toLowerCase();
+  if (query) {
+    list = list.filter((a) => {
+      const email = (a.account_email || '').toLowerCase();
+      const name = (a.account_name || '').toLowerCase();
+      const group = (a.group || '').toLowerCase();
+      const proxy = (a.proxy_node || a.proxy_url || '').toLowerCase();
+      const notes = (a.notes || '').toLowerCase();
+      return (
+        email.includes(query) ||
+        name.includes(query) ||
+        group.includes(query) ||
+        proxy.includes(query) ||
+        notes.includes(query)
+      );
+    });
   }
 
   // 待认证账号优先置顶展示
@@ -256,13 +289,29 @@ const geoInfo = computed(() => {
   const n = (activeNode.value || '').toLowerCase();
   if (n.includes('hk') || n.includes('hong') || n.includes('港')) {
     return { timezone: 'Asia/Hong_Kong', lang: 'zh-HK,zh;q=0.9,en;q=0.8' };
-  } else if (n.includes('jp') || n.includes('japan') || n.includes('东京') || n.includes('大阪') || n.includes('日')) {
+  } else if (
+    n.includes('jp') ||
+    n.includes('japan') ||
+    n.includes('东京') ||
+    n.includes('大阪') ||
+    n.includes('日')
+  ) {
     return { timezone: 'Asia/Tokyo', lang: 'ja-JP,ja;q=0.9,en;q=0.8' };
-  } else if (n.includes('sg') || n.includes('singapore') || n.includes('狮城') || n.includes('新')) {
+  } else if (
+    n.includes('sg') ||
+    n.includes('singapore') ||
+    n.includes('狮城') ||
+    n.includes('新')
+  ) {
     return { timezone: 'Asia/Singapore', lang: 'en-SG,en;q=0.9,zh-CN;q=0.8' };
   } else if (n.includes('tw') || n.includes('taiwan') || n.includes('台')) {
     return { timezone: 'Asia/Taipei', lang: 'zh-TW,zh;q=0.9,en;q=0.8' };
-  } else if (n.includes('uk') || n.includes('london') || n.includes('britain') || n.includes('英')) {
+  } else if (
+    n.includes('uk') ||
+    n.includes('london') ||
+    n.includes('britain') ||
+    n.includes('英')
+  ) {
     return { timezone: 'Europe/London', lang: 'en-GB,en;q=0.9' };
   }
   return { timezone: 'America/Los_Angeles (US)', lang: 'en-US,en;q=0.9' };
@@ -288,6 +337,13 @@ watch(selectedAccount, (acc) => {
     }
   }
 }, { immediate: true });
+
+// 搜索结果过滤变动时自动跟随选中有效项
+watch(displayAccounts, (newList) => {
+  if (newList.length > 0 && !newList.some((a) => a.id === selectedAccountId.value)) {
+    selectedAccountId.value = newList[0].id;
+  }
+});
 
 function handleKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape') {
@@ -381,14 +437,14 @@ async function confirmLaunch() {
   align-items: center;
   justify-content: center;
   z-index: 99999;
-  padding: 20px;
+  padding: 16px;
   box-sizing: border-box;
 }
 
 .modal-card {
   width: 988px;
   max-width: 96vw;
-  max-height: 92vh;
+  max-height: 94vh;
   background: #181825;
   border: 1px solid rgba(51, 65, 85, 0.7);
   border-radius: 18px;
@@ -400,75 +456,132 @@ async function confirmLaunch() {
 
 .modal-header {
   flex-shrink: 0;
-  padding: 28px 36px;
+  padding: 18px 28px;
   border-bottom: 1px solid #313244;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 16px;
 }
 
 .header-left {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
+  flex-shrink: 0;
 }
 
 .header-icon {
-  font-size: 40px;
+  font-size: 32px;
 }
 
 .modal-header h3 {
-  font-size: 25px;
+  font-size: 20px;
   font-weight: 700;
   color: #cdd6f4;
   margin: 0;
 }
 
 .subtitle {
-  font-size: 15px;
+  font-size: 13px;
   color: #a6adc8;
-  margin: 4px 0 0;
+  margin: 2px 0 0;
+}
+
+/* 绿框: 顶部模糊搜索框 */
+.header-search-bar {
+  flex: 1;
+  max-width: 320px;
+  display: flex;
+  align-items: center;
+  background: #11111b;
+  border: 1px solid #45475a;
+  border-radius: 10px;
+  padding: 6px 12px;
+  gap: 8px;
+  transition: all 0.2s ease;
+}
+
+.header-search-bar:focus-within {
+  border-color: #89b4fa;
+  box-shadow: 0 0 0 2px rgba(137, 180, 250, 0.2);
+  background: #181825;
+}
+
+.search-icon {
+  font-size: 14px;
+  color: #6c7086;
+}
+
+.header-search-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #cdd6f4;
+  font-size: 13.5px;
+}
+
+.header-search-input::placeholder {
+  color: #6c7086;
+}
+
+.clear-search-btn {
+  background: transparent;
+  border: none;
+  color: #6c7086;
+  font-size: 16px;
+  cursor: pointer;
+  line-height: 1;
+  padding: 0;
+}
+
+.clear-search-btn:hover {
+  color: #f38ba8;
 }
 
 .close-btn {
   background: transparent;
   border: none;
   color: #6c7086;
-  font-size: 32px;
+  font-size: 28px;
   cursor: pointer;
   line-height: 1;
 }
+
 .close-btn:hover {
   color: #f38ba8;
 }
 
 .modal-body {
-  padding: 24px 36px;
+  padding: 16px 28px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 12px;
   overflow-y: auto;
   flex: 1;
 }
 
+/* 白框: 等比例缩小 20% 的认证请求信息卡片 */
 .oauth-info-card {
   background: #11111b;
   border: 1px solid #313244;
-  border-radius: 14px;
-  padding: 16px 22px;
+  border-radius: 10px;
+  padding: 10px 16px;
 }
 
 .info-tag {
-  font-size: 15px;
+  font-size: 12px;
   font-weight: 600;
   color: #89b4fa;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 
 .oauth-url {
-  font-size: 14.5px;
+  font-size: 11.5px;
   color: #a6adc8;
   word-break: break-all;
+  line-height: 1.35;
 }
 
 .section-title {
@@ -482,17 +595,17 @@ async function confirmLaunch() {
 .title-meta {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 
 .main-title {
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 700;
   color: #cdd6f4;
 }
 
 .sub-hint {
-  font-size: 14px;
+  font-size: 12.5px;
   font-weight: normal;
   color: #6c7086;
 }
@@ -500,10 +613,10 @@ async function confirmLaunch() {
 .modal-filter-tabs {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   background: rgba(0, 0, 0, 0.25);
-  padding: 4px 8px;
-  border-radius: 10px;
+  padding: 3px 6px;
+  border-radius: 8px;
   border: 1px solid #313244;
 }
 
@@ -511,9 +624,9 @@ async function confirmLaunch() {
   background: none;
   border: 1px solid transparent;
   color: #a6adc8;
-  font-size: 14px;
-  padding: 6px 14px;
-  border-radius: 8px;
+  font-size: 12.5px;
+  padding: 4px 10px;
+  border-radius: 6px;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -541,23 +654,24 @@ async function confirmLaunch() {
   color: #34d399;
 }
 
+/* 账号列表: 扩容高度与紧凑化，容纳多行号预览 */
 .accounts-scroll {
-  max-height: 350px;
+  max-height: 480px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 6px;
   padding-right: 6px;
 }
 
 .account-option {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 15px 20px;
+  gap: 12px;
+  padding: 9px 14px;
   background: #1e1e2e;
   border: 1px solid #313244;
-  border-radius: 12px;
+  border-radius: 10px;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -573,8 +687,8 @@ async function confirmLaunch() {
 }
 
 .radio-circle {
-  width: 24px;
-  height: 24px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   border: 2px solid #585b70;
   display: flex;
@@ -588,8 +702,8 @@ async function confirmLaunch() {
 }
 
 .radio-dot {
-  width: 12px;
-  height: 12px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: #89b4fa;
 }
@@ -598,30 +712,30 @@ async function confirmLaunch() {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 3px;
 }
 
 .acc-main-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
 .acc-email {
-  font-size: 17px;
+  font-size: 14.5px;
   color: #cdd6f4;
 }
 
 .acc-name {
-  font-size: 15px;
+  font-size: 13px;
   color: #a6adc8;
 }
 
 .badge-oauth {
-  font-size: 13px;
-  padding: 3px 10px;
-  border-radius: 6px;
+  font-size: 11.5px;
+  padding: 2px 7px;
+  border-radius: 5px;
   font-weight: 600;
   letter-spacing: 0.2px;
 }
@@ -639,23 +753,23 @@ async function confirmLaunch() {
 }
 
 .badge-locked {
-  font-size: 13px;
-  padding: 3px 9px;
+  font-size: 11.5px;
+  padding: 2px 6px;
   background: rgba(249, 226, 175, 0.15);
   color: #f9e2af;
-  border-radius: 6px;
+  border-radius: 5px;
 }
 
 .acc-proxy-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .proxy-badge {
-  font-size: 13.5px;
-  border-radius: 6px;
-  padding: 3px 10px;
+  font-size: 12px;
+  border-radius: 5px;
+  padding: 2px 8px;
 }
 
 .proxy-badge.has-proxy {
@@ -668,171 +782,138 @@ async function confirmLaunch() {
   color: #cba6f7;
 }
 
-.node-control-card {
+.empty-hint {
+  padding: 28px 20px;
+  text-align: center;
+  color: #a6adc8;
+  font-size: 13.5px;
+}
+
+/* 黄框缩小至蓝框: 出口节点紧凑条 */
+.node-control-compact {
   background: #11111b;
   border: 1px solid #313244;
-  border-radius: 14px;
-  padding: 18px 22px;
+  border-radius: 10px;
+  padding: 8px 14px;
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.compact-left {
+  display: flex;
+  align-items: center;
   gap: 12px;
 }
 
-.node-control-header {
+.ctrl-row {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .ctrl-title {
-  font-size: 16px;
+  font-size: 13px;
   font-weight: 600;
   color: #89b4fa;
-}
-
-.proxy-source {
-  font-size: 14px;
-  color: #6c7086;
-}
-
-.node-select-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.ctrl-label {
-  font-size: 15px;
-  color: #a6adc8;
   white-space: nowrap;
 }
 
 .node-dropdown {
-  flex: 1;
   background: #1e1e2e;
   border: 1px solid #45475a;
   color: #cdd6f4;
-  padding: 8px 14px;
-  border-radius: 8px;
-  font-size: 15px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 12.5px;
   outline: none;
+  max-width: 260px;
 }
 
 .node-lock-hint {
-  font-size: 14px;
+  font-size: 12px;
   color: #f9e2af;
   white-space: nowrap;
 }
 
-.geo-preview {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: rgba(255, 255, 255, 0.03);
-  padding: 10px 16px;
-  border-radius: 8px;
-  font-size: 14px;
-}
-
-.geo-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.geo-label {
+.proxy-source {
+  font-size: 12px;
   color: #6c7086;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.geo-val {
+.geo-preview-compact {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.geo-tag {
+  font-size: 11.5px;
   color: #a6adc8;
+  background: rgba(255, 255, 255, 0.04);
+  padding: 3px 7px;
+  border-radius: 5px;
+  white-space: nowrap;
 }
 
-.geo-val.green {
+.geo-tag.green {
   color: #a6e3a1;
   font-weight: 600;
-}
-
-.empty-hint {
-  padding: 36px 28px;
-  text-align: center;
-  color: #a6adc8;
-  font-size: 15px;
-}
-
-.security-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
-  background: #11111b;
-  border: 1px solid #313244;
-  border-radius: 14px;
-  padding: 16px 20px;
-}
-
-.sec-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-
-.sec-icon {
-  font-size: 26px;
-}
-
-.sec-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: #cdd6f4;
-}
-
-.sec-desc {
-  font-size: 13px;
-  color: #6c7086;
-  margin-top: 3px;
+  background: rgba(166, 227, 161, 0.1);
 }
 
 .modal-footer {
   flex-shrink: 0;
-  padding: 20px 36px 24px;
+  padding: 14px 28px 16px;
   border-top: 1px solid #313244;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 16px;
+  gap: 12px;
   background: #181825;
 }
 
 .btn-cancel {
-  padding: 12px 26px;
+  padding: 9px 20px;
   background: #313244;
   color: #cdd6f4;
   border: none;
   border-radius: 8px;
-  font-size: 16px;
+  font-size: 14.5px;
   cursor: pointer;
   transition: all 0.15s ease;
 }
+
 .btn-cancel:hover {
   background: #45475a;
 }
 
 .btn-launch {
-  padding: 13px 32px;
+  padding: 10px 24px;
   background: linear-gradient(135deg, #89b4fa, #b4befe);
   color: #11111b;
   border: none;
   border-radius: 8px;
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 600;
   cursor: pointer;
   box-shadow: 0 4px 15px rgba(137, 180, 250, 0.3);
   transition: all 0.15s ease;
 }
+
 .btn-launch:hover:not(:disabled) {
   transform: translateY(-1px);
   box-shadow: 0 6px 20px rgba(137, 180, 250, 0.45);
 }
+
 .btn-launch:disabled {
   opacity: 0.5;
   cursor: not-allowed;
