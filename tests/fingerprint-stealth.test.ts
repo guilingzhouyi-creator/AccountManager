@@ -136,6 +136,25 @@ test('inject.js stealth hardening and prototype protection', () => {
       getSupportedExtensions() { return ['OES_texture_float']; }
     }
 
+    class MockPluginArray {
+      get [Symbol.toStringTag]() { return 'PluginArray'; }
+    }
+    class MockPlugin {
+      get [Symbol.toStringTag]() { return 'Plugin'; }
+    }
+    class MockMimeTypeArray {
+      get [Symbol.toStringTag]() { return 'MimeTypeArray'; }
+    }
+    class MockMimeType {
+      get [Symbol.toStringTag]() { return 'MimeType'; }
+    }
+    class MockMediaDeviceInfo {
+      get [Symbol.toStringTag]() { return 'MediaDeviceInfo'; }
+    }
+    class MockPermissionStatus {
+      get [Symbol.toStringTag]() { return 'PermissionStatus'; }
+    }
+
     MockNavigator.prototype.permissions = new MockPermissions();
     MockNavigator.prototype.mediaDevices = new MockMediaDevices();
 
@@ -151,6 +170,12 @@ test('inject.js stealth hardening and prototype protection', () => {
     globalThis.Notification = MockNotification;
     globalThis.WebGLRenderingContext = MockWebGLContext;
     globalThis.WebGL2RenderingContext = MockWebGLContext;
+    globalThis.PluginArray = MockPluginArray;
+    globalThis.Plugin = MockPlugin;
+    globalThis.MimeTypeArray = MockMimeTypeArray;
+    globalThis.MimeType = MockMimeType;
+    globalThis.MediaDeviceInfo = MockMediaDeviceInfo;
+    globalThis.PermissionStatus = MockPermissionStatus;
   `, sandbox);
 
   // Execute inject.js inside the isolated VM
@@ -391,9 +416,57 @@ test('inject.js stealth hardening and prototype protection', () => {
   );
   assert.ok(vmGlobal.navigator.mimeTypes.length > 0);
 
+  // Assert WebIDL Prototype chain alignment (CreepJS Lie Detection Immunity)
+  assert.equal(
+    Array.isArray(vmGlobal.navigator.plugins),
+    false,
+    'Array.isArray(navigator.plugins) must be false (not a plain JS Array)'
+  );
+  assert.equal(
+    vmGlobal.navigator.plugins instanceof vmGlobal.PluginArray,
+    true,
+    'navigator.plugins must be instanceof PluginArray'
+  );
+  assert.equal(
+    Object.prototype.toString.call(vmGlobal.navigator.plugins),
+    '[object PluginArray]',
+    'Object.prototype.toString.call(plugins) must be [object PluginArray]'
+  );
+  assert.equal(
+    vmGlobal.navigator.plugins[0] instanceof vmGlobal.Plugin,
+    true,
+    'navigator.plugins[0] must be instanceof Plugin'
+  );
+
+  assert.equal(
+    Array.isArray(vmGlobal.navigator.mimeTypes),
+    false,
+    'Array.isArray(navigator.mimeTypes) must be false'
+  );
+  assert.equal(
+    vmGlobal.navigator.mimeTypes instanceof vmGlobal.MimeTypeArray,
+    true,
+    'navigator.mimeTypes must be instanceof MimeTypeArray'
+  );
+  assert.equal(
+    Object.prototype.toString.call(vmGlobal.navigator.mimeTypes),
+    '[object MimeTypeArray]',
+    'Object.prototype.toString.call(mimeTypes) must be [object MimeTypeArray]'
+  );
+  assert.equal(
+    vmGlobal.navigator.mimeTypes[0] instanceof vmGlobal.MimeType,
+    true,
+    'navigator.mimeTypes[0] must be instanceof MimeType'
+  );
+
   // 16. Assert window.chrome runtime object simulation
   assert.ok(vmGlobal.window.chrome, 'window.chrome must be present in Chromium');
   assert.ok(vmGlobal.window.chrome.app, 'window.chrome.app must be present');
+  assert.ok(vmGlobal.window.chrome.runtime, 'window.chrome.runtime must be present');
+  assert.match(
+    vmGlobal.window.chrome.runtime.connect.toString(),
+    /function connect\(\)\s*\{\s*\[native code\]\s*\}/
+  );
   assert.ok(typeof vmGlobal.window.chrome.csi === 'function', 'window.chrome.csi must be a function');
   assert.match(
     vmGlobal.window.chrome.csi.toString(),
@@ -413,6 +486,11 @@ test('inject.js stealth hardening and prototype protection', () => {
   // 18. Assert navigator.permissions.query consistency with Notification.permission
   vmGlobal.navigator.permissions.query({ name: 'notifications' }).then((status: any) => {
     assert.equal(status.state, 'prompt');
+    assert.equal(
+      status instanceof vmGlobal.PermissionStatus,
+      true,
+      'permissions.query must resolve with PermissionStatus instance'
+    );
   });
 
   // 19. Assert navigator.mediaDevices.enumerateDevices hardware presence
@@ -421,6 +499,11 @@ test('inject.js stealth hardening and prototype protection', () => {
     assert.equal(devices[0].kind, 'audioinput');
     assert.equal(devices[1].kind, 'audiooutput');
     assert.equal(devices[2].kind, 'videoinput');
+    assert.equal(
+      devices[0] instanceof vmGlobal.MediaDeviceInfo,
+      true,
+      'enumerateDevices items must be instances of MediaDeviceInfo'
+    );
   });
 
   // 20. Assert Canvas toDataURL idempotency & toBlob presence with native code spoofing

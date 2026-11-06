@@ -594,7 +594,7 @@
     defineNavGetter('language', () => targetLocale);
     defineNavGetter('languages', () => Object.freeze(targetLanguages));
 
-    // 7. navigator.plugins 与 navigator.mimeTypes 真实化对齐 (消除 CreepJS 0 插件与沙箱特征)
+    // 7. navigator.plugins 与 navigator.mimeTypes 真实化对齐 (消除 CreepJS Lie Detection 伪装特征)
     if (typeof navigator !== 'undefined') {
       const pluginDefs = [
         {
@@ -644,36 +644,58 @@
         }
       ];
 
-      const fakePlugins = [];
-      const fakeMimes = [];
+      // 使用原生 PluginArray.prototype 创建，确保 Array.isArray 为 false，instanceof PluginArray 为 true
+      const fakePlugins = typeof PluginArray !== 'undefined'
+        ? Object.create(PluginArray.prototype)
+        : {};
+      const fakeMimes = typeof MimeTypeArray !== 'undefined'
+        ? Object.create(MimeTypeArray.prototype)
+        : {};
 
+      let totalMimes = 0;
       for (let i = 0; i < pluginDefs.length; i++) {
         const def = pluginDefs[i];
-        const plugin = {
-          name: def.name,
-          filename: def.filename,
-          description: def.description,
-          length: def.mimes.length,
-        };
+        const plugin = typeof Plugin !== 'undefined'
+          ? Object.create(Plugin.prototype)
+          : {};
+        plugin.name = def.name;
+        plugin.filename = def.filename;
+        plugin.description = def.description;
+        plugin.length = def.mimes.length;
+
         for (let j = 0; j < def.mimes.length; j++) {
           const mDef = def.mimes[j];
-          const mimeObj = {
-            type: mDef.type,
-            suffixes: mDef.suffixes,
-            description: mDef.description,
-            enabledPlugin: plugin,
-          };
+          const mimeObj = typeof MimeType !== 'undefined'
+            ? Object.create(MimeType.prototype)
+            : {};
+          mimeObj.type = mDef.type;
+          mimeObj.suffixes = mDef.suffixes;
+          mimeObj.description = mDef.description;
+          mimeObj.enabledPlugin = plugin;
+
           plugin[j] = mimeObj;
           plugin[mDef.type] = mimeObj;
-          fakeMimes.push(mimeObj);
+
+          fakeMimes[totalMimes] = mimeObj;
           fakeMimes[mDef.type] = mimeObj;
+          totalMimes++;
         }
         plugin.item = makeMethod('item', null, function(idx) { return this[idx] || null; });
         plugin.namedItem = makeMethod('namedItem', null, function(name) { return this[name] || null; });
 
-        fakePlugins.push(plugin);
+        fakePlugins[i] = plugin;
         fakePlugins[def.name] = plugin;
       }
+
+      fakePlugins.length = pluginDefs.length;
+      fakeMimes.length = totalMimes;
+
+      fakePlugins[Symbol.iterator] = function* () {
+        for (let i = 0; i < pluginDefs.length; i++) yield fakePlugins[i];
+      };
+      fakeMimes[Symbol.iterator] = function* () {
+        for (let i = 0; i < totalMimes; i++) yield fakeMimes[i];
+      };
 
       fakePlugins.item = makeMethod('item', null, function(idx) { return this[idx] || null; });
       fakePlugins.namedItem = makeMethod('namedItem', null, function(name) { return this[name] || null; });
@@ -695,7 +717,10 @@
           const currentStatus = (typeof Notification !== 'undefined' && Notification.permission)
             ? (Notification.permission === 'granted' ? 'granted' : (Notification.permission === 'denied' ? 'denied' : 'prompt'))
             : 'prompt';
-          return Promise.resolve({
+          const permStatus = typeof PermissionStatus !== 'undefined'
+            ? Object.create(PermissionStatus.prototype)
+            : {};
+          Object.assign(permStatus, {
             state: currentStatus,
             name: 'notifications',
             onchange: null,
@@ -703,6 +728,7 @@
             removeEventListener: makeMethod('removeEventListener', null, function() {}),
             dispatchEvent: makeMethod('dispatchEvent', null, function() { return false; })
           });
+          return Promise.resolve(permStatus);
         }
         return origQuery.apply(this, arguments);
       });
@@ -750,6 +776,12 @@
           };
         });
       }
+      if (!window.chrome.runtime) {
+        window.chrome.runtime = {
+          connect: makeMethod('connect', null, function() {}),
+          sendMessage: makeMethod('sendMessage', null, function() {}),
+        };
+      }
     }
 
     // 10. 外设真实化模拟 (navigator.mediaDevices.enumerateDevices 消除无硬件沙箱特征)
@@ -763,28 +795,23 @@
           }
           const seed = CFG.canvasSeed || 123456;
           const fakeGroupId = 'group_' + (seed % 1000000).toString(16);
+          const createDevice = (kind, deviceId) => {
+            const dev = typeof MediaDeviceInfo !== 'undefined'
+              ? Object.create(MediaDeviceInfo.prototype)
+              : {};
+            Object.assign(dev, {
+              deviceId,
+              kind,
+              label: '',
+              groupId: fakeGroupId,
+              toJSON: makeMethod('toJSON', null, function() { return Object.assign({}, this); })
+            });
+            return dev;
+          };
           return [
-            {
-              deviceId: 'default',
-              kind: 'audioinput',
-              label: '',
-              groupId: fakeGroupId,
-              toJSON: makeMethod('toJSON', null, function() { return Object.assign({}, this); })
-            },
-            {
-              deviceId: 'default',
-              kind: 'audiooutput',
-              label: '',
-              groupId: fakeGroupId,
-              toJSON: makeMethod('toJSON', null, function() { return Object.assign({}, this); })
-            },
-            {
-              deviceId: 'video_' + (seed % 999999).toString(16),
-              kind: 'videoinput',
-              label: '',
-              groupId: fakeGroupId,
-              toJSON: makeMethod('toJSON', null, function() { return Object.assign({}, this); })
-            }
+            createDevice('audioinput', 'default'),
+            createDevice('audiooutput', 'default'),
+            createDevice('videoinput', 'video_' + (seed % 999999).toString(16)),
           ];
         });
       });

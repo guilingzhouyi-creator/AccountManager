@@ -362,13 +362,13 @@ pub fn prepare_profile_dir_with_geo(
         let _ = std::fs::write(&prefs_path, prefs_str);
     }
 
-    // 1. Write manifest.json with privacy permission
+    // 1. Write manifest.json with privacy and storage permissions
     let manifest = serde_json::json!({
         "manifest_version": 3,
         "name": format!("Fingerprint & AutoLogin ({})", fp.profile_code),
         "version": "1.1.0",
         "description": format!("Hardware fingerprint & auto-login paired to {}", account.account_email),
-        "permissions": ["tabs", "privacy"],
+        "permissions": ["tabs", "privacy", "storage"],
         "background": {
             "service_worker": "background.js"
         },

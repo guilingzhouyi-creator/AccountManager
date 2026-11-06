@@ -124,9 +124,6 @@
     return String(binCode % 1000000).padStart(6, '0');
   }
 
-  if (typeof globalThis !== 'undefined') {
-    globalThis.__kvComputeTotp = computeTotp;
-  }
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
   try {
     if (window !== window.top) return;
@@ -134,32 +131,83 @@
     return;
   }
   if (!/^https?:$/i.test(location.protocol || '')) return;
-  if (window.__kv_autologin_active) {
-    if (typeof window.__kv_ensure_mounted === 'function') {
-      try { window.__kv_ensure_mounted(); } catch (_) {}
-    }
-    return;
-  }
-  window.__kv_autologin_active = true;
 
-  function safeGetSession(k) {
-    try { return sessionStorage.getItem(k); } catch (_) { return null; }
+  // 避免全局污染：闭包私有状态维护，禁止挂载到 window (SEC-09)
+  let isAutologinActive = false;
+  let ensureMounted = null;
+
+  function hashStr(str) {
+    let h = 5381;
+    for (let i = 0; i < str.length; i++) {
+      h = ((h << 5) + h) + str.charCodeAt(i);
+    }
+    return (h >>> 0).toString(16);
   }
-  function safeSetSession(k, v) {
-    try { sessionStorage.setItem(k, v); } catch (_) {}
-  }
-  function resetStepCooldowns() {
+
+  // 内存镜像缓存
+  const memoryCache = new Map();
+
+  // 检查扩展私有会话存储是否可用
+  const isChromeStorageSession =
+    typeof chrome !== 'undefined' &&
+    chrome.storage &&
+    Boolean(chrome.storage.session);
+
+  if (isChromeStorageSession) {
     try {
-      const keys = [];
-      for (let i = 0; i < sessionStorage.length; i++) {
-        const k = sessionStorage.key(i);
-        if (k && k.startsWith('kv_step_')) keys.push(k);
-      }
-      keys.forEach((k) => sessionStorage.removeItem(k));
+      chrome.storage.session.get(null, (items) => {
+        if (items) {
+          for (const k of Object.keys(items)) {
+            memoryCache.set(k, String(items[k]));
+          }
+        }
+      });
     } catch (_) {}
   }
 
-  let autoEnabled = safeGetSession('kv_autologin_enabled') !== '0';
+  function safeGetSession(k) {
+    if (memoryCache.has(k)) return memoryCache.get(k);
+    try {
+      const hashedKey = '_h_' + hashStr(k);
+      const val = sessionStorage.getItem(hashedKey);
+      if (val !== null) {
+        memoryCache.set(k, val);
+        return val;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function safeSetSession(k, v) {
+    const val = String(v);
+    memoryCache.set(k, val);
+    if (isChromeStorageSession) {
+      try {
+        chrome.storage.session.set({ [k]: val });
+      } catch (_) {}
+    }
+    try {
+      const hashedKey = '_h_' + hashStr(k);
+      sessionStorage.setItem(hashedKey, val);
+    } catch (_) {}
+  }
+
+  function resetStepCooldowns() {
+    for (const k of Array.from(memoryCache.keys())) {
+      if (k.startsWith('step_')) {
+        memoryCache.delete(k);
+        if (isChromeStorageSession) {
+          try { chrome.storage.session.remove(k); } catch (_) {}
+        }
+        try {
+          const hashedKey = '_h_' + hashStr(k);
+          sessionStorage.removeItem(hashedKey);
+        } catch (_) {}
+      }
+    }
+  }
+
+  let autoEnabled = safeGetSession('autologin_enabled') !== '0';
   let statusText = '⚡ 正在检测登录表单...';
   let statusUiUpdater = null;
   let lastFocusedInput = null;
@@ -225,7 +273,7 @@
   }
 
   function canRunStep(key, cooldownMs = 3500) {
-    const k = 'kv_step_' + key;
+    const k = 'step_' + key;
     const now = Date.now();
     const last = parseInt(safeGetSession(k) || '0', 10);
     if (now - last < cooldownMs) return false;
@@ -461,14 +509,16 @@
   }
 
   let minimized = false;
+  let mountedHostEl = null;
 
   function mountCapsule() {
     const rootTarget = document.documentElement || document.body;
-    if (!rootTarget || document.getElementById('__kv_autologin_host')) return;
+    if (!rootTarget || (mountedHostEl && mountedHostEl.isConnected)) return;
     const hostEl = document.createElement('div');
-    hostEl.id = '__kv_autologin_host';
+    // 不设置固定特征 ID，杜绝 document.getElementById('__kv_autologin_host') 自动化感知 (SEC-09)
     hostEl.style.cssText = 'all: initial; position: fixed; top: 14px; right: 14px; z-index: 2147483647; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;';
     const shadow = hostEl.attachShadow({ mode: 'closed' });
+    mountedHostEl = hostEl;
 
     const style = document.createElement('style');
     style.textContent = `
@@ -590,6 +640,30 @@
     shadow.appendChild(container);
     rootTarget.appendChild(hostEl);
 
+    function copyToClipboard(text) {
+      if (!text) return Promise.resolve(false);
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        return navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+      }
+      return Promise.resolve(fallbackCopy(text));
+    }
+
+    function fallbackCopy(text) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;pointer-events:none;';
+        (document.body || document.documentElement).appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        return ok;
+      } catch (_) {
+        return false;
+      }
+    }
+
     function fillIntoFocusedOrTarget(val, label, fallbackSelectors) {
       if (!val) {
         setStatus('⚠️ 此账号无' + label + '数据');
@@ -601,7 +675,7 @@
         setNativeInputValue(target, val);
         setStatus('✅ 已填入' + label);
       } else {
-        navigator.clipboard?.writeText(val).catch(() => {});
+        copyToClipboard(val);
         setStatus('📋 未找到输入框，已复制' + label + '到剪贴板');
       }
     }
@@ -645,7 +719,7 @@
         toggleBtn.onclick = (e) => {
           e.stopPropagation();
           autoEnabled = !autoEnabled;
-          safeSetSession('kv_autologin_enabled', autoEnabled ? '1' : '0');
+          safeSetSession('autologin_enabled', autoEnabled ? '1' : '0');
           setStatus(autoEnabled ? '⚡ 已开启自动登录检测' : '⏸ 已暂停自动提交，可点击下方按钮手动填入');
           if (autoEnabled) runAutoLoginTick(true);
         };
@@ -668,7 +742,7 @@
         totpSpan.onclick = (e) => {
           e.stopPropagation();
           if (code) {
-            navigator.clipboard?.writeText(code).catch(() => {});
+            copyToClipboard(code);
             setStatus('📋 已复制 2FA 验证码: ' + code);
           }
         };
@@ -822,12 +896,12 @@
     if (checkOAuthCallbackPage()) {
       return;
     }
-    window.__kv_ensure_mounted = () => {
+    ensureMounted = () => {
       try { mountCapsule(); } catch (_) {}
       try { runAutoLoginTick(false); } catch (_) {}
     };
-    window.__kv_ensure_mounted();
-    setInterval(window.__kv_ensure_mounted, 900);
+    ensureMounted();
+    setInterval(ensureMounted, 900);
   }
 
   if (document.readyState === 'loading') {
