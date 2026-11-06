@@ -78,6 +78,28 @@ test('inject.js stealth hardening and prototype protection', () => {
 
     class MockScreen {}
 
+    class MockNotification {
+      static permission = 'default';
+    }
+    class MockPermissions {
+      query(params) {
+        return Promise.resolve({ state: 'prompt' });
+      }
+    }
+    class MockMediaDevices {
+      enumerateDevices() {
+        return Promise.resolve([]);
+      }
+    }
+    class MockWebGLContext {
+      getParameter(param) { return 'mock'; }
+      getExtension(name) { return null; }
+      getSupportedExtensions() { return ['OES_texture_float']; }
+    }
+
+    MockNavigator.prototype.permissions = new MockPermissions();
+    MockNavigator.prototype.mediaDevices = new MockMediaDevices();
+
     globalThis.Navigator = MockNavigator;
     globalThis.navigator = new MockNavigator();
     globalThis.Screen = MockScreen;
@@ -86,6 +108,9 @@ test('inject.js stealth hardening and prototype protection', () => {
     globalThis.HTMLCanvasElement = MockHTMLCanvasElement;
     globalThis.RTCPeerConnection = MockRTCPeerConnection;
     globalThis.Intl = { DateTimeFormat: MockDateTimeFormat };
+    globalThis.Notification = MockNotification;
+    globalThis.WebGLRenderingContext = MockWebGLContext;
+    globalThis.WebGL2RenderingContext = MockWebGLContext;
   `, sandbox);
 
   // Execute inject.js inside the isolated VM
@@ -298,4 +323,63 @@ test('inject.js stealth hardening and prototype protection', () => {
     false,
     'Date.prototype.getTimezoneOffset must not expose prototype property'
   );
+
+  // 14. Assert window.__KV_FP_CONFIG zero-leakage security guarantee (SEC-09)
+  assert.equal(
+    vmGlobal.window.__KV_FP_CONFIG,
+    undefined,
+    'window.__KV_FP_CONFIG must be purged immediately to prevent web script credential/fingerprint scraping'
+  );
+
+  // 15. Assert navigator.plugins & navigator.mimeTypes emulation (anti-detect standard)
+  assert.equal(
+    vmGlobal.Object.prototype.hasOwnProperty.call(vmGlobal.navigator, 'plugins'),
+    false,
+    'navigator.plugins must be defined on Navigator.prototype'
+  );
+  assert.equal(vmGlobal.navigator.plugins.length, 5, 'Must report 5 standard Chromium PDF plugins');
+  assert.equal(vmGlobal.navigator.plugins[0].name, 'PDF Viewer');
+  assert.ok(vmGlobal.navigator.plugins.namedItem('Chrome PDF Viewer'));
+  assert.match(
+    vmGlobal.navigator.plugins.item.toString(),
+    /function item\(\)\s*\{\s*\[native code\]\s*\}/
+  );
+  assert.equal(
+    vmGlobal.Object.prototype.hasOwnProperty.call(vmGlobal.navigator, 'mimeTypes'),
+    false,
+    'navigator.mimeTypes must be defined on Navigator.prototype'
+  );
+  assert.ok(vmGlobal.navigator.mimeTypes.length > 0);
+
+  // 16. Assert window.chrome runtime object simulation
+  assert.ok(vmGlobal.window.chrome, 'window.chrome must be present in Chromium');
+  assert.ok(vmGlobal.window.chrome.app, 'window.chrome.app must be present');
+  assert.ok(typeof vmGlobal.window.chrome.csi === 'function', 'window.chrome.csi must be a function');
+  assert.match(
+    vmGlobal.window.chrome.csi.toString(),
+    /function csi\(\)\s*\{\s*\[native code\]\s*\}/
+  );
+  assert.ok(typeof vmGlobal.window.chrome.loadTimes === 'function', 'window.chrome.loadTimes must be a function');
+
+  // 17. Assert WebGL extension WEBGL_debug_renderer_info simulation
+  const gl = new vmGlobal.WebGLRenderingContext();
+  const ext = gl.getExtension('WEBGL_debug_renderer_info');
+  assert.ok(ext, 'WEBGL_debug_renderer_info extension must be supported');
+  assert.equal(ext.UNMASKED_VENDOR_WEBGL, 37445);
+  assert.equal(ext.UNMASKED_RENDERER_WEBGL, 37446);
+  assert.equal(gl.getParameter(37445), 'Google Inc. (NVIDIA)');
+  assert.ok(gl.getSupportedExtensions().includes('WEBGL_debug_renderer_info'));
+
+  // 18. Assert navigator.permissions.query consistency with Notification.permission
+  vmGlobal.navigator.permissions.query({ name: 'notifications' }).then((status: any) => {
+    assert.equal(status.state, 'prompt');
+  });
+
+  // 19. Assert navigator.mediaDevices.enumerateDevices hardware presence
+  vmGlobal.navigator.mediaDevices.enumerateDevices().then((devices: any[]) => {
+    assert.equal(devices.length, 3);
+    assert.equal(devices[0].kind, 'audioinput');
+    assert.equal(devices[1].kind, 'audiooutput');
+    assert.equal(devices[2].kind, 'videoinput');
+  });
 });

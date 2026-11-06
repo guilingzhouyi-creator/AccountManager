@@ -262,14 +262,21 @@ pub fn build_browser_launch_args_with_url_and_geo(
         "--test-type".to_string(),
         "--silent-debugger-extension-api".to_string(),
         "--disable-infobars".to_string(),
+        // 阻断 Google 后台遥测、语音与钓鱼安全上报信道 (SEC-08)
+        "--disable-speech-api".to_string(),
+        "--disable-client-side-phishing-detection".to_string(),
+        "--disable-breakpad".to_string(),
+        "--disable-component-extensions-with-background-pages".to_string(),
+        "--password-store=basic".to_string(),
+        "--use-mock-keychain".to_string(),
         // WebRTC 强防护（防止真实 IP / 局域网 IP 穿透代理泄漏）
         "--force-webrtc-ip-handling-policy=disable_non_proxied_udp".to_string(),
         "--webrtc-ip-handling-policy=disable_non_proxied_udp".to_string(),
         "--enforce-webrtc-ip-permission-check".to_string(),
         // WebRTC 局域网 IP 防泄漏纠偏 (SEC-02)：启用 mDNS 混淆隐藏真实内网私网 IP，绝不禁用
         "--enable-features=WebRtcHideLocalIpsWithMdns".to_string(),
-        // DNS 远程解析与泄露防护：禁止本地 Async DNS 与 DoH 穿透
-        "--disable-features=OptimizationHints,Translate,DnsOverHttps,AsyncDns".to_string(),
+        // DNS 远程解析、局域网广播与 DoH 穿透防护：禁用 MediaRouter (Chromecast LAN 嗅探)、AsyncDns、DoH
+        "--disable-features=OptimizationHints,Translate,DnsOverHttps,AsyncDns,MediaRouter".to_string(),
     ];
 
     if !fp.proxy.is_empty() {
@@ -277,6 +284,8 @@ pub fn build_browser_launch_args_with_url_and_geo(
         args.push(format!("--proxy-server={proxy_server}"));
         // 代理回环与绕行规则规范化 (SEC-06)：明确标准写法，确保本地 OAuth 回调直连穿透 (含 IPv6 回环)
         args.push("--proxy-bypass-list=127.0.0.1;[::1];localhost;*.local;<local>".to_string());
+        // 彻底杜绝本地 DNS 泄露 (SEC-08): 强制仅允许解析回环地址，其余所有外部域名均交由代理端远程 DNS (socks5h/HTTP CONNECT) 解析
+        args.push("--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE [::1] , EXCLUDE localhost".to_string());
     }
 
     let tz = &geo.timezone;
@@ -430,11 +439,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     let raw_inject = include_str!("../../../src/assets/cdp/inject.js");
     let cfg_str = serde_json::to_string(&cfg_json)
         .map_err(|e| format!("Failed to serialize inject config: {e}"))?;
-    let inject_content = format!("window.__KV_FP_CONFIG = {cfg_str};\n{raw_inject}");
+    let inject_content = if raw_inject.contains("/*__KV_FP_CONFIG_INJECTED__*/") {
+        raw_inject.replace("/*__KV_FP_CONFIG_INJECTED__*/", &format!("{cfg_str} ||"))
+    } else {
+        format!("const __EMBEDDED_FP = {cfg_str};\n{raw_inject}")
+    };
     std::fs::write(ext_dir.join("inject.js"), inject_content)
         .map_err(|e| format!("Failed to write inject.js: {e}"))?;
 
-    // 3. Build autologin.js with injected auth payload
+    // 3. Build autologin.js with injected auth payload (封闭于闭包局部，杜绝全局 window 泄露)
     let auth_json = serde_json::json!({
         "accountType": account.account_type,
         "account": account.account_email,
@@ -451,7 +464,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     let raw_autologin = include_str!("../../../src/assets/cdp/autologin.js");
     let auth_str = serde_json::to_string(&auth_json)
         .map_err(|e| format!("Failed to serialize autologin auth: {e}"))?;
-    let autologin_content = format!("window.__KV_AUTH = {auth_str};\n{raw_autologin}");
+    let autologin_content = if raw_autologin.contains("/*__KV_AUTH_INJECTED__*/") {
+        raw_autologin.replace("/*__KV_AUTH_INJECTED__*/", &format!("{auth_str} ||"))
+    } else {
+        format!("const __EMBEDDED_AUTH = {auth_str};\n{raw_autologin}")
+    };
     std::fs::write(ext_dir.join("autologin.js"), autologin_content)
         .map_err(|e| format!("Failed to write autologin.js: {e}"))?;
 
@@ -615,7 +632,7 @@ mod tests {
         assert!(!args.iter().any(|a| a.contains("disable-features=WebRtcHideLocalIpsWithMdns")));
         assert!(args.iter().any(|a| a == "--proxy-server=http://127.0.0.1:7890"));
         assert!(args.iter().any(|a| a == "--proxy-bypass-list=127.0.0.1;[::1];localhost;*.local;<local>"));
-        assert!(!args.iter().any(|a| a.starts_with("--host-resolver-rules=")));
+        assert!(args.iter().any(|a| a.starts_with("--host-resolver-rules=")));
         assert!(args.last().unwrap().starts_with("https://accounts.google.com/"));
     }
 
@@ -672,8 +689,40 @@ mod tests {
         let autologin_content = std::fs::read_to_string(ext_dir.join("autologin.js")).unwrap();
         assert!(autologin_content.contains("mypassword123"));
         assert!(autologin_content.contains("JBSWY3DPEHPK3PXP"));
+        // 关键安全验证 (SEC-09): 杜绝在 window 上挂载明文凭据或全局特征变量
+        assert!(!autologin_content.contains("window.__KV_AUTH ="));
+
+        let inject_content = std::fs::read_to_string(ext_dir.join("inject.js")).unwrap();
+        assert!(!inject_content.contains("window.__KV_FP_CONFIG ="));
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_browser_launch_args_anti_leak_and_dns_protection() {
+        let account = AccountEntity {
+            id: "acc_anti_leak_test".into(),
+            account_email: "leaktest@gmail.com".into(),
+            proxy_url: "socks5://127.0.0.1:10808".into(),
+            proxy_node: "US-Node".into(),
+            account_type: "Google".into(),
+            ..Default::default()
+        };
+        let dummy_profile = Path::new("C:\\temp\\dummy_profile");
+        let dummy_exe = Path::new("C:\\dummy\\chrome.exe");
+
+        let args = build_browser_launch_args(&account, dummy_profile, dummy_exe);
+
+        // 验证 DNS 泄露兜底防护策略
+        assert!(args.iter().any(|a| a.contains("--host-resolver-rules=")));
+        assert!(args.iter().any(|a| a.contains("MAP * ~NOTFOUND")));
+
+        // 验证局域网拓扑扫描与后台 Google 遥测关闭
+        assert!(args.iter().any(|a| a.contains("MediaRouter")));
+        assert!(args.iter().any(|a| a.contains("--disable-speech-api")));
+        assert!(args.iter().any(|a| a.contains("--disable-client-side-phishing-detection")));
+        assert!(args.iter().any(|a| a.contains("--disable-breakpad")));
+        assert!(args.iter().any(|a| a.contains("--password-store=basic")));
     }
 
     #[test]

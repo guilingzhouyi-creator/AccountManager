@@ -1,6 +1,6 @@
 (() => {
-  // Config will be injected at the top of the file when generated
-  const CFG = window.__KV_FP_CONFIG || {
+  // 安全闭包沙箱：配置直接封闭于 IIFE 局部作用域，禁止挂载到 window，阻断反爬特征扫描与明文泄露 (SEC-09)
+  const CFG = /*__KV_FP_CONFIG_INJECTED__*/ (typeof window !== 'undefined' && window.__KV_FP_CONFIG) || {
     profileCode: "FP-000",
     vendor: "Google Inc. (NVIDIA)",
     renderer: "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11 vs_5_0 ps_5_0, D3D11)",
@@ -14,6 +14,12 @@
     locale: "zh-TW",
     languages: ["zh-TW", "zh", "en-US", "en"],
   };
+
+  try {
+    if (typeof window !== 'undefined' && window.__KV_FP_CONFIG) {
+      delete window.__KV_FP_CONFIG;
+    }
+  } catch (_) {}
 
   try {
     // 0. Native Code 伪装包装器：防止检测引擎识别出 JS 篡改源码 (SEC-04, SEC-05)
@@ -148,7 +154,7 @@
       defineScreenGetter('availHeight', () => CFG.screenH - 40);
     }
 
-    // 2. WebGL 指纹模拟
+    // 2. WebGL 指纹与扩展模拟 (支持 WEBGL_debug_renderer_info 消除 CreepJS / Pixelscan 异常评分)
     const patchWebGL = (proto) => {
       if (!proto || !proto.getParameter) return;
       const origGetParameter = proto.getParameter;
@@ -157,9 +163,33 @@
         if (param === 37446) return CFG.renderer;
         return origGetParameter.apply(this, arguments);
       });
+
+      if (proto.getExtension) {
+        const origGetExtension = proto.getExtension;
+        proto.getExtension = makeMethod('getExtension', origGetExtension, function(name) {
+          if (name === 'WEBGL_debug_renderer_info') {
+            return {
+              UNMASKED_VENDOR_WEBGL: 37445,
+              UNMASKED_RENDERER_WEBGL: 37446,
+            };
+          }
+          return origGetExtension.apply(this, arguments);
+        });
+      }
+
+      if (proto.getSupportedExtensions) {
+        const origGetSupported = proto.getSupportedExtensions;
+        proto.getSupportedExtensions = makeMethod('getSupportedExtensions', origGetSupported, function() {
+          const list = origGetSupported.apply(this, arguments) || [];
+          if (!list.includes('WEBGL_debug_renderer_info')) {
+            return list.concat(['WEBGL_debug_renderer_info']);
+          }
+          return list;
+        });
+      }
     };
-    if (window.WebGLRenderingContext) patchWebGL(WebGLRenderingContext.prototype);
-    if (window.WebGL2RenderingContext) patchWebGL(WebGL2RenderingContext.prototype);
+    if (typeof WebGLRenderingContext !== 'undefined') patchWebGL(WebGLRenderingContext.prototype);
+    if (typeof WebGL2RenderingContext !== 'undefined') patchWebGL(WebGL2RenderingContext.prototype);
 
     // 3. Canvas 噪点防护与 Native Code 包装
     if (typeof CanvasRenderingContext2D !== 'undefined' &&
@@ -200,7 +230,7 @@
     }
 
     // 4. AudioContext 噪点防护
-    if (window.AudioBuffer && AudioBuffer.prototype.getChannelData) {
+    if (typeof window !== 'undefined' && window.AudioBuffer && AudioBuffer.prototype.getChannelData) {
       const origGetChannelData = AudioBuffer.prototype.getChannelData;
       AudioBuffer.prototype.getChannelData = makeMethod(
         'getChannelData',
@@ -216,11 +246,18 @@
       );
     }
 
-    // 5. WebRTC 深度防泄漏拦截（杜绝真实物理公网 IP 与局域网 IP 被 STUN 探测穿透）
-    if (typeof window.RTCPeerConnection !== 'undefined') {
+    // 5. WebRTC 深度防泄漏拦截（杜绝真实物理公网 IP 与局域网 IP 被 STUN/SDP 探测穿透）
+    if (typeof window !== 'undefined' && typeof window.RTCPeerConnection !== 'undefined') {
       const OrigPeerConnection = window.RTCPeerConnection;
       const pcListenerMap = new WeakMap();
       const rawOnIceCandidateMap = new WeakMap();
+
+      const cleanSdp = (sdp) => {
+        if (!sdp) return sdp;
+        return sdp
+          .replace(/a=candidate:.+\r\n/g, '')
+          .replace(/c=IN IP[46] [^\r\n]+/g, 'c=IN IP4 0.0.0.0');
+      };
 
       const WrappedPeerConnection = function(configuration, constraints) {
         if (!new.target) {
@@ -320,13 +357,6 @@
           enumerable: true
         });
 
-        const cleanSdp = (sdp) => {
-          if (!sdp) return sdp;
-          return sdp
-            .replace(/a=candidate:.+\r\n/g, '')
-            .replace(/c=IN IP[46] [^\r\n]+/g, 'c=IN IP4 0.0.0.0');
-        };
-
         // 劫持 createOffer 返回的 SDP
         if (pc.createOffer) {
           const origCreateOffer = pc.createOffer;
@@ -352,6 +382,25 @@
           });
         }
 
+        // 劫持 localDescription 与 remoteDescription 防止网页直接同步读取未脱敏 SDP
+        const origLocalDesc = Object.getOwnPropertyDescriptor(OrigPeerConnection.prototype, 'localDescription');
+        if (origLocalDesc && origLocalDesc.get) {
+          Object.defineProperty(pc, 'localDescription', {
+            get: makeMethod('get localDescription', origLocalDesc.get, function() {
+              const desc = origLocalDesc.get.call(this);
+              if (desc && desc.sdp) {
+                return {
+                  type: desc.type,
+                  sdp: cleanSdp(desc.sdp),
+                };
+              }
+              return desc;
+            }),
+            configurable: true,
+            enumerable: true,
+          });
+        }
+
         return pc;
       };
 
@@ -374,7 +423,6 @@
 
     const OrigDateTimeFormat = typeof Intl !== 'undefined' ? Intl.DateTimeFormat : null;
 
-    // 对齐 Intl.DateTimeFormat
     if (OrigDateTimeFormat) {
       Intl.DateTimeFormat = makeNative(function(locales, options) {
         const opts = Object.assign({}, options);
@@ -404,7 +452,6 @@
       );
     }
 
-    // Windows 平台时区全链路对齐与 Date 裂痕修复 (SEC-07)
     const getTimezoneOffsetFor = (date, tz) => {
       try {
         if (OrigDateTimeFormat) {
@@ -516,9 +563,214 @@
       );
     }
 
-    // 对齐 navigator.language 与 navigator.languages (挂载于原型链)
     defineNavGetter('language', () => targetLocale);
     defineNavGetter('languages', () => Object.freeze(targetLanguages));
+
+    // 7. navigator.plugins 与 navigator.mimeTypes 真实化对齐 (消除 CreepJS 0 插件与沙箱特征)
+    if (typeof navigator !== 'undefined') {
+      const pluginDefs = [
+        {
+          name: "PDF Viewer",
+          filename: "internal-pdf-viewer",
+          description: "Portable Document Format",
+          mimes: [
+            { type: "application/pdf", suffixes: "pdf", description: "Portable Document Format" },
+            { type: "text/pdf", suffixes: "pdf", description: "Portable Document Format" }
+          ]
+        },
+        {
+          name: "Chrome PDF Viewer",
+          filename: "internal-pdf-viewer",
+          description: "Portable Document Format",
+          mimes: [
+            { type: "application/pdf", suffixes: "pdf", description: "Portable Document Format" },
+            { type: "text/pdf", suffixes: "pdf", description: "Portable Document Format" }
+          ]
+        },
+        {
+          name: "Chromium PDF Viewer",
+          filename: "internal-pdf-viewer",
+          description: "Portable Document Format",
+          mimes: [
+            { type: "application/pdf", suffixes: "pdf", description: "Portable Document Format" },
+            { type: "text/pdf", suffixes: "pdf", description: "Portable Document Format" }
+          ]
+        },
+        {
+          name: "Microsoft Edge PDF Viewer",
+          filename: "internal-pdf-viewer",
+          description: "Portable Document Format",
+          mimes: [
+            { type: "application/pdf", suffixes: "pdf", description: "Portable Document Format" },
+            { type: "text/pdf", suffixes: "pdf", description: "Portable Document Format" }
+          ]
+        },
+        {
+          name: "WebKit built-in PDF",
+          filename: "internal-pdf-viewer",
+          description: "Portable Document Format",
+          mimes: [
+            { type: "application/pdf", suffixes: "pdf", description: "Portable Document Format" },
+            { type: "text/pdf", suffixes: "pdf", description: "Portable Document Format" }
+          ]
+        }
+      ];
+
+      const fakePlugins = [];
+      const fakeMimes = [];
+
+      for (let i = 0; i < pluginDefs.length; i++) {
+        const def = pluginDefs[i];
+        const plugin = {
+          name: def.name,
+          filename: def.filename,
+          description: def.description,
+          length: def.mimes.length,
+        };
+        for (let j = 0; j < def.mimes.length; j++) {
+          const mDef = def.mimes[j];
+          const mimeObj = {
+            type: mDef.type,
+            suffixes: mDef.suffixes,
+            description: mDef.description,
+            enabledPlugin: plugin,
+          };
+          plugin[j] = mimeObj;
+          plugin[mDef.type] = mimeObj;
+          fakeMimes.push(mimeObj);
+          fakeMimes[mDef.type] = mimeObj;
+        }
+        plugin.item = makeMethod('item', null, function(idx) { return this[idx] || null; });
+        plugin.namedItem = makeMethod('namedItem', null, function(name) { return this[name] || null; });
+
+        fakePlugins.push(plugin);
+        fakePlugins[def.name] = plugin;
+      }
+
+      fakePlugins.item = makeMethod('item', null, function(idx) { return this[idx] || null; });
+      fakePlugins.namedItem = makeMethod('namedItem', null, function(name) { return this[name] || null; });
+      fakePlugins.refresh = makeMethod('refresh', null, function() {});
+
+      fakeMimes.item = makeMethod('item', null, function(idx) { return this[idx] || null; });
+      fakeMimes.namedItem = makeMethod('namedItem', null, function(name) { return this[name] || null; });
+
+      defineNavGetter('plugins', () => fakePlugins);
+      defineNavGetter('mimeTypes', () => fakeMimes);
+    }
+
+    // 8. Permissions API 一致性对齐 (消除 Notification.permission 与 query 偏差评分)
+    if (typeof navigator !== 'undefined' && navigator.permissions && navigator.permissions.query) {
+      const origQuery = navigator.permissions.query;
+      const permProto = Object.getPrototypeOf(navigator.permissions) || navigator.permissions;
+      permProto.query = makeMethod('query', origQuery, function(parameters) {
+        if (parameters && parameters.name === 'notifications') {
+          const currentStatus = (typeof Notification !== 'undefined' && Notification.permission)
+            ? (Notification.permission === 'granted' ? 'granted' : (Notification.permission === 'denied' ? 'denied' : 'prompt'))
+            : 'prompt';
+          return Promise.resolve({
+            state: currentStatus,
+            name: 'notifications',
+            onchange: null,
+            addEventListener: makeMethod('addEventListener', null, function() {}),
+            removeEventListener: makeMethod('removeEventListener', null, function() {}),
+            dispatchEvent: makeMethod('dispatchEvent', null, function() { return false; })
+          });
+        }
+        return origQuery.apply(this, arguments);
+      });
+    }
+
+    // 9. window.chrome 运行态完整模拟 (消除 Headless / 自动化缺失特征)
+    if (typeof window !== 'undefined') {
+      if (!window.chrome) {
+        window.chrome = {};
+      }
+      if (!window.chrome.app) {
+        window.chrome.app = {
+          isInstalled: false,
+          InstallState: { DISABLED: 'disabled', INSTALLED: 'installed', NOT_INSTALLED: 'not_installed' },
+          RunningState: { CANNOT_RUN: 'cannot_run', READY_TO_RUN: 'ready_to_run', RUNNING: 'running' },
+          getDetails: makeMethod('getDetails', null, function() { return null; }),
+          getIsInstalled: makeMethod('getIsInstalled', null, function() { return false; }),
+          installState: makeMethod('installState', null, function() { return 'not_installed'; }),
+          runningState: makeMethod('runningState', null, function() { return 'cannot_run'; })
+        };
+      }
+      if (!window.chrome.csi) {
+        window.chrome.csi = makeMethod('csi', null, function() {
+          const now = Date.now();
+          return { startE: now - 300, onloadT: now - 50, pageT: 250, tran: 15 };
+        });
+      }
+      if (!window.chrome.loadTimes) {
+        window.chrome.loadTimes = makeMethod('loadTimes', null, function() {
+          const now = Date.now() / 1000;
+          return {
+            commitLoadTime: now - 0.2,
+            connectionInfo: 'h2',
+            finishDocumentLoadTime: now - 0.05,
+            finishLoadTime: now,
+            firstPaintAfterLoadTime: 0,
+            firstPaintTime: now - 0.15,
+            navigationType: 'Other',
+            npnNegotiatedProtocol: 'h2',
+            requestTime: now - 0.3,
+            startLoadTime: now - 0.3,
+            wasAlternateProtocolAvailable: false,
+            wasFetchedViaSpdy: true,
+            wasNpnNegotiated: true
+          };
+        });
+      }
+    }
+
+    // 10. 外设真实化模拟 (navigator.mediaDevices.enumerateDevices 消除无硬件沙箱特征)
+    if (typeof navigator !== 'undefined' && navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+      const origEnumerate = navigator.mediaDevices.enumerateDevices;
+      const mdProto = Object.getPrototypeOf(navigator.mediaDevices) || navigator.mediaDevices;
+      mdProto.enumerateDevices = makeMethod('enumerateDevices', origEnumerate, function() {
+        return origEnumerate.apply(this, arguments).then((devices) => {
+          if (Array.isArray(devices) && devices.length > 0) {
+            return devices;
+          }
+          const seed = CFG.canvasSeed || 123456;
+          const fakeGroupId = 'group_' + (seed % 1000000).toString(16);
+          return [
+            {
+              deviceId: 'default',
+              kind: 'audioinput',
+              label: '',
+              groupId: fakeGroupId,
+              toJSON: makeMethod('toJSON', null, function() { return Object.assign({}, this); })
+            },
+            {
+              deviceId: 'default',
+              kind: 'audiooutput',
+              label: '',
+              groupId: fakeGroupId,
+              toJSON: makeMethod('toJSON', null, function() { return Object.assign({}, this); })
+            },
+            {
+              deviceId: 'video_' + (seed % 999999).toString(16),
+              kind: 'videoinput',
+              label: '',
+              groupId: fakeGroupId,
+              toJSON: makeMethod('toJSON', null, function() { return Object.assign({}, this); })
+            }
+          ];
+        });
+      });
+    }
+
+    // 11. 窗口外部尺寸防 0 泄漏 (Headless outer dimensions guard)
+    if (typeof window !== 'undefined') {
+      if (window.outerWidth === 0 && window.innerWidth) {
+        window.outerWidth = window.innerWidth;
+      }
+      if (window.outerHeight === 0 && window.innerHeight) {
+        window.outerHeight = window.innerHeight;
+      }
+    }
 
   } catch (_) {}
 })();

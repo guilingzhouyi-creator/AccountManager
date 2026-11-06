@@ -1,5 +1,6 @@
 (() => {
-  const AUTH = window.__KV_AUTH || {
+  // 安全闭包沙箱：配置直接封闭于 IIFE 局部作用域，禁止挂载到 window，阻断反爬特征扫描与明文泄露 (SEC-09)
+  const AUTH = /*__KV_AUTH_INJECTED__*/ (typeof window !== 'undefined' && window.__KV_AUTH) || {
     accountType: "Google",
     account: "",
     maskedAccount: "",
@@ -11,6 +12,12 @@
     profileCode: "FP-000",
     proxyNode: "",
   };
+
+  try {
+    if (typeof window !== 'undefined' && window.__KV_AUTH) {
+      delete window.__KV_AUTH;
+    }
+  } catch (_) {}
 
   // --- Pure synchronous RFC 6238 TOTP (SHA-1 HMAC + Base32) ---
   function base32ToBytes(b32) {
