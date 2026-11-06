@@ -155,8 +155,28 @@ test('inject.js stealth hardening and prototype protection', () => {
       get [Symbol.toStringTag]() { return 'PermissionStatus'; }
     }
 
+    class MockGPUAdapterInfo {
+      get [Symbol.toStringTag]() { return 'GPUAdapterInfo'; }
+    }
+    class MockGPUAdapter {
+      constructor() {
+        this.info = { vendor: 'intel', architecture: 'gen9', device: '', description: '' };
+      }
+      requestAdapterInfo() {
+        return Promise.resolve(this.info);
+      }
+    }
+    class MockGPU {
+      requestAdapter() {
+        return Promise.resolve(new MockGPUAdapter());
+      }
+    }
+    class MockBatteryManager {}
+
     MockNavigator.prototype.permissions = new MockPermissions();
     MockNavigator.prototype.mediaDevices = new MockMediaDevices();
+    MockNavigator.prototype.gpu = new MockGPU();
+    MockNavigator.prototype.getBattery = () => Promise.resolve(new MockBatteryManager());
 
     globalThis.Navigator = MockNavigator;
     globalThis.navigator = new MockNavigator();
@@ -176,6 +196,8 @@ test('inject.js stealth hardening and prototype protection', () => {
     globalThis.MimeType = MockMimeType;
     globalThis.MediaDeviceInfo = MockMediaDeviceInfo;
     globalThis.PermissionStatus = MockPermissionStatus;
+    globalThis.GPUAdapterInfo = MockGPUAdapterInfo;
+    globalThis.BatteryManager = MockBatteryManager;
   `, sandbox);
 
   // Execute inject.js inside the isolated VM
@@ -557,4 +579,20 @@ test('inject.js stealth hardening and prototype protection', () => {
       assert.equal(hints.architecture, 'x86');
       assert.equal(hints.bitness, '64');
     });
+
+  // 24. Assert WebGPU adapter vendor alignment with WebGL GPU
+  vmGlobal.navigator.gpu.requestAdapter().then((adapter: any) => {
+    assert.ok(adapter, 'requestAdapter should resolve with adapter');
+    assert.equal(adapter.info.vendor, 'nvidia', 'WebGPU adapter.info.vendor must align with WebGL NVIDIA');
+    adapter.requestAdapterInfo().then((info: any) => {
+      assert.equal(info.vendor, 'nvidia', 'requestAdapterInfo vendor must be nvidia');
+    });
+  });
+
+  // 25. Assert Battery API desktop AC characteristics
+  vmGlobal.navigator.getBattery().then((battery: any) => {
+    assert.equal(battery.charging, true, 'Desktop PC battery must report charging: true');
+    assert.equal(battery.level, 1.0, 'Desktop PC battery must report level: 1.0');
+    assert.equal(battery.chargingTime, 0, 'Desktop PC battery chargingTime must be 0');
+  });
 });

@@ -283,7 +283,7 @@
       const cleanSdp = (sdp) => {
         if (!sdp) return sdp;
         return sdp
-          .replace(/a=candidate:.+\r\n/g, '')
+          .replace(/a=candidate:.+\r?\n/g, '')
           .replace(/c=IN IP[46] [^\r\n]+/g, 'c=IN IP4 0.0.0.0');
       };
 
@@ -881,6 +881,76 @@
           }
         );
       }
+    }
+
+    // 13. WebGPU 硬件指纹对齐 (消除 WebGPU 与 WebGL 显卡厂商矛盾判定)
+    if (typeof navigator !== 'undefined' && navigator.gpu && navigator.gpu.requestAdapter) {
+      const origRequestAdapter = navigator.gpu.requestAdapter;
+      const gpuProto = Object.getPrototypeOf(navigator.gpu) || navigator.gpu;
+      gpuProto.requestAdapter = makeMethod('requestAdapter', origRequestAdapter, function(options) {
+        return origRequestAdapter.call(this, options).then((adapter) => {
+          if (!adapter) return adapter;
+          const gpuVendor = CFG.vendor.toLowerCase().includes('nvidia')
+            ? 'nvidia'
+            : (CFG.vendor.toLowerCase().includes('amd') ? 'amd' : (CFG.vendor.toLowerCase().includes('intel') ? 'intel' : 'google'));
+          const gpuDesc = CFG.renderer || '';
+
+          const wrapAdapterInfo = (info) => {
+            const safeInfo = typeof GPUAdapterInfo !== 'undefined'
+              ? Object.create(GPUAdapterInfo.prototype)
+              : {};
+            Object.assign(safeInfo, info, {
+              vendor: gpuVendor,
+              architecture: '',
+              device: '',
+              description: gpuDesc,
+            });
+            return safeInfo;
+          };
+
+          if (adapter.requestAdapterInfo) {
+            const origReqInfo = adapter.requestAdapterInfo;
+            adapter.requestAdapterInfo = makeMethod('requestAdapterInfo', origReqInfo, function() {
+              return origReqInfo.call(this).then((info) => wrapAdapterInfo(info));
+            });
+          }
+
+          if ('info' in adapter) {
+            try {
+              const infoDesc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(adapter), 'info') ||
+                Object.getOwnPropertyDescriptor(adapter, 'info');
+              Object.defineProperty(adapter, 'info', {
+                get: makeMethod('get info', infoDesc ? infoDesc.get : null, function() {
+                  const raw = infoDesc && infoDesc.get ? infoDesc.get.call(this) : {};
+                  return wrapAdapterInfo(raw);
+                }),
+                configurable: true,
+                enumerable: true,
+              });
+            } catch (_) {}
+          }
+
+          return adapter;
+        });
+      });
+    }
+
+    // 14. 电池状态规范化 (桌面台式机恒定交流电连接模拟，消除移动/沙箱电量特征)
+    if (typeof navigator !== 'undefined' && navigator.getBattery) {
+      const origGetBattery = navigator.getBattery;
+      const navProto = Object.getPrototypeOf(navigator) || navigator;
+      navProto.getBattery = makeMethod('getBattery', origGetBattery, function() {
+        return origGetBattery.call(this).then((battery) => {
+          if (!battery) return battery;
+          try {
+            Object.defineProperty(battery, 'charging', { get: makeGetter('charging', () => true), configurable: true });
+            Object.defineProperty(battery, 'chargingTime', { get: makeGetter('chargingTime', () => 0), configurable: true });
+            Object.defineProperty(battery, 'dischargingTime', { get: makeGetter('dischargingTime', () => Infinity), configurable: true });
+            Object.defineProperty(battery, 'level', { get: makeGetter('level', () => 1.0), configurable: true });
+          } catch (_) {}
+          return battery;
+        });
+      });
     }
 
   } catch (_) {}
