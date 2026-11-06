@@ -126,6 +126,11 @@
     defineNavGetter('deviceMemory', () => CFG.memory);
     defineNavGetter('webdriver', () => false);
     defineNavGetter('platform', () => targetNavPlatform);
+    defineNavGetter('maxTouchPoints', () => 0);
+    defineNavGetter('pdfViewerEnabled', () => true);
+    defineNavGetter('vendor', () => 'Google Inc.');
+    defineNavGetter('vendorSub', () => '');
+    defineNavGetter('productSub', () => '20030107');
 
     const isMac = targetPlatform === 'macOS';
     const targetDpr = typeof CFG.devicePixelRatio === 'number'
@@ -326,22 +331,50 @@
     }
 
     // 4. AudioContext 噪点防护与幂等性保障
-    if (typeof window !== 'undefined' && window.AudioBuffer && AudioBuffer.prototype.getChannelData) {
-      const origGetChannelData = AudioBuffer.prototype.getChannelData;
+    if (typeof window !== 'undefined' && window.AudioBuffer) {
       const poisonedAudioBuffers = new WeakSet();
-      AudioBuffer.prototype.getChannelData = makeMethod(
-        'getChannelData',
-        origGetChannelData,
-        function() {
-          const data = origGetChannelData.apply(this, arguments);
-          if (data && data.length > 10 && !poisonedAudioBuffers.has(this)) {
-            const offset = ((CFG.audioSeed % 97) + 1) * 1e-7;
-            data[0] = data[0] + offset;
-            poisonedAudioBuffers.add(this);
+      const audioOffset = ((CFG.audioSeed % 97) + 1) * 1e-7;
+
+      let origGetChannelData = null;
+      const poisonBuffer = (buf, ch) => {
+        if (!buf || poisonedAudioBuffers.has(buf)) return;
+        try {
+          if (origGetChannelData) {
+            const data = origGetChannelData.call(buf, ch || 0);
+            if (data && data.length > 0) {
+              data[0] = data[0] + audioOffset;
+            }
           }
-          return data;
-        }
-      );
+        } catch (_) {}
+        poisonedAudioBuffers.add(buf);
+      };
+
+      if (AudioBuffer.prototype.getChannelData) {
+        origGetChannelData = AudioBuffer.prototype.getChannelData;
+        AudioBuffer.prototype.getChannelData = makeMethod(
+          'getChannelData',
+          origGetChannelData,
+          function(ch) {
+            poisonBuffer(this, ch || 0);
+            return origGetChannelData.apply(this, arguments);
+          }
+        );
+      }
+
+      if (AudioBuffer.prototype.copyFromChannel) {
+        const origCopyFromChannel = AudioBuffer.prototype.copyFromChannel;
+        AudioBuffer.prototype.copyFromChannel = makeMethod(
+          'copyFromChannel',
+          origCopyFromChannel,
+          function(dest, ch, startInCh) {
+            poisonBuffer(this, ch || 0);
+            origCopyFromChannel.apply(this, arguments);
+            if (dest && dest.length > 0 && dest[0] === 0) {
+              dest[0] = dest[0] + audioOffset;
+            }
+          }
+        );
+      }
     }
 
     if (typeof AnalyserNode !== 'undefined') {
@@ -1120,6 +1153,35 @@
           }
         );
       }
+
+      if (typeof Range !== 'undefined' && Range.prototype.getBoundingClientRect) {
+        const origRangeGetBoundingClientRect = Range.prototype.getBoundingClientRect;
+        Range.prototype.getBoundingClientRect = makeMethod(
+          'getBoundingClientRect',
+          origRangeGetBoundingClientRect,
+          function() {
+            const rect = origRangeGetBoundingClientRect.apply(this, arguments);
+            return wrapRect(rect);
+          }
+        );
+
+        if (Range.prototype.getClientRects) {
+          const origRangeGetClientRects = Range.prototype.getClientRects;
+          Range.prototype.getClientRects = makeMethod(
+            'getClientRects',
+            origRangeGetClientRects,
+            function() {
+              const list = origRangeGetClientRects.apply(this, arguments);
+              if (!list || list.length === 0) return list;
+              const res = [];
+              for (let i = 0; i < list.length; i++) {
+                res.push(wrapRect(list[i]));
+              }
+              return res;
+            }
+          );
+        }
+      }
     }
 
     // 16. Canvas 与 OffscreenCanvas 字体度量 (measureText) 亚像素防护 (杜绝系统本地字体枚举与渲染差分探测)
@@ -1167,6 +1229,138 @@
           });
         }
       );
+    }
+
+    // 18. 语音合成 (SpeechSynthesis) 平台音色对齐 (消除 OS 语音引擎特征穿透)
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      const origGetVoices = window.speechSynthesis.getVoices;
+      const synthProto = Object.getPrototypeOf(window.speechSynthesis) || window.speechSynthesis;
+
+      const macVoicesList = [
+        { name: 'Alex', lang: 'en-US', localService: true, default: true, voiceURI: 'Alex' },
+        { name: 'Samantha', lang: 'en-US', localService: true, default: false, voiceURI: 'Samantha' },
+        { name: 'Victoria', lang: 'en-US', localService: true, default: false, voiceURI: 'Victoria' },
+        { name: 'Fred', lang: 'en-US', localService: true, default: false, voiceURI: 'Fred' },
+        { name: 'Mei-Jia', lang: 'zh-TW', localService: true, default: false, voiceURI: 'Mei-Jia' },
+        { name: 'Ting-Ting', lang: 'zh-CN', localService: true, default: false, voiceURI: 'Ting-Ting' },
+        { name: 'Sin-ji', lang: 'zh-HK', localService: true, default: false, voiceURI: 'Sin-ji' },
+        { name: 'Google US English', lang: 'en-US', localService: false, default: false, voiceURI: 'Google US English' },
+        { name: 'Google 國語（臺灣）', lang: 'zh-TW', localService: false, default: false, voiceURI: 'Google 國語（臺灣）' },
+        { name: 'Google 普通话（中国大陆）', lang: 'zh-CN', localService: false, default: false, voiceURI: 'Google 普通话（中国大陆）' },
+      ];
+
+      const winVoicesList = [
+        { name: 'Microsoft David - English (United States)', lang: 'en-US', localService: true, default: true, voiceURI: 'Microsoft David - English (United States)' },
+        { name: 'Microsoft Mark - English (United States)', lang: 'en-US', localService: true, default: false, voiceURI: 'Microsoft Mark - English (United States)' },
+        { name: 'Microsoft Zira - English (United States)', lang: 'en-US', localService: true, default: false, voiceURI: 'Microsoft Zira - English (United States)' },
+        { name: 'Microsoft Hanhan - Chinese (Traditional, Taiwan)', lang: 'zh-TW', localService: true, default: false, voiceURI: 'Microsoft Hanhan - Chinese (Traditional, Taiwan)' },
+        { name: 'Microsoft Huihui - Chinese (Simplified, PRC)', lang: 'zh-CN', localService: true, default: false, voiceURI: 'Microsoft Huihui - Chinese (Simplified, PRC)' },
+        { name: 'Google US English', lang: 'en-US', localService: false, default: false, voiceURI: 'Google US English' },
+        { name: 'Google 國語（臺灣）', lang: 'zh-TW', localService: false, default: false, voiceURI: 'Google 國語（臺灣）' },
+        { name: 'Google 普通话（中国大陆）', lang: 'zh-CN', localService: false, default: false, voiceURI: 'Google 普通话（中国大陆）' },
+      ];
+
+      const rawVoiceDefs = isMac ? macVoicesList : winVoicesList;
+      const alignedVoices = rawVoiceDefs.map((def) => {
+        const v = typeof SpeechSynthesisVoice !== 'undefined'
+          ? Object.create(SpeechSynthesisVoice.prototype)
+          : {};
+        Object.assign(v, def);
+        return v;
+      });
+
+      synthProto.getVoices = makeMethod('getVoices', origGetVoices, function() {
+        return alignedVoices;
+      });
+    }
+
+    // 19. 本地字体探针防护 (FontFaceSet.prototype.check & window.queryLocalFonts)
+    const macFontSet = new Set([
+      'sf pro', 'sf pro display', 'sf pro text', 'helvetica neue',
+      'menlo', 'monaco', 'apple color emoji', 'pingfang sc', 'pingfang tc',
+      'apple sd gothic neo', 'geneva', 'lucida grande',
+    ]);
+    const winFontSet = new Set([
+      'segoe ui', 'segoe ui historic', 'segoe ui emoji', 'calibri',
+      'cambria', 'consolas', 'ms gothic', 'ms mincho', 'microsoft yahei',
+      'simsun', 'simhei', 'mingliu',
+    ]);
+
+    const extractFontName = (fontStr) => {
+      if (!fontStr || typeof fontStr !== 'string') return '';
+      const match = fontStr.match(/['"]([^'"]+)['"]/);
+      if (match) return match[1].toLowerCase().trim();
+      const parts = fontStr.split(/\s+/);
+      return (parts[parts.length - 1] || '').toLowerCase().trim();
+    };
+
+    if (typeof FontFaceSet !== 'undefined' && FontFaceSet.prototype.check) {
+      const origCheck = FontFaceSet.prototype.check;
+      FontFaceSet.prototype.check = makeMethod('check', origCheck, function(font, text) {
+        const fName = extractFontName(font);
+        if (fName) {
+          if (isMac) {
+            if (macFontSet.has(fName)) return true;
+            if (winFontSet.has(fName)) return false;
+          } else {
+            if (winFontSet.has(fName)) return true;
+            if (macFontSet.has(fName)) return false;
+          }
+        }
+        return origCheck.apply(this, arguments);
+      });
+    }
+
+    if (typeof window !== 'undefined' && window.queryLocalFonts) {
+      const origQueryLocal = window.queryLocalFonts;
+      const macLocalFonts = [
+        { family: 'SF Pro', fullName: 'SF Pro', postscriptName: 'SFPro-Regular', style: 'Regular' },
+        { family: 'Helvetica Neue', fullName: 'Helvetica Neue', postscriptName: 'HelveticaNeue', style: 'Regular' },
+        { family: 'Menlo', fullName: 'Menlo', postscriptName: 'Menlo-Regular', style: 'Regular' },
+        { family: 'Monaco', fullName: 'Monaco', postscriptName: 'Monaco', style: 'Regular' },
+        { family: 'Apple Color Emoji', fullName: 'Apple Color Emoji', postscriptName: 'AppleColorEmoji', style: 'Regular' },
+      ];
+      const winLocalFonts = [
+        { family: 'Segoe UI', fullName: 'Segoe UI', postscriptName: 'SegoeUI', style: 'Regular' },
+        { family: 'Calibri', fullName: 'Calibri', postscriptName: 'Calibri', style: 'Regular' },
+        { family: 'Consolas', fullName: 'Consolas', postscriptName: 'Consolas', style: 'Regular' },
+        { family: 'Arial', fullName: 'Arial', postscriptName: 'ArialMT', style: 'Regular' },
+        { family: 'Microsoft YaHei', fullName: 'Microsoft YaHei', postscriptName: 'MicrosoftYaHei', style: 'Regular' },
+      ];
+      window.queryLocalFonts = makeMethod('queryLocalFonts', origQueryLocal, async function() {
+        return isMac ? macLocalFonts : winLocalFonts;
+      });
+    }
+
+    // 20. CSS 动态媒体查询 (window.matchMedia) 与广色域 (Display P3) 对齐
+    if (typeof window !== 'undefined' && window.matchMedia) {
+      const origMatchMedia = window.matchMedia;
+      const wrappedMatchMedia = makeMethod('matchMedia', origMatchMedia, function(query) {
+        const mql = origMatchMedia.apply(this, arguments);
+        if (!query || typeof query !== 'string') return mql;
+        const norm = query.toLowerCase().replace(/\s+/g, '');
+        if (norm.includes('color-gamut:p3')) {
+          const matches = isMac && targetDpr >= 2.0;
+          return {
+            matches,
+            media: query,
+            onchange: null,
+            addListener: makeMethod('addListener', null, function() {}),
+            removeListener: makeMethod('removeListener', null, function() {}),
+            addEventListener: makeMethod('addEventListener', null, function() {}),
+            removeEventListener: makeMethod('removeEventListener', null, function() {}),
+            dispatchEvent: makeMethod('dispatchEvent', null, function() { return false; }),
+          };
+        }
+        return mql;
+      });
+      window.matchMedia = wrappedMatchMedia;
+      try {
+        const winProto = Object.getPrototypeOf(window);
+        if (winProto && 'matchMedia' in winProto) {
+          winProto.matchMedia = wrappedMatchMedia;
+        }
+      } catch (_) {}
     }
 
   } catch (_) {}

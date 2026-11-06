@@ -111,6 +111,9 @@ test('inject.js stealth hardening and prototype protection', () => {
       getChannelData(_ch) {
         return this._data;
       }
+      copyFromChannel(dest, _ch) {
+        dest.set(this._data);
+      }
     }
     class MockRTCPeerConnection {
       static generateCertificate(keygenAlgorithm) {
@@ -207,6 +210,45 @@ test('inject.js stealth hardening and prototype protection', () => {
       }
     }
 
+    class MockRange {
+      getBoundingClientRect() {
+        return new MockDOMRect(10, 20, 100, 50);
+      }
+      getClientRects() {
+        return [new MockDOMRect(10, 20, 100, 50)];
+      }
+    }
+
+    class MockSpeechSynthesisVoice {
+      constructor(name = '', lang = 'en-US', localService = true, isDefault = false) {
+        this.name = name;
+        this.lang = lang;
+        this.localService = localService;
+        this.default = isDefault;
+        this.voiceURI = name;
+      }
+      get [Symbol.toStringTag]() { return 'SpeechSynthesisVoice'; }
+    }
+
+    class MockSpeechSynthesis {
+      getVoices() {
+        return [new MockSpeechSynthesisVoice('Original Host Voice', 'en-US', true, true)];
+      }
+    }
+
+    class MockFontFaceSet {
+      check(font, _text) {
+        return false;
+      }
+    }
+
+    class MockMediaQueryList {
+      constructor(media = '', matches = false) {
+        this.media = media;
+        this.matches = matches;
+      }
+    }
+
     class MockKeyboardLayoutMap extends Map {
       get [Symbol.toStringTag]() { return 'KeyboardLayoutMap'; }
     }
@@ -285,6 +327,13 @@ test('inject.js stealth hardening and prototype protection', () => {
     globalThis.OffscreenCanvasRenderingContext2D = MockOffscreenCanvasRenderingContext2D;
     globalThis.OffscreenCanvas = MockOffscreenCanvas;
     globalThis.AnalyserNode = MockAnalyserNode;
+    globalThis.Range = MockRange;
+    globalThis.SpeechSynthesis = MockSpeechSynthesis;
+    globalThis.SpeechSynthesisVoice = MockSpeechSynthesisVoice;
+    globalThis.speechSynthesis = new MockSpeechSynthesis();
+    globalThis.FontFaceSet = MockFontFaceSet;
+    globalThis.document = { fonts: new MockFontFaceSet() };
+    globalThis.matchMedia = (q) => new MockMediaQueryList(q, false);
   `, sandbox);
 
   // Execute inject.js inside the isolated VM
@@ -749,6 +798,45 @@ test('inject.js stealth hardening and prototype protection', () => {
 
   // 33. Assert WebGL hardware capability alignment
   assert.equal(gl.getParameter(3379), 16384, 'MAX_TEXTURE_SIZE should align to 16384');
+
+  // 34. Assert speechSynthesis.getVoices Windows profile alignment
+  const voices = vmGlobal.speechSynthesis.getVoices();
+  assert.ok(Array.isArray(voices) && voices.length > 0, 'getVoices should return array of voices');
+  assert.ok(voices.some((v: any) => v.name.includes('David') || v.name.includes('Microsoft')));
+  assert.match(
+    vmGlobal.speechSynthesis.getVoices.toString(),
+    /function getVoices\(\)\s*\{\s*\[native code\]\s*\}/
+  );
+
+  // 35. Assert document.fonts.check Windows font matrix alignment
+  assert.equal(vmGlobal.document.fonts.check("12px 'Segoe UI'"), true);
+  assert.equal(vmGlobal.document.fonts.check("12px 'SF Pro Display'"), false);
+  assert.match(
+    vmGlobal.document.fonts.check.toString(),
+    /function check\(\)\s*\{\s*\[native code\]\s*\}/
+  );
+
+  // 36. Assert AudioBuffer.prototype.copyFromChannel noise parity with getChannelData
+  const ab = new vmGlobal.AudioBuffer();
+  const destBuf = new Float32Array(32);
+  ab.copyFromChannel(destBuf, 0);
+  assert.notEqual(destBuf[0], 0, 'copyFromChannel must apply deterministic noise');
+  const directBuf = ab.getChannelData(0);
+  assert.equal(destBuf[0], directBuf[0], 'copyFromChannel and getChannelData must be identical');
+
+  // 37. Assert Range.prototype.getBoundingClientRect subpixel noise
+  const range = new vmGlobal.Range();
+  const rangeRect = range.getBoundingClientRect();
+  assert.equal(rangeRect instanceof vmGlobal.DOMRect, true);
+  assert.notEqual(rangeRect.width, 100, 'Range.getBoundingClientRect must have subpixel noise');
+
+  // 38. Assert navigator.maxTouchPoints, pdfViewerEnabled & vendor
+  assert.equal(vmGlobal.navigator.maxTouchPoints, 0, 'Desktop maxTouchPoints must be 0');
+  assert.equal(vmGlobal.navigator.pdfViewerEnabled, true, 'pdfViewerEnabled must be true');
+  assert.equal(vmGlobal.navigator.vendor, 'Google Inc.', 'navigator.vendor must be Google Inc.');
+
+  // 39. Assert window.matchMedia color-gamut: p3 alignment
+  assert.equal(vmGlobal.matchMedia('(color-gamut: p3)').matches, false);
 });
 
 test('inject.js macOS profile alignment and Metal WebGPU spoofing', () => {
@@ -807,12 +895,48 @@ test('inject.js macOS profile alignment and Metal WebGPU spoofing', () => {
 
     class MockScreen {}
 
+    class MockSpeechSynthesisVoice {
+      constructor(name = '', lang = 'en-US', localService = true, isDefault = false) {
+        this.name = name;
+        this.lang = lang;
+        this.localService = localService;
+        this.default = isDefault;
+        this.voiceURI = name;
+      }
+      get [Symbol.toStringTag]() { return 'SpeechSynthesisVoice'; }
+    }
+
+    class MockSpeechSynthesis {
+      getVoices() {
+        return [new MockSpeechSynthesisVoice('Original Host Voice', 'en-US', true, true)];
+      }
+    }
+
+    class MockFontFaceSet {
+      check(font, _text) {
+        return false;
+      }
+    }
+
+    class MockMediaQueryList {
+      constructor(media = '', matches = false) {
+        this.media = media;
+        this.matches = matches;
+      }
+    }
+
     MockNavigator.prototype.gpu = new MockGPU();
     globalThis.Navigator = MockNavigator;
     globalThis.navigator = new MockNavigator();
     globalThis.Screen = MockScreen;
     globalThis.screen = new MockScreen();
     globalThis.GPUAdapterInfo = MockGPUAdapterInfo;
+    globalThis.SpeechSynthesis = MockSpeechSynthesis;
+    globalThis.SpeechSynthesisVoice = MockSpeechSynthesisVoice;
+    globalThis.speechSynthesis = new MockSpeechSynthesis();
+    globalThis.FontFaceSet = MockFontFaceSet;
+    globalThis.document = { fonts: new MockFontFaceSet() };
+    globalThis.matchMedia = (q) => new MockMediaQueryList(q, false);
 
     window.__KV_FP_CONFIG = {
       profileCode: "FP-MAC-01",
@@ -884,4 +1008,17 @@ test('inject.js macOS profile alignment and Metal WebGPU spoofing', () => {
   assert.equal(vmGlobal.window.devicePixelRatio, 2.0, 'macOS devicePixelRatio must be 2.0');
   assert.equal(vmGlobal.screen.availTop, 25, 'macOS screen.availTop must be 25 (menu bar)');
   assert.equal(vmGlobal.screen.availHeight, 1440 - 25, 'macOS screen.availHeight must be screenH - 25');
+
+  // Assert macOS voices alignment
+  const macVoices = vmGlobal.speechSynthesis.getVoices();
+  assert.ok(Array.isArray(macVoices) && macVoices.length > 0);
+  assert.ok(macVoices.some((v: any) => v.name.includes('Alex') || v.name.includes('Samantha')));
+
+  // Assert macOS system font matrix
+  assert.equal(vmGlobal.document.fonts.check("12px 'SF Pro Display'"), true);
+  assert.equal(vmGlobal.document.fonts.check("12px 'Segoe UI'"), false);
+
+  // Assert macOS wide gamut display
+  assert.equal(vmGlobal.matchMedia('(color-gamut: p3)').matches, true);
+  assert.equal(vmGlobal.navigator.maxTouchPoints, 0);
 });
