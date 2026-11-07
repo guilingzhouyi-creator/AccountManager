@@ -22,10 +22,11 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 
 function run(cmd, args, options = {}) {
   console.log(`\n▶ $ ${cmd} ${args.join(' ')}`);
+  const isCmdBatch = process.platform === 'win32' && (cmd === 'npm' || cmd === 'npx');
   const res = spawnSync(cmd, args, {
     stdio: 'inherit',
     cwd: ROOT_DIR,
-    shell: process.platform === 'win32',
+    shell: isCmdBatch,
     ...options,
   });
   if (res.status !== 0) {
@@ -64,7 +65,14 @@ async function main() {
   // 1. 本地前置质量门禁审查
   console.log('\n[1/6] 执行发布前置测试全量回归...');
   run('npm', ['test']);
-  run('cargo', ['test', '--no-default-features', '--manifest-path', 'src-tauri/Cargo.toml', '--', '--quiet']);
+  run('cargo', [
+    'test',
+    '--no-default-features',
+    '--manifest-path',
+    'src-tauri/Cargo.toml',
+    '--',
+    '--quiet'
+  ]);
 
   // 2. 版本号升级
   console.log(`\n[2/6] 语义化版本自增 (${explicitVer ? '精确设定: v' + explicitVer : '类型: ' + bumpType})...`);
@@ -90,7 +98,12 @@ async function main() {
   // 4. 更新本地桌面快捷方式
   console.log('\n[4/6] 同步更新桌面快捷方式指向最新构建产物...');
   try {
-    run('powershell', ['-ExecutionPolicy', 'Bypass', '-File', 'scripts/update-desktop-shortcut.ps1']);
+    run('powershell', [
+      '-ExecutionPolicy',
+      'Bypass',
+      '-File',
+      'scripts/update-desktop-shortcut.ps1'
+    ]);
   } catch (err) {
     console.warn('⚠️ 桌面快捷方式更新警告:', err.message);
   }
@@ -99,10 +112,11 @@ async function main() {
   console.log('\n[5/6] 提交版本变更与发布台账...');
   run('git', ['add', '.']);
   const commitMsg = `chore(release): bump version to ${tagName} with complete artifacts`;
-  run('git', ['commit', '-m', commitMsg]);
+  run('git', ['commit', '-m', commitMsg], { shell: false });
 
   console.log(`\n🏷️ 创建带注释的 Git Tag: ${tagName}`);
-  run('git', ['tag', '-a', tagName, '-m', `Release ${tagName}: automated production release`]);
+  const tagMsg = `Release ${tagName}: automated production release`;
+  run('git', ['tag', '-a', tagName, '-m', tagMsg], { shell: false });
 
   // 6. 推送到远端
   if (!skipPush) {

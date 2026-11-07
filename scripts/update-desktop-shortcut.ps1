@@ -2,6 +2,15 @@ $targetExe = "C:\CODE_game-development\google-account-manager\dist-release\windo
 $workDir = "C:\CODE_game-development\google-account-manager\dist-release\windows"
 $desktop = [Environment]::GetFolderPath('Desktop')
 
+$packageJsonPath = Join-Path $PSScriptRoot "..\package.json"
+$ver = "v0.2.1"
+if (Test-Path $packageJsonPath) {
+    try {
+        $pkg = Get-Content $packageJsonPath -Raw | ConvertFrom-Json
+        if ($pkg.version) { $ver = "v$($pkg.version)" }
+    } catch {}
+}
+
 $wsh = New-Object -ComObject WScript.Shell
 
 $links = Get-ChildItem -Path $desktop -Filter "*Google*.lnk"
@@ -10,7 +19,7 @@ if ($links.Count -eq 0) {
     $sc.TargetPath = $targetExe
     $sc.WorkingDirectory = $workDir
     $sc.IconLocation = "$targetExe,0"
-    $sc.Description = "Google & ChatGPT 账号管理保险箱 v0.2.0"
+    $sc.Description = "Google & ChatGPT 账号管理保险箱 $ver"
     $sc.Save()
     Write-Host "Created new shortcut: $desktop\Google 账号管理保险箱.lnk"
 } else {
@@ -19,7 +28,7 @@ if ($links.Count -eq 0) {
         $sc.TargetPath = $targetExe
         $sc.WorkingDirectory = $workDir
         $sc.IconLocation = "$targetExe,0"
-        $sc.Description = "Google & ChatGPT 账号管理保险箱 v0.2.0"
+        $sc.Description = "Google & ChatGPT 账号管理保险箱 $ver"
         $sc.Save()
         Write-Host "Updated: $($lnk.Name) -> $($sc.TargetPath)"
     }

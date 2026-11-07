@@ -41,7 +41,8 @@
           </th>
           <th style="width: 160px;">登录密码</th>
           <th style="width: 170px;">2FA 实时动态码</th>
-          <th>辅助邮箱</th>
+          <th style="width: 170px;">辅助邮箱</th>
+          <th style="width: 160px;">备注</th>
           <th style="width: 170px;">代理节点</th>
           <th
             style="width: 120px;"
@@ -59,7 +60,13 @@
         <tr
           v-for="(acc, index) in accounts"
           :key="acc.id"
-          :class="[acc.account_type.toLowerCase(), { 'is-deactivated': !!acc.deactivated_date, 'is-selected': selectedIds?.has(acc.id) }]"
+          :class="[
+            acc.account_type.toLowerCase(),
+            {
+              'is-deactivated': !!acc.deactivated_date,
+              'is-selected': selectedIds?.has(acc.id)
+            }
+          ]"
         >
           <!-- 批量选择复选框 -->
           <td style="text-align: center;">
@@ -100,14 +107,20 @@
                   class="tbl-oauth-pill"
                   :class="{ 'is-authed': acc.oauth_authorized }"
                   @click.stop="$emit('toggle-oauth', acc)"
-                  :title="acc.oauth_authorized ? '已完成 Agy OAuth 认证 (点击切换状态)' : '尚未完成 Agy OAuth 认证 (点击标记已完成)'"
+                  :title="acc.oauth_authorized
+                    ? '已完成 Agy OAuth 认证 (点击切换状态)'
+                    : '尚未完成 Agy OAuth 认证 (点击标记已完成)'"
                 >
                   <span v-if="acc.oauth_authorized">🛡️ OAuth</span>
                   <span v-else>⚪ 待认证</span>
                 </button>
               </div>
               <div class="email-details" @click="copyText(acc.account_email, '账号')">
-                <span class="mono">{{ revealedEmails[acc.id] ? acc.account_email : maskEmail(acc.account_email) }}</span>
+                <span class="mono">{{
+                  revealedEmails[acc.id]
+                    ? acc.account_email
+                    : maskEmail(acc.account_email)
+                }}</span>
                 <button
                   type="button"
                   class="mini-link"
@@ -137,7 +150,10 @@
           <td class="col-totp">
             <div v-if="acc.two_factor_secret" class="totp-badge-table" @click="copyTotp(acc)">
               <span class="totp-code mono">{{ formatTotp(totpMap[acc.id]?.code) }}</span>
-              <span class="totp-rem" :class="{ danger: remainingSec <= 5 }">{{ remainingSec }}s</span>
+              <span
+                class="totp-rem"
+                :class="{ danger: remainingSec <= 5 }"
+              >{{ remainingSec }}s</span>
             </div>
             <span v-else class="text-empty">-</span>
           </td>
@@ -146,13 +162,34 @@
           <td class="col-recovery">
             <span
               v-if="acc.recovery_email"
-              class="mono clickable"
+              class="mono clickable recovery-text"
               @click="copyText(acc.recovery_email, '辅助邮箱')"
-              title="点击复制"
+              :title="`${acc.recovery_email}\n(点击复制)`"
             >
               {{ acc.recovery_email }}
             </span>
             <span v-else class="text-empty">-</span>
+          </td>
+
+          <!-- 备注 -->
+          <td class="col-notes">
+            <span
+              v-if="acc.notes"
+              class="notes-text clickable"
+              @click="copyText(acc.notes, '备注')"
+              @dblclick.stop="$emit('edit', acc)"
+              :title="`${acc.notes}\n(单击复制，双击编辑)`"
+            >
+              {{ acc.notes }}
+            </span>
+            <span
+              v-else
+              class="text-empty clickable"
+              @dblclick.stop="$emit('edit', acc)"
+              title="双击添加备注"
+            >
+              -
+            </span>
           </td>
 
           <!-- 代理节点与锁定 -->
@@ -188,7 +225,11 @@
               🚀
             </button>
             <button class="btn-tbl-icon" @click="$emit('edit', acc)" title="编辑">✏️</button>
-            <button class="btn-tbl-icon danger" @click="$emit('delete', acc.id)" title="删除">🗑️</button>
+            <button
+              class="btn-tbl-icon danger"
+              @click="$emit('delete', acc.id)"
+              title="删除"
+            >🗑️</button>
           </td>
         </tr>
       </tbody>
@@ -564,6 +605,34 @@ td {
 .totp-code { font-weight: 700; color: #34d399; font-size: 0.85rem; }
 .totp-rem { font-size: 0.7rem; color: #a7f3d0; }
 .totp-rem.danger { color: #f43f5e; font-weight: bold; }
+
+.col-recovery {
+  max-width: 170px;
+}
+.recovery-text {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.col-notes {
+  max-width: 160px;
+}
+.notes-text {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.78rem;
+  color: #cbd5e1;
+  transition: color 0.15s ease;
+}
+.notes-text:hover {
+  color: #38bdf8;
+}
 
 .proxy-badge {
   background: rgba(56, 189, 248, 0.1);
