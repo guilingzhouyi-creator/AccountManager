@@ -171,6 +171,7 @@ const emit = defineEmits<{
   (e: 'close'): void;
   (e: 'refresh'): void;
   (e: 'filter', groupName: string): void;
+  (e: 'group-renamed', oldName: string, newName: string): void;
   (e: 'toast', msg: string): void;
 }>();
 
@@ -178,7 +179,7 @@ const newGroupName = ref('');
 const saving = ref(false);
 const editingGroupName = ref<string | null>(null);
 const renameTargetName = ref('');
-const renameInputRef = ref<HTMLInputElement | null>(null);
+const renameInputRef = ref<HTMLInputElement[] | HTMLInputElement | null>(null);
 const persistentGroups = ref<string[]>([]);
 
 async function loadPersistentGroups() {
@@ -255,7 +256,11 @@ function handleStartRename(name: string) {
   editingGroupName.value = name;
   renameTargetName.value = name;
   nextTick(() => {
-    renameInputRef.value?.focus();
+    const el = Array.isArray(renameInputRef.value)
+      ? renameInputRef.value[0]
+      : renameInputRef.value;
+    el?.focus();
+    el?.select();
   });
 }
 
@@ -270,8 +275,12 @@ async function handleConfirmRename(oldName: string) {
   try {
     const updatedCount = await api.renameAccountGroup(oldName, newName);
     await loadPersistentGroups();
-    emit('toast', `🎉 成功将分组「${oldName}」重命名为「${newName}」，已同步更新 ${updatedCount} 个账号！`);
+    const msg =
+      `🎉 成功将分组「${oldName}」重命名为「${newName}」，` +
+      `已同步更新 ${updatedCount} 个账号！`;
+    emit('toast', msg);
     editingGroupName.value = null;
+    emit('group-renamed', oldName, newName);
     emit('refresh');
   } catch (err: unknown) {
     emit('toast', `❌ 重命名失败: ${err instanceof Error ? err.message : String(err)}`);

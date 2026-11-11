@@ -3,14 +3,24 @@
     <table class="account-table">
       <thead>
         <tr>
-          <th style="width: 36px; text-align: center;">
-            <input
-              type="checkbox"
-              :checked="isAllSelected"
-              :indeterminate="isIndeterminate"
-              @change="$emit('toggle-select-all')"
-              title="全选/取消全选当前列表"
-            />
+          <th style="width: 52px; text-align: center;" class="th-select-cell">
+            <div class="th-select-box">
+              <input
+                type="checkbox"
+                :checked="isAllSelected"
+                :indeterminate="isIndeterminate"
+                @change="handleHeaderSelectAll"
+                title="全选/取消全选当前列表"
+              />
+              <button
+                type="button"
+                class="btn-th-invert"
+                @click.stop="handleHeaderInvert"
+                title="反选当前列表 (Ctrl+I)"
+              >
+                ⇄
+              </button>
+            </div>
           </th>
           <th
             style="width: 44px;"
@@ -68,17 +78,31 @@
             }
           ]"
         >
-          <!-- 批量选择复选框 -->
-          <td style="text-align: center;">
+          <!-- 批量选择复选框 (支持 Shift 连续多选) -->
+          <td
+            class="col-select"
+            style="text-align: center;"
+            @mousedown="handleSelectMouseDown($event)"
+            @click="handleSelectCellClick(acc, index, $event)"
+          >
             <input
               type="checkbox"
               :checked="selectedIds?.has(acc.id) || false"
-              @change="$emit('toggle-select', acc.id)"
+              @mousedown="handleSelectMouseDown($event)"
+              @click.stop="handleCheckboxClick(index, $event)"
+              @change.stop="$emit('toggle-select', acc.id)"
             />
           </td>
 
-          <!-- 序号 -->
-          <td class="col-index mono">{{ index + 1 }}</td>
+          <!-- 序号 (支持点击或 Shift 连续多选) -->
+          <td
+            class="col-index mono clickable"
+            title="点击选择/反选该行 (按住 Shift 连续多选)"
+            @mousedown="handleSelectMouseDown($event)"
+            @click="handleSelectCellClick(acc, index, $event)"
+          >
+            {{ index + 1 }}
+          </td>
 
           <!-- 平台 -->
           <td>
@@ -236,7 +260,11 @@
     </table>
 
     <transition name="fade">
-      <div v-if="toastMessage" class="toast-floating">
+      <div
+        v-if="toastMessage"
+        class="toast-floating"
+        :class="{ 'toast-above-batch': hasSelection }"
+      >
         {{ toastMessage }}
       </div>
     </transition>
@@ -244,11 +272,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onUnmounted } from 'vue';
+import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue';
 import type { GoogleAccount, TotpResult, SortMode } from '../types';
 import { api } from '../api';
 import { maskEmail, maskPassword } from '../utils/mask';
 import { computeUsageInfo } from '../utils/parser';
+import { computeRangeSelection } from '../utils/selection';
 import AccountGroupSelect from './AccountGroupSelect.vue';
 
 const props = defineProps<{
@@ -256,6 +285,8 @@ const props = defineProps<{
   selectedIds?: Set<string>;
   existingGroups?: string[];
   sortMode?: SortMode;
+  countdown?: number;
+  selectionEpoch?: number;
 }>();
 
 const emit = defineEmits<{
@@ -265,11 +296,112 @@ const emit = defineEmits<{
   (e: 'filter-group', group: string): void;
   (e: 'toggle-select', id: string): void;
   (e: 'toggle-select-all'): void;
+  (e: 'invert-select'): void;
+  (e: 'select-range', rangeIds: string[], willSelect: boolean): void;
   (e: 'toggle-oauth', account: GoogleAccount): void;
   (e: 'quick-update-group', accountId: string, newGroup: string): void;
   (e: 'open-group-manager'): void;
   (e: 'sort-change', mode: SortMode): void;
 }>();
+
+const lastClickedIndex = ref<number | null>(null);
+const hasSelection = computed(() => (props.selectedIds?.size ?? 0) > 0);
+
+watch(
+  () => props.accounts,
+  () => {
+    lastClickedIndex.value = null;
+  }
+);
+
+watch(
+  () => props.selectedIds?.size ?? 0,
+  (size) => {
+    if (size === 0) {
+      lastClickedIndex.value = null;
+    }
+  }
+);
+
+watch(
+  () => props.selectionEpoch,
+  () => {
+    lastClickedIndex.value = null;
+  }
+);
+
+function handleHeaderSelectAll() {
+  lastClickedIndex.value = null;
+  emit('toggle-select-all');
+}
+
+function handleHeaderInvert() {
+  lastClickedIndex.value = null;
+  emit('invert-select');
+}
+
+function handleSelectMouseDown(event: MouseEvent) {
+  if (event.shiftKey) {
+    event.preventDefault();
+  }
+}
+
+function handleRangeSelect(currentIndex: number) {
+  const allIds = props.accounts.map((a) => a.id);
+  const anchorIndex = lastClickedIndex.value;
+  const { rangeIds, newLastIndex } = computeRangeSelection(
+    allIds,
+    anchorIndex,
+    currentIndex
+  );
+
+  let willSelect = true;
+  if (
+    anchorIndex !== null &&
+    anchorIndex >= 0 &&
+    anchorIndex < props.accounts.length
+  ) {
+    const anchorId = props.accounts[anchorIndex].id;
+    willSelect = props.selectedIds?.has(anchorId) ?? true;
+  } else {
+    const currId = props.accounts[currentIndex]?.id;
+    willSelect = currId ? !props.selectedIds?.has(currId) : true;
+  }
+
+  lastClickedIndex.value = newLastIndex;
+  emit('select-range', rangeIds, willSelect);
+}
+
+function handleCheckboxClick(
+  index: number,
+  event: MouseEvent
+) {
+  if (event.shiftKey) {
+    event.preventDefault();
+    if (typeof window !== 'undefined') {
+      window.getSelection()?.removeAllRanges();
+    }
+    handleRangeSelect(index);
+  } else {
+    lastClickedIndex.value = index;
+  }
+}
+
+function handleSelectCellClick(
+  acc: GoogleAccount,
+  index: number,
+  event: MouseEvent
+) {
+  if (event.shiftKey) {
+    if (typeof window !== 'undefined') {
+      window.getSelection()?.removeAllRanges();
+    }
+    handleRangeSelect(index);
+  } else {
+    lastClickedIndex.value = index;
+    emit('toggle-select', acc.id);
+  }
+}
 
 function isHeaderActive(col: 'time' | 'group' | 'name' | 'status'): boolean {
   if (!props.sortMode) return false;
@@ -323,9 +455,11 @@ const isIndeterminate = computed(() => {
 const revealedEmails = reactive<Record<string, boolean>>({});
 const revealedPwds = reactive<Record<string, boolean>>({});
 const totpMap = reactive<Record<string, TotpResult>>({});
-const remainingSec = ref(30);
+const loadedSecrets: Record<string, string> = {};
+const remainingSec = ref(props.countdown ?? 30);
 const toastMessage = ref('');
 let timerId: number | null = null;
+let toastTimer: number | null = null;
 
 function toggleEmail(id: string) {
   revealedEmails[id] = !revealedEmails[id];
@@ -345,20 +479,59 @@ function formatTotp(code?: string) {
   return code;
 }
 
-async function refreshAllTotp() {
+async function refreshAllTotp(force = false) {
   const now = Math.floor(Date.now() / 1000);
-  remainingSec.value = 30 - (now % 30);
+  if (props.countdown === undefined) {
+    remainingSec.value = 30 - (now % 30);
+  }
 
+  const targets: GoogleAccount[] = [];
   for (const acc of props.accounts) {
-    if (!acc.two_factor_secret) continue;
-    try {
-      const res = await api.getTotp(acc.two_factor_secret);
-      totpMap[acc.id] = res;
-    } catch {
-      totpMap[acc.id] = { code: '------', remaining_seconds: 30, period: 30 };
+    const secret = acc.two_factor_secret || '';
+    if (!secret) {
+      delete totpMap[acc.id];
+      delete loadedSecrets[acc.id];
+      continue;
+    }
+    if (force || loadedSecrets[acc.id] !== secret || !totpMap[acc.id]) {
+      targets.push(acc);
     }
   }
+
+  if (targets.length === 0) return;
+
+  await Promise.all(
+    targets.map(async (acc) => {
+      try {
+        const res = await api.getTotp(acc.two_factor_secret);
+        totpMap[acc.id] = res;
+        loadedSecrets[acc.id] = acc.two_factor_secret;
+      } catch {
+        totpMap[acc.id] = { code: '------', remaining_seconds: 30, period: 30 };
+        delete loadedSecrets[acc.id];
+      }
+    })
+  );
 }
+
+watch(
+  () => props.countdown,
+  (val) => {
+    if (val === undefined) return;
+    remainingSec.value = val;
+    if (val === 30) {
+      refreshAllTotp(true);
+    }
+  },
+  { immediate: true }
+);
+
+watch(
+  () => props.accounts.map((a) => `${a.id}:${a.two_factor_secret || ''}`).join('|'),
+  () => {
+    refreshAllTotp(false);
+  }
+);
 
 function copyTotp(acc: GoogleAccount) {
   const t = totpMap[acc.id]?.code;
@@ -396,27 +569,32 @@ async function copyText(text: string, label: string) {
 
 function showToast(msg: string) {
   toastMessage.value = msg;
-  setTimeout(() => {
+  if (toastTimer !== null) clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
     if (toastMessage.value === msg) {
       toastMessage.value = '';
     }
+    toastTimer = null;
   }, 1600);
 }
 
 onMounted(() => {
-  refreshAllTotp();
-  timerId = window.setInterval(() => {
-    const now = Math.floor(Date.now() / 1000);
-    const rem = 30 - (now % 30);
-    remainingSec.value = rem;
-    if (rem === 30) {
-      refreshAllTotp();
-    }
-  }, 1000);
+  refreshAllTotp(true);
+  if (props.countdown === undefined) {
+    timerId = window.setInterval(() => {
+      const now = Math.floor(Date.now() / 1000);
+      const rem = 30 - (now % 30);
+      remainingSec.value = rem;
+      if (rem === 30) {
+        refreshAllTotp(true);
+      }
+    }, 1000);
+  }
 });
 
 onUnmounted(() => {
   if (timerId !== null) clearInterval(timerId);
+  if (toastTimer !== null) clearTimeout(toastTimer);
 });
 </script>
 
@@ -450,6 +628,42 @@ th {
   font-size: 0.76rem;
   text-transform: uppercase;
   letter-spacing: 0.5px;
+}
+
+.th-select-cell {
+  padding: 8px 4px !important;
+  user-select: none;
+}
+
+.th-select-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.btn-th-invert {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 3px;
+  color: #94a3b8;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-th-invert:hover {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #38bdf8;
+  transform: scale(1.08);
 }
 
 th.sortable-th {
@@ -499,7 +713,20 @@ td {
   vertical-align: middle;
 }
 
+.col-select {
+  cursor: pointer;
+  user-select: none;
+}
+
 .col-index { color: #64748b; font-size: 0.75rem; }
+.col-index.clickable {
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.15s ease;
+}
+.col-index.clickable:hover {
+  color: #38bdf8;
+}
 
 .type-pill {
   font-size: 0.68rem;
@@ -713,7 +940,13 @@ td {
   padding: 6px 14px;
   border-radius: 8px;
   font-size: 0.82rem;
-  z-index: 1000;
+  z-index: 2500;
+  pointer-events: none;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  transition: bottom 0.2s ease;
+}
+
+.toast-floating.toast-above-batch {
+  bottom: 96px;
 }
 </style>

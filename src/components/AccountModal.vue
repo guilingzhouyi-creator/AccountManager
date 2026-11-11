@@ -43,6 +43,7 @@ user@gmail.com----pwd123----recovery@outlook.com----JBSWY3DPEHPK3PXP
                   :existing-groups="existingGroups"
                   placeholder="未指定 (按各行原样)"
                   @change="handleBatchGroupChange"
+                  @open-manager="$emit('open-group-manager')"
                 />
                 <span class="batch-alias-hint" v-if="batchGroup">
                   ⚡ 自动递增别名: {{ extractGroupPrefix(batchGroup) }}1,
@@ -130,6 +131,7 @@ user@gmail.com----pwd123----recovery@outlook.com----JBSWY3DPEHPK3PXP
                 :existing-groups="existingGroups"
                 placeholder="+ 选择所属分组"
                 @change="handleGroupChange"
+                @open-manager="$emit('open-group-manager')"
               />
             </div>
           </div>
@@ -350,6 +352,7 @@ const emit = defineEmits<{
   (e: 'close'): void;
   (e: 'save', account: GoogleAccount): void;
   (e: 'batch-save', accounts: Partial<GoogleAccount>[]): void;
+  (e: 'open-group-manager'): void;
 }>();
 
 const isEdit = computed(() => !!props.account);
