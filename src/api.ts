@@ -118,17 +118,9 @@ export const api = {
   getVaultStatus: () => tauriInvoke<VaultStatus>('get_vault_status'),
   getDefaultVaultPath: () => tauriInvoke<string>('get_default_vault_path'),
   pickVaultFile: (initialDir?: string) =>
-    tauriInvoke<string | null>('pick_vault_file', {
-      initial_dir: initialDir,
-      initialDir,
-    }),
+    tauriInvoke<string | null>('pick_vault_file', { initialDir }),
   saveVaultFile: (defaultName?: string, initialDir?: string) =>
-    tauriInvoke<string | null>('save_vault_file', {
-      default_name: defaultName,
-      defaultName,
-      initial_dir: initialDir,
-      initialDir,
-    }),
+    tauriInvoke<string | null>('save_vault_file', { defaultName, initialDir }),
   getVaultMetadata: (path: string) =>
     tauriInvoke<VaultFileMetadata>('get_vault_metadata', { path }),
   revealVaultInExplorer: (path: string) =>
@@ -151,18 +143,9 @@ export const api = {
   batchImportAccounts: (records: Partial<GoogleAccount>[]) =>
     tauriInvoke<number>('batch_import_accounts', { records }),
   batchSetAccountGroup: (accountIds: string[], group: string) =>
-    tauriInvoke<number>('batch_set_account_group', {
-      accountIds,
-      account_ids: accountIds,
-      group,
-    }),
+    tauriInvoke<number>('batch_set_account_group', { accountIds, group }),
   renameAccountGroup: (oldGroup: string, newGroup: string) =>
-    tauriInvoke<number>('rename_account_group', {
-      oldGroup,
-      old_group: oldGroup,
-      newGroup,
-      new_group: newGroup,
-    }),
+    tauriInvoke<number>('rename_account_group', { oldGroup, newGroup }),
   deleteAccountGroup: (group: string) =>
     tauriInvoke<number>('delete_account_group', { group }),
   createGroup: (group: string) =>
@@ -170,31 +153,16 @@ export const api = {
   listGroups: () =>
     tauriInvoke<string[]>('list_groups'),
   exportAccountsText: (accountType: string) =>
-    tauriInvoke<string>('export_accounts_text', {
-      accountType,
-      account_type: accountType,
-    }),
+    tauriInvoke<string>('export_accounts_text', { accountType }),
   exportAccountsJson: () => tauriInvoke<string>('export_accounts_json'),
   importAccountsJson: (jsonContent: string) =>
-    tauriInvoke<number>('import_accounts_json', {
-      jsonContent,
-      json_content: jsonContent,
-    }),
+    tauriInvoke<number>('import_accounts_json', { jsonContent }),
   getTotp: (secret: string) => tauriInvoke<TotpResult>('get_totp', { secret }),
   launchBrowser: (account: GoogleAccount, dataDir?: string, targetUrl?: string) =>
-    tauriInvoke<LaunchResult>('launch_browser', {
-      account,
-      dataDir,
-      data_dir: dataDir,
-      targetUrl,
-      target_url: targetUrl,
-    }),
+    tauriInvoke<LaunchResult>('launch_browser', { account, dataDir, targetUrl }),
   getPendingOAuth: async (): Promise<string | null> => {
     try {
-      const res = await tauriInvoke<any>('get_pending_oauth');
-      if (typeof res === 'string') return res;
-      if (res && typeof res.url === 'string') return res.url;
-      return null;
+      return await tauriInvoke<string | null>('get_pending_oauth');
     } catch {
       return null;
     }
@@ -203,18 +171,9 @@ export const api = {
   logFromFrontend: (level: string, message: string, context?: string) =>
     tauriInvoke<void>('log_from_frontend', { level, message, context }).catch(() => {}),
   detectProxyEnvironment: (accountType?: string) =>
-    tauriInvoke<ProxyEnvironment>('detect_proxy_environment', {
-      accountType,
-      account_type: accountType,
-    }),
+    tauriInvoke<ProxyEnvironment>('detect_proxy_environment', { accountType }),
   switchClashNode: (controllerPort: number, secret: string | null, group: string, node: string) =>
-    tauriInvoke<void>('switch_clash_node', {
-      controllerPort,
-      controller_port: controllerPort,
-      secret,
-      group,
-      node,
-    }),
+    tauriInvoke<void>('switch_clash_node', { controllerPort, secret, group, node }),
   bindAccountProxyNode: (
     accountId: string,
     proxyUrl: string,
@@ -223,38 +182,24 @@ export const api = {
   ) =>
     tauriInvoke<GoogleAccount>('bind_account_proxy_node', {
       accountId,
-      account_id: accountId,
       proxyUrl,
-      proxy_url: proxyUrl,
       proxyNode,
-      proxy_node: proxyNode,
       locked,
     }),
   setAccountNodeLock: (accountId: string, locked: boolean) =>
-    tauriInvoke<GoogleAccount>('set_account_node_lock', {
-      accountId,
-      account_id: accountId,
-      locked,
-    }),
+    tauriInvoke<GoogleAccount>('set_account_node_lock', { accountId, locked }),
   checkAgyStatus: () =>
     tauriInvoke<{ agy_running: boolean; backend_port: number; has_pending_oauth: boolean }>('check_agy_status'),
-  registerUrlShim: () => tauriInvoke<{ ok: boolean; message: string } | string>('register_url_shim'),
-  unregisterUrlShim: () => tauriInvoke<{ ok: boolean; message: string } | string>('unregister_url_shim'),
+  registerUrlShim: () => tauriInvoke<string>('register_url_shim'),
+  unregisterUrlShim: () => tauriInvoke<string>('unregister_url_shim'),
   getRecentLogs: (lines?: number) =>
-    tauriInvoke<string[]>('get_recent_logs', {
-      maxLines: lines || 200,
-      max_lines: lines || 200,
-    }),
+    tauriInvoke<string[]>('get_recent_logs', { maxLines: lines || 200 }),
   clearLogs: () => tauriInvoke<void>('clear_logs'),
   openLogsDir: () => tauriInvoke<void>('open_logs_dir'),
   getLogStats: () => tauriInvoke<{ path: string; size_bytes: number; size_mb: string; exists: boolean }>('get_log_stats'),
   getCrashLog: async (): Promise<string | null> => {
     try {
-      const res = await tauriInvoke<any>('get_crash_log');
-      if (res === null || res === undefined) return null;
-      if (typeof res === 'string') return res;
-      if (typeof res === 'object' && 'content' in res) return res.content ?? null;
-      return null;
+      return await tauriInvoke<string | null>('get_crash_log');
     } catch {
       return null;
     }
@@ -262,10 +207,7 @@ export const api = {
   clearCrashLog: () => tauriInvoke<void>('clear_crash_log'),
   getLogLevel: async (): Promise<string> => {
     try {
-      const res = await tauriInvoke<any>('get_log_level');
-      if (typeof res === 'string') return res;
-      if (res && typeof res.level === 'string') return res.level;
-      return 'INFO';
+      return (await tauriInvoke<string>('get_log_level')) || 'INFO';
     } catch {
       return 'INFO';
     }
@@ -273,31 +215,17 @@ export const api = {
   setLogLevel: (level: string) => tauriInvoke<void>('set_log_level', { level }),
   exportDiagnosticReport: async (): Promise<string> => {
     try {
-      const res = await tauriInvoke<any>('export_diagnostic_report');
-      if (typeof res === 'string') return res;
-      if (res && typeof res.report === 'string') return res.report;
-      return String(res || '');
+      return (await tauriInvoke<string>('export_diagnostic_report')) || '';
     } catch (e: unknown) {
       throw new Error(`导出诊断报告失败: ${e instanceof Error ? e.message : String(e)}`);
     }
   },
   exportDiagnosticFile: async (targetPath?: string): Promise<string> => {
     try {
-      return await tauriInvoke<string>('export_diagnostic_file', {
-        targetPath,
-        target_path: targetPath,
-      });
+      return await tauriInvoke<string>('export_diagnostic_file', { targetPath });
     } catch (e: unknown) {
       throw new Error(`导出诊断包文件失败: ${e instanceof Error ? e.message : String(e)}`);
     }
   },
-  getAppVersionInfo: async (): Promise<AppVersionInfo> => {
-    try {
-      return await tauriInvoke<AppVersionInfo>('get_app_version_info');
-    } catch {
-      const baseUrl = getApiBaseUrl();
-      const res = await fetch(`${baseUrl}/api/version`);
-      return (await res.json()) as AppVersionInfo;
-    }
-  },
+  getAppVersionInfo: () => tauriInvoke<AppVersionInfo>('get_app_version_info'),
 };

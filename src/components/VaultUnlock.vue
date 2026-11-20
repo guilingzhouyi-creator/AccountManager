@@ -327,7 +327,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { api } from '../api';
 import type { VaultFileMetadata, AppVersionInfo } from '../types';
 import {
@@ -363,8 +363,17 @@ const showCreateWarningModal = ref(false);
 const hasAcknowledgedRisk = ref(false);
 const showModalPassword = ref(false);
 const passwordInputRef = ref<HTMLInputElement | null>(null);
+let metaSeq = 0;
+
+function handleVaultKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && showCreateWarningModal.value && !loading.value) {
+    e.preventDefault();
+    showCreateWarningModal.value = false;
+  }
+}
 
 onMounted(async () => {
+  window.addEventListener('keydown', handleVaultKeydown);
   // 0. 读取版本管理内核元数据
   try {
     appVersion.value = await api.getAppVersionInfo();
@@ -413,6 +422,10 @@ onMounted(async () => {
     vaultPath.value = validVault.absolute_path;
     await updateMetadata();
   }
+});
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleVaultKeydown);
 });
 
 // 扫描所有发现的密码箱
@@ -511,6 +524,7 @@ function selectVault(absPath: string) {
 }
 
 async function updateMetadata() {
+  const reqId = ++metaSeq;
   const current = vaultPath.value.trim();
   if (!current) {
     metadata.value = null;
@@ -518,7 +532,9 @@ async function updateMetadata() {
   }
   try {
     const meta = await api.getVaultMetadata(current);
-    metadata.value = meta;
+    if (reqId === metaSeq) {
+      metadata.value = meta;
+    }
   } catch (e) {
     console.warn('Metadata query failed', e);
   }
@@ -593,12 +609,13 @@ function switchMode(newMode: 'unlock' | 'create') {
     // 新建模式：如果当前选中的路径已经存在文件，自动生成一个未占用的新路径建议
     if (!vaultPath.value || (metadata.value && metadata.value.exists)) {
       const baseDir = metadata.value?.parent_dir || defaultVaultPath.value.replace(/[/\\][^/\\]+$/, '');
+      const sep = baseDir.includes('/') && !baseDir.includes('\\') ? '/' : '\\';
       const d = new Date();
       const dateTag = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
-      let candidate = baseDir ? `${baseDir}\\accounts_${dateTag}.vault` : `accounts_${dateTag}.vault`;
+      let candidate = baseDir ? `${baseDir}${sep}accounts_${dateTag}.vault` : `accounts_${dateTag}.vault`;
       let counter = 1;
       while (discoveredVaults.value.some((v) => v.absolute_path.toLowerCase() === candidate.toLowerCase())) {
-        candidate = baseDir ? `${baseDir}\\accounts_${dateTag}_${counter}.vault` : `accounts_${dateTag}_${counter}.vault`;
+        candidate = baseDir ? `${baseDir}${sep}accounts_${dateTag}_${counter}.vault` : `accounts_${dateTag}_${counter}.vault`;
         counter++;
       }
       vaultPath.value = candidate;

@@ -17,65 +17,112 @@ use std::collections::HashSet;
 use std::path::Path;
 use super::controller::decode_chunked_body;
 use super::types::{
-    classify_node_region, is_valid_proxy_node_name, load_proxy_database, resolve_path_template,
-    ProxyDatabase, ProxyNode,
+    classify_node_region, is_builtin_clash_policy, is_valid_proxy_node_name,
+    load_proxy_database, resolve_path_template, ProxyDatabase, ProxyNode,
 };
 
-pub fn parse_nodes_from_yaml_file(path: &Path) -> Vec<ProxyNode> {
-    let mut nodes = Vec::new();
-    if let Ok(content) = std::fs::read_to_string(path) {
-        let mut in_proxies = false;
-        let mut curr_name = String::new();
-        let mut curr_type = String::new();
-
-        for line in content.lines() {
-            let trimmed = line.trim();
-            if trimmed.starts_with("proxies:") {
-                in_proxies = true;
-                continue;
-            }
-            if in_proxies
-                && !line.starts_with(' ')
-                && !line.starts_with('\t')
-                && !line.starts_with('-')
-                && !trimmed.is_empty()
-            {
-                break;
-            }
-            if in_proxies {
-                if trimmed.starts_with("- name:") || trimmed.starts_with("name:") {
-                    if !curr_name.is_empty() && is_valid_proxy_node_name(&curr_name, None) {
-                        nodes.push(ProxyNode {
-                            name: curr_name.clone(),
-                            node_type: if curr_type.is_empty() { "ss".into() } else { curr_type.clone() },
-                            region: classify_node_region(&curr_name).to_string(),
-                            delay: None,
-                        });
-                    }
-                    curr_name = trimmed
-                        .trim_start_matches("- name:")
-                        .trim_start_matches("name:")
-                        .trim()
-                        .trim_matches(|c| c == '\'' || c == '"')
-                        .to_string();
-                    curr_type = "ss".to_string();
-                } else if trimmed.starts_with("type:") {
-                    curr_type = trimmed["type:".len()..]
-                        .trim()
-                        .trim_matches(|c| c == '\'' || c == '"')
-                        .to_string();
+fn extract_inline_yaml_field(obj_body: &str, key: &str) -> Option<String> {
+    let trimmed = obj_body.trim();
+    for seg in trimmed.split(',') {
+        let s = seg.trim();
+        if let Some((k, v)) = s.split_once(':') {
+            let clean_k = k.trim().trim_matches(|c| c == '\'' || c == '"');
+            if clean_k.eq_ignore_ascii_case(key) {
+                let clean_v = v
+                    .trim()
+                    .trim_matches(|c| c == '\'' || c == '"')
+                    .to_string();
+                if !clean_v.is_empty() {
+                    return Some(clean_v);
                 }
             }
         }
-        if !curr_name.is_empty() && is_valid_proxy_node_name(&curr_name, None) {
-            nodes.push(ProxyNode {
-                name: curr_name.clone(),
-                node_type: if curr_type.is_empty() { "ss".into() } else { curr_type },
-                region: classify_node_region(&curr_name).to_string(),
+    }
+    None
+}
+
+pub fn parse_nodes_from_yaml_file(path: &Path) -> Vec<ProxyNode> {
+    let Ok(content) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    parse_nodes_from_yaml_str(&content)
+}
+
+pub fn parse_nodes_from_yaml_str(content: &str) -> Vec<ProxyNode> {
+    let mut nodes = Vec::new();
+    let mut in_proxies = false;
+    let mut curr_name = String::new();
+    let mut curr_type = String::new();
+
+    let flush_current = |name: &mut String, ntype: &mut String, out: &mut Vec<ProxyNode>| {
+        if !name.is_empty() && is_valid_proxy_node_name(name, None) {
+            out.push(ProxyNode {
+                name: name.clone(),
+                node_type: if ntype.is_empty() { "ss".into() } else { ntype.clone() },
+                region: classify_node_region(name).to_string(),
                 delay: None,
             });
         }
+        name.clear();
+        ntype.clear();
+    };
+
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if trimmed.starts_with("proxies:") {
+            in_proxies = true;
+            continue;
+        }
+        if in_proxies && !line.starts_with(' ') && !line.starts_with('\t') && !line.starts_with('-') {
+            break;
+        }
+        if !in_proxies {
+            continue;
+        }
+
+        // 支持现代 Clash/Mihomo 单行流式映射格式: - { name: "...", type: vless, ... }
+        if let Some(flow_start) = trimmed.find('{') {
+            if let Some(flow_end) = trimmed.rfind('}') {
+                if flow_end > flow_start {
+                    flush_current(&mut curr_name, &mut curr_type, &mut nodes);
+                    let flow_inner = &trimmed[flow_start + 1..flow_end];
+                    if let Some(name) = extract_inline_yaml_field(flow_inner, "name") {
+                        if is_valid_proxy_node_name(&name, None) {
+                            let ntype = extract_inline_yaml_field(flow_inner, "type")
+                                .unwrap_or_else(|| "ss".to_string());
+                            nodes.push(ProxyNode {
+                                region: classify_node_region(&name).to_string(),
+                                name,
+                                node_type: ntype,
+                                delay: None,
+                            });
+                        }
+                    }
+                    continue;
+                }
+            }
+        }
+
+        if trimmed.starts_with("- name:") || trimmed.starts_with("name:") {
+            flush_current(&mut curr_name, &mut curr_type, &mut nodes);
+            curr_name = trimmed
+                .trim_start_matches("- name:")
+                .trim_start_matches("name:")
+                .trim()
+                .trim_matches(|c| c == '\'' || c == '"')
+                .to_string();
+            curr_type = "ss".to_string();
+        } else if trimmed.starts_with("type:") {
+            curr_type = trimmed["type:".len()..]
+                .trim()
+                .trim_matches(|c| c == '\'' || c == '"')
+                .to_string();
+        }
     }
+    flush_current(&mut curr_name, &mut curr_type, &mut nodes);
     nodes
 }
 
@@ -207,26 +254,133 @@ pub fn scan_local_clash_nodes() -> Vec<ProxyNode> {
     scan_all_local_nodes(&db)
 }
 
+const LEAF_PROXY_TYPES: [&str; 17] = [
+    "ss", "shadowsocks", "ssr", "shadowsocksr",
+    "vmess", "vless", "trojan", "hysteria", "hysteria2",
+    "tuic", "wireguard", "snell", "http", "socks5", "socks",
+    "anytls", "ssh",
+];
+
+const PRIORITY_SELECTOR_GROUPS: [&str; 9] = [
+    "🔰 选择节点",
+    "🚀 节点选择",
+    "🔰 节点选择",
+    "节点选择",
+    "Proxies",
+    "PROXY",
+    "Proxy",
+    "Select",
+    "GLOBAL",
+];
+
+fn is_group_proxy_type(ptype: &str) -> bool {
+    matches!(
+        ptype.to_ascii_lowercase().as_str(),
+        "selector" | "urltest" | "fallback" | "loadbalance"
+    )
+}
+
+fn find_group_key_ci<'a>(
+    px_map: &'a serde_json::Map<String, serde_json::Value>,
+    target: &str,
+) -> Option<&'a str> {
+    if px_map.contains_key(target) {
+        return px_map.get_key_value(target).map(|(k, _)| k.as_str());
+    }
+    px_map
+        .keys()
+        .find(|k| k.eq_ignore_ascii_case(target))
+        .map(|k| k.as_str())
+}
+
+fn resolve_active_leaf_node(
+    px_map: &serde_json::Map<String, serde_json::Value>,
+    group_name: &str,
+    depth: u8,
+) -> Option<String> {
+    if depth > 6 {
+        return None;
+    }
+    let gobj = px_map.get(group_name)?;
+    let now = gobj.get("now").and_then(|n| n.as_str())?.trim();
+    if now.is_empty() || is_builtin_clash_policy(now) {
+        return None;
+    }
+
+    if let Some(target_obj) = px_map.get(now) {
+        let target_type = target_obj.get("type").and_then(|t| t.as_str()).unwrap_or("");
+        if is_group_proxy_type(target_type) {
+            return resolve_active_leaf_node(px_map, now, depth + 1);
+        }
+        if LEAF_PROXY_TYPES.contains(&target_type.to_ascii_lowercase().as_str())
+            && is_valid_proxy_node_name(now, None)
+        {
+            return Some(now.to_string());
+        }
+        return None;
+    }
+
+    if is_valid_proxy_node_name(now, None) {
+        Some(now.to_string())
+    } else {
+        None
+    }
+}
+
 pub fn parse_nodes_from_json(body: &str, nodes: &mut Vec<ProxyNode>, active_node: &mut String) {
+    parse_nodes_from_json_with_mode(body, None, nodes, active_node);
+}
+
+pub fn parse_nodes_from_json_with_mode(
+    body: &str,
+    mode: Option<&str>,
+    nodes: &mut Vec<ProxyNode>,
+    active_node: &mut String,
+) {
     let effective_body = if body.trim_start().starts_with('{') {
         body.to_string()
     } else {
         decode_chunked_body(body)
     };
+    let normalized_mode = mode.unwrap_or("").trim().to_ascii_lowercase();
     if let Ok(v) = serde_json::from_str::<serde_json::Value>(&effective_body) {
         if let Some(px_map) = v.get("proxies").and_then(|p| p.as_object()) {
-            let leaf_types = [
-                "ss", "shadowsocks", "ssr", "shadowsocksr",
-                "vmess", "vless", "trojan", "hysteria", "hysteria2",
-                "tuic", "wireguard", "snell", "http", "socks5", "socks",
-                "anytls", "ssh",
-            ];
-
-            for gname in &["🔰 选择节点", "GLOBAL", "Proxies", "节点选择"] {
-                if let Some(gobj) = px_map.get(*gname) {
-                    if let Some(now) = gobj.get("now").and_then(|n| n.as_str()) {
-                        if !now.is_empty() && active_node.is_empty() {
-                            *active_node = now.to_string();
+            if active_node.is_empty() && normalized_mode != "direct" {
+                if normalized_mode == "global" {
+                    if let Some(global_key) = find_group_key_ci(px_map, "GLOBAL") {
+                        if let Some(leaf) = resolve_active_leaf_node(px_map, global_key, 0) {
+                            *active_node = leaf;
+                        }
+                    }
+                }
+                if active_node.is_empty() {
+                    for gname in PRIORITY_SELECTOR_GROUPS {
+                        if let Some(actual_key) = find_group_key_ci(px_map, gname) {
+                            if let Some(leaf) = resolve_active_leaf_node(px_map, actual_key, 0) {
+                                *active_node = leaf;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if active_node.is_empty() {
+                    let mut group_keys: Vec<&str> = px_map
+                        .iter()
+                        .filter(|(k, obj)| {
+                            !k.eq_ignore_ascii_case("GLOBAL")
+                                && obj
+                                    .get("type")
+                                    .and_then(|t| t.as_str())
+                                    .map(is_group_proxy_type)
+                                    .unwrap_or(false)
+                        })
+                        .map(|(k, _)| k.as_str())
+                        .collect();
+                    group_keys.sort_unstable();
+                    for gname in group_keys {
+                        if let Some(leaf) = resolve_active_leaf_node(px_map, gname, 0) {
+                            *active_node = leaf;
+                            break;
                         }
                     }
                 }
@@ -234,7 +388,9 @@ pub fn parse_nodes_from_json(body: &str, nodes: &mut Vec<ProxyNode>, active_node
 
             for (pname, pobj) in px_map {
                 let ptype = pobj.get("type").and_then(|t| t.as_str()).unwrap_or("");
-                if leaf_types.contains(&ptype.to_lowercase().as_str()) && is_valid_proxy_node_name(pname, None) {
+                if LEAF_PROXY_TYPES.contains(&ptype.to_lowercase().as_str())
+                    && is_valid_proxy_node_name(pname, None)
+                {
                     let delay = pobj
                         .get("history")
                         .and_then(|h| h.as_array())
@@ -291,6 +447,125 @@ mod tests {
         assert_eq!(nodes[0].region, "🇸🇬 新加坡");
         assert_eq!(nodes[1].name, "US - Premium Line");
         assert_eq!(nodes[1].region, "🇺🇸 美国");
+    }
+
+    #[test]
+    fn test_parse_clash_active_node_skips_direct_and_resolves_proxy_group() {
+        let clash_payload = serde_json::json!({
+            "proxies": {
+                "GLOBAL": {
+                    "type": "Selector",
+                    "now": "DIRECT",
+                    "all": ["DIRECT", "REJECT", "qq", "lisa-vision", "PROXY"]
+                },
+                "PROXY": {
+                    "type": "Selector",
+                    "now": "qq",
+                    "all": ["qq", "lisa-vision", "DIRECT"]
+                },
+                "qq": { "type": "Hysteria2", "history": [{ "delay": 195 }] },
+                "lisa-vision": { "type": "Vless", "history": [] },
+                "DIRECT": { "type": "Direct" }
+            }
+        })
+        .to_string();
+
+        let mut nodes = Vec::new();
+        let mut active_node = String::new();
+        parse_nodes_from_json(&clash_payload, &mut nodes, &mut active_node);
+
+        assert_eq!(active_node, "qq");
+        assert_eq!(nodes.len(), 2);
+    }
+
+    #[test]
+    fn test_parse_clash_active_node_resolves_nested_groups_and_rejects_all_direct() {
+        let nested_payload = serde_json::json!({
+            "proxies": {
+                "GLOBAL": {
+                    "type": "Selector",
+                    "now": "AutoUS",
+                    "all": ["DIRECT", "AutoUS"]
+                },
+                "AutoUS": {
+                    "type": "URLTest",
+                    "now": "lisa-vision",
+                    "all": ["lisa-vision"]
+                },
+                "lisa-vision": { "type": "Vless", "history": [] },
+                "DIRECT": { "type": "Direct" }
+            }
+        })
+        .to_string();
+
+        let mut nodes = Vec::new();
+        let mut active_node = String::new();
+        parse_nodes_from_json(&nested_payload, &mut nodes, &mut active_node);
+        assert_eq!(active_node, "lisa-vision");
+
+        let all_direct_payload = serde_json::json!({
+            "proxies": {
+                "GLOBAL": { "type": "Selector", "now": "DIRECT", "all": ["DIRECT"] },
+                "PROXY": { "type": "Selector", "now": "DIRECT", "all": ["DIRECT", "qq"] },
+                "qq": { "type": "Hysteria2", "history": [] },
+                "DIRECT": { "type": "Direct" }
+            }
+        })
+        .to_string();
+
+        let mut nodes2 = Vec::new();
+        let mut active2 = String::new();
+        parse_nodes_from_json(&all_direct_payload, &mut nodes2, &mut active2);
+        assert!(active2.is_empty(), "Must never report DIRECT as active proxy node");
+        assert_eq!(nodes2.len(), 1);
+    }
+
+    #[test]
+    fn test_parse_nodes_from_yaml_inline_flow_and_multiline() {
+        let yaml = r#"
+mixed-port: 8329
+proxies:
+  - { name: "🇭🇰 HK-Flow-01", type: vless, server: 1.1.1.1, port: 443 }
+  - name: "🇺🇸 US-Multiline-02"
+    type: hysteria2
+    server: 2.2.2.2
+  - { name: "DIRECT", type: direct }
+rules:
+  - MATCH,DIRECT
+"#;
+        let nodes = parse_nodes_from_yaml_str(yaml);
+        assert_eq!(nodes.len(), 2);
+        assert_eq!(nodes[0].name, "🇭🇰 HK-Flow-01");
+        assert_eq!(nodes[0].node_type, "vless");
+        assert_eq!(nodes[0].region, "🇭🇰 香港");
+        assert_eq!(nodes[1].name, "🇺🇸 US-Multiline-02");
+        assert_eq!(nodes[1].node_type, "hysteria2");
+        assert_eq!(nodes[1].region, "🇺🇸 美国");
+    }
+
+    #[test]
+    fn test_parse_nodes_with_live_mode() {
+        let payload = serde_json::json!({
+            "proxies": {
+                "GLOBAL": { "type": "Selector", "now": "lisa-vision", "all": ["DIRECT", "qq", "lisa-vision"] },
+                "PROXY": { "type": "Selector", "now": "qq", "all": ["qq", "lisa-vision", "DIRECT"] },
+                "qq": { "type": "Hysteria2", "history": [] },
+                "lisa-vision": { "type": "Vless", "history": [] }
+            }
+        })
+        .to_string();
+
+        let (mut n_global, mut a_global) = (Vec::new(), String::new());
+        parse_nodes_from_json_with_mode(&payload, Some("global"), &mut n_global, &mut a_global);
+        assert_eq!(a_global, "lisa-vision");
+
+        let (mut n_rule, mut a_rule) = (Vec::new(), String::new());
+        parse_nodes_from_json_with_mode(&payload, Some("rule"), &mut n_rule, &mut a_rule);
+        assert_eq!(a_rule, "qq");
+
+        let (mut n_direct, mut a_direct) = (Vec::new(), String::new());
+        parse_nodes_from_json_with_mode(&payload, Some("direct"), &mut n_direct, &mut a_direct);
+        assert!(a_direct.is_empty());
     }
 }
 

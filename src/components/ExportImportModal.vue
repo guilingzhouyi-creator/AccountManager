@@ -121,12 +121,11 @@ user2@gmail.com----pwd456----recovery2@outlook.com----HXDMVJECJJWSRB3H
 import { ref, onMounted } from 'vue';
 import { api } from '../api';
 import { parseAccountText } from '../utils/parser';
+import { copyToClipboard } from '../utils/clipboard';
 import type { GoogleAccount } from '../types';
 import {
   normalizeGroupName,
-  extractGroupPrefix,
-  generateGroupAlias,
-  getNextGroupIndex,
+  createGroupAliasAllocator,
 } from '../utils/group-helper';
 
 const props = defineProps<{
@@ -165,12 +164,8 @@ onMounted(() => {
 });
 
 async function copyExport() {
-  try {
-    await navigator.clipboard.writeText(exportData.value);
-    emit('toast', '已复制导出数据到剪贴板');
-  } catch {
-    emit('toast', '复制失败，请手动全选复制');
-  }
+  const ok = await copyToClipboard(exportData.value);
+  emit('toast', ok ? '已复制导出数据到剪贴板' : '复制失败，请手动全选复制');
 }
 
 function downloadFile() {
@@ -224,22 +219,13 @@ async function handleImport() {
 
   const rawGroup = importGroup.value.trim();
   const fallbackGroup = normalizeGroupName(rawGroup);
-  const prefix = extractGroupPrefix(fallbackGroup);
-  let nextIdx = fallbackGroup ? getNextGroupIndex(props.accounts || [], fallbackGroup) : 1;
+  const allocateAlias = createGroupAliasAllocator(props.accounts || []);
 
   const listToImport = parsedList.map((item) => {
     const itemGroup = normalizeGroupName(item.group) || fallbackGroup;
     let alias = (item.account_name || '').trim();
     if (!alias && itemGroup) {
-      if (itemGroup === fallbackGroup) {
-        alias = generateGroupAlias(prefix, nextIdx++);
-      } else {
-        const itemPrefix = extractGroupPrefix(itemGroup);
-        alias = generateGroupAlias(
-          itemPrefix,
-          getNextGroupIndex(props.accounts || [], itemGroup)
-        );
-      }
+      alias = allocateAlias(itemGroup);
     }
     return {
       ...item,

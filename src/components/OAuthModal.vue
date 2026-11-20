@@ -186,10 +186,10 @@
         <button class="btn-cancel" @click="handleClose">取消接管</button>
         <button
           class="btn-launch"
-          :disabled="!selectedAccountId || isLaunching"
+          :disabled="!selectedAccountId || busy || isPreparingLaunch"
           @click="confirmLaunch"
         >
-          <span v-if="isLaunching" class="loading-spin">⏳</span>
+          <span v-if="busy || isPreparingLaunch" class="loading-spin">⏳</span>
           <span v-else>🚀 一键以独立指纹沙箱启动授权</span>
         </button>
       </div>
@@ -202,10 +202,16 @@ import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import type { GoogleAccount, ProxyNode } from '../types';
 import { api } from '../api';
 
-const props = defineProps<{
-  oauthUrl: string;
-  accounts: GoogleAccount[];
-}>();
+const props = withDefaults(
+  defineProps<{
+    oauthUrl: string;
+    accounts: GoogleAccount[];
+    busy?: boolean;
+  }>(),
+  {
+    busy: false,
+  }
+);
 
 const emit = defineEmits<{
   (e: 'close'): void;
@@ -214,7 +220,7 @@ const emit = defineEmits<{
 
 const selectedAccountId = ref<string>('');
 const searchQuery = ref<string>('');
-const isLaunching = ref(false);
+const isPreparingLaunch = ref(false);
 const availableNodes = ref<ProxyNode[]>([]);
 const defaultAllocatedUrl = ref('http://127.0.0.1:8329');
 const defaultAllocatedNode = ref('');
@@ -346,7 +352,8 @@ watch(displayAccounts, (newList) => {
 });
 
 function handleKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape') {
+  if (e.key === 'Escape' && !e.defaultPrevented) {
+    e.preventDefault();
     handleClose();
   }
 }
@@ -399,31 +406,35 @@ function handleClose() {
 }
 
 async function confirmLaunch() {
+  if (props.busy || isPreparingLaunch.value) return;
   const acc = selectedAccount.value;
   if (!acc) return;
 
-  isLaunching.value = true;
+  isPreparingLaunch.value = true;
+  try {
+    // Build effective account with assigned proxy and node
+    const effectiveAcc: GoogleAccount = {
+      ...acc,
+      proxy_url: acc.proxy_url || defaultAllocatedUrl.value,
+      proxy_node: activeNode.value || acc.proxy_node || defaultAllocatedNode.value,
+    };
 
-  // Build effective account with assigned proxy and node
-  const effectiveAcc: GoogleAccount = {
-    ...acc,
-    proxy_url: acc.proxy_url || defaultAllocatedUrl.value,
-    proxy_node: activeNode.value || acc.proxy_node || defaultAllocatedNode.value,
-  };
+    // If node or proxy was updated, persist it to vault
+    if (!acc.proxy_url || acc.proxy_node !== effectiveAcc.proxy_node) {
+      try {
+        await api.bindAccountProxyNode(
+          effectiveAcc.id,
+          effectiveAcc.proxy_url,
+          effectiveAcc.proxy_node,
+          effectiveAcc.node_locked
+        );
+      } catch (_) {}
+    }
 
-  // If node or proxy was updated, persist it to vault
-  if (!acc.proxy_url || acc.proxy_node !== effectiveAcc.proxy_node) {
-    try {
-      await api.bindAccountProxyNode(
-        effectiveAcc.id,
-        effectiveAcc.proxy_url,
-        effectiveAcc.proxy_node,
-        effectiveAcc.node_locked
-      );
-    } catch (_) {}
+    emit('launch', effectiveAcc, props.oauthUrl);
+  } finally {
+    isPreparingLaunch.value = false;
   }
-
-  emit('launch', effectiveAcc, props.oauthUrl);
 }
 </script>
 

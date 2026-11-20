@@ -14,7 +14,7 @@
 //!     - Primary functions: `find_chromium_executable()`, `get_system_default_browser()`
 
 use std::path::PathBuf;
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 use std::path::Path;
 use crate::log_info;
 
@@ -112,15 +112,29 @@ pub fn get_system_default_browser() -> Option<PathBuf> {
     }
 }
 
-pub fn find_chromium_executable() -> Option<PathBuf> {
-    if let Ok(env_path) = std::env::var("GOOGLE_ACCOUNT_BROWSER_PATH") {
-        let p = PathBuf::from(env_path.trim());
-        if p.exists() {
-            return Some(p);
+#[cfg(target_os = "windows")]
+pub fn find_windows_app_path_exe(exe_name: &str) -> Option<PathBuf> {
+    use winreg::enums::*;
+    use winreg::RegKey;
+
+    let subkey = format!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe_name}");
+    for root in [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER] {
+        if let Ok(key) = RegKey::predef(root).open_subkey(&subkey) {
+            if let Ok(path_str) = key.get_value::<String, _>("") {
+                let cleaned = path_str.trim().trim_matches('"');
+                let p = PathBuf::from(cleaned);
+                if p.is_file() {
+                    return Some(p);
+                }
+            }
         }
     }
-    if let Ok(env_path) = std::env::var("KEYVAULT_BROWSER_PATH") {
-        let p = PathBuf::from(env_path.trim());
+    None
+}
+
+pub fn find_chromium_executable() -> Option<PathBuf> {
+    if let Ok(env_path) = std::env::var("GOOGLE_ACCOUNT_BROWSER_PATH") {
+        let p = PathBuf::from(env_path.trim().trim_matches('"'));
         if p.exists() {
             return Some(p);
         }
@@ -135,7 +149,7 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
         let local_app_data = std::env::var("LOCALAPPDATA").unwrap_or_default();
 
         // 优先使用 Edge：完整原生支持 --load-extension 扩展沙箱注入，
-        // 确保智能填写助手悬浮窗可靠呈现，同时配合 Edg/{version} 对齐规避 Botguard 拦截
+        // 配合 Edg/{version} 对齐规避 Botguard 拦截；支持标准路径与 App Paths 自定义安装盘符
         let edge_candidates = [
             format!(r"{prog_files_x86}\Microsoft\Edge\Application\msedge.exe"),
             format!(r"{prog_files}\Microsoft\Edge\Application\msedge.exe"),
@@ -153,6 +167,14 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
             }
         }
 
+        if let Some(app_path_edge) = find_windows_app_path_exe("msedge.exe") {
+            log_info!(
+                "[BROWSER] 🎯 通过 App Paths 注册表选用 Microsoft Edge: {path}",
+                path = app_path_edge.display()
+            );
+            return Some(app_path_edge);
+        }
+
         if let Some(default_browser) = get_windows_default_browser() {
             let lower = default_browser.to_string_lossy().to_lowercase();
             if lower.contains("msedge") || lower.contains("edge") || lower.contains("chrome")
@@ -164,6 +186,14 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
                 );
                 return Some(default_browser);
             }
+        }
+
+        if let Some(app_path_chrome) = find_windows_app_path_exe("chrome.exe") {
+            log_info!(
+                "[BROWSER] 通过 App Paths 注册表选用 Google Chrome: {path}",
+                path = app_path_chrome.display()
+            );
+            return Some(app_path_chrome);
         }
 
         let fallback_candidates = [

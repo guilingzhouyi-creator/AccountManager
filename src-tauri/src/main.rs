@@ -253,9 +253,7 @@ fn start_agy_process_watcher() {
         let mut last_state = false;
         loop {
             std::thread::sleep(std::time::Duration::from_secs(3));
-            let is_running = google_account_manager_core::shim::is_process_running("Antigravity Studio.exe")
-                || google_account_manager_core::shim::is_process_running("Antigravity Studio")
-                || google_account_manager_core::shim::is_process_running("Antigravity");
+            let is_running = google_account_manager_core::shim::is_agy_studio_running();
 
             if is_running != last_state {
                 last_state = is_running;

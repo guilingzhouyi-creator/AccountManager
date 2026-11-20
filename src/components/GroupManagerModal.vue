@@ -77,7 +77,7 @@
                       type="text"
                       class="input-inline-rename"
                       @keyup.enter="handleConfirmRename(g.name)"
-                      @keyup.esc="editingGroupName = null"
+                      @keydown.esc.stop.prevent="editingGroupName = null"
                       ref="renameInputRef"
                     />
                     <button

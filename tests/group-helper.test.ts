@@ -18,6 +18,8 @@ import {
   extractGroupPrefix,
   generateGroupAlias,
   getNextGroupIndex,
+  isAutoGroupAlias,
+  createGroupAliasAllocator,
   batchGenerateGroupAliases,
 } from '../src/utils/group-helper.ts';
 import type { GoogleAccount } from '../src/types.ts';
@@ -147,4 +149,27 @@ test('batchGenerateGroupAliases creates sequential aliases and target group mapp
   );
   assert.equal(resultFromOne[0].newName, 'Google1');
   assert.equal(resultFromOne[1].newName, 'Google2');
+});
+
+test('isAutoGroupAlias safely handles regex metacharacters in prefix', () => {
+  assert.equal(isAutoGroupAlias('C++1', 'C++'), true);
+  assert.equal(isAutoGroupAlias('VIP(1)12', 'VIP(1)'), true);
+  assert.equal(isAutoGroupAlias('Team[A]3', 'Team[A]'), true);
+  assert.equal(isAutoGroupAlias('CustomName', 'C++'), false);
+  assert.equal(isAutoGroupAlias('', 'Google'), false);
+});
+
+test('createGroupAliasAllocator increments independently per target group', () => {
+  const existing: GoogleAccount[] = [
+    createMockAccount({ group: 'Google分组', account_name: 'Google2' }),
+    createMockAccount({ group: '运营分组', account_name: '运营1' }),
+  ];
+
+  const allocate = createGroupAliasAllocator(existing);
+  assert.equal(allocate('Google分组'), 'Google3');
+  assert.equal(allocate('Google分组'), 'Google4');
+  assert.equal(allocate('运营分组'), '运营2');
+  assert.equal(allocate('测试'), '测试1');
+  assert.equal(allocate('测试分组'), '测试2');
+  assert.equal(allocate(''), '');
 });

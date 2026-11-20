@@ -13,12 +13,18 @@
 //!   - Agent Quick Reference:
 //!     - Primary functions: `probe_proxy_environment()`, `auto_allocate_proxy()`
 
-use super::controller::{find_clash_secrets, request_controller_channel, request_http_controller};
-use super::discovery::{collect_probe_ports, get_system_proxy, is_local_port_open, sniff_clients};
-use super::parser::{parse_nodes_from_json, scan_all_local_nodes};
+use super::controller::{
+    fetch_controller_runtime_config, find_clash_secrets, invalidate_active_controller,
+    request_controller_channel, request_http_controller,
+};
+use super::discovery::{
+    collect_probe_ports, get_system_proxy, harvest_runtime_proxy_hints, is_local_port_open,
+    sniff_clients,
+};
+use super::parser::{parse_nodes_from_json_with_mode, scan_all_local_nodes};
 use super::types::{
-    load_proxy_database, ControllerChannel, DetectedClientInfo, ProxyEnvironment, ProxyPortInfo,
-    ACTIVE_CONTROLLER,
+    is_builtin_clash_policy, is_valid_proxy_node_name, load_proxy_database, ControllerChannel,
+    DetectedClientInfo, ProxyEnvironment, ProxyPortInfo, ACTIVE_CONTROLLER,
 };
 use crate::log_info;
 
@@ -27,23 +33,49 @@ use super::controller::{find_named_pipe_controllers, request_named_pipe_controll
 #[cfg(target_os = "macos")]
 use super::controller::{find_unix_socket_controllers, request_unix_socket_controller};
 
+fn prepend_runtime_port(
+    ports: &mut Vec<ProxyPortInfo>,
+    port: u16,
+    scheme: &str,
+    label: String,
+) {
+    if port == 0 || !is_local_port_open(port, 30) {
+        return;
+    }
+    let url = format!("{scheme}://127.0.0.1:{port}");
+    if let Some(pos) = ports.iter().position(|p| p.url == url) {
+        ports.remove(pos);
+    }
+    ports.insert(
+        0,
+        ProxyPortInfo {
+            port,
+            url,
+            label,
+            bound_group: String::new(),
+        },
+    );
+}
+
 pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment {
     let db = load_proxy_database();
     let detected_clients = sniff_clients(&db);
     let sys_proxy = get_system_proxy();
+    let hints = harvest_runtime_proxy_hints(&db);
     let mut ports = Vec::new();
     let mut controller_online = false;
     let mut client_name = String::new();
     let mut nodes = Vec::new();
     let mut active_node = String::new();
+    let mut proxies_body: Option<String> = None;
 
     let cached_controller = {
         let lock = ACTIVE_CONTROLLER.lock().expect("mutex poison invariant");
         lock.clone()
     };
     if let Some(ref channel) = cached_controller {
-        if let Ok((status, body)) = request_controller_channel(channel, "GET", "/proxies", None) {
-            if status == 200 {
+        match request_controller_channel(channel, "GET", "/proxies", None) {
+            Ok((200, body)) => {
                 controller_online = true;
                 client_name = match channel {
                     #[cfg(target_os = "windows")]
@@ -58,7 +90,11 @@ pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment 
                         format!("Clash 控制器在线 (HTTP 127.0.0.1:{port})")
                     }
                 };
-                parse_nodes_from_json(&body, &mut nodes, &mut active_node);
+                proxies_body = Some(body);
+            }
+            _ => {
+                // 缓存控制器通道已失活（客户端重启或端口/管道变更），立即清理以重新发现
+                invalidate_active_controller();
             }
         }
     }
@@ -128,7 +164,7 @@ pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment 
                                 secret: sec.clone(),
                             });
                         }
-                        parse_nodes_from_json(&body, &mut nodes, &mut active_node);
+                        proxies_body = Some(body);
                         log_info!("[PROXY] 成功通过命名管道连接至 {matched_name}: {pipe_path}");
                         break;
                     }
@@ -160,7 +196,7 @@ pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment 
                                 secret: sec.clone(),
                             });
                         }
-                        parse_nodes_from_json(&body, &mut nodes, &mut active_node);
+                        proxies_body = Some(body);
                         log_info!("[PROXY] 成功通过 Unix Socket 连接至 {matched_name}: {sock_path}");
                         break;
                     }
@@ -173,7 +209,7 @@ pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment 
     }
 
     if !controller_online {
-        let mut ctrl_ports = Vec::new();
+        let mut ctrl_ports = hints.controller_ports;
         for client in &db.clients {
             if let Some(ref ctrl) = client.controller {
                 for p in &ctrl.default_ports {
@@ -205,7 +241,7 @@ pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment 
                                     secret: sec.clone(),
                                 });
                             }
-                            parse_nodes_from_json(&body, &mut nodes, &mut active_node);
+                            proxies_body = Some(body);
                             log_info!("[PROXY] 成功通过 HTTP 连接至 {matched_name} 控制器: 127.0.0.1:{cp}");
                             break;
                         }
@@ -216,6 +252,40 @@ pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment 
                 }
             }
         }
+    }
+
+    let runtime_cfg = if controller_online {
+        let ch = ACTIVE_CONTROLLER.lock().expect("mutex poison invariant").clone();
+        ch.as_ref().and_then(fetch_controller_runtime_config)
+    } else {
+        None
+    };
+
+    if let Some(ref cfg) = runtime_cfg {
+        // 将控制器当前实际运行的端口置顶，兼容自定义端口与 TUN 模式无系统代理的场景
+        prepend_runtime_port(
+            &mut ports,
+            cfg.socks_port,
+            "socks5",
+            format!("127.0.0.1:{} (控制器实时 SOCKS5 端口)", cfg.socks_port),
+        );
+        prepend_runtime_port(
+            &mut ports,
+            cfg.http_port,
+            "http",
+            format!("127.0.0.1:{} (控制器实时 HTTP 端口)", cfg.http_port),
+        );
+        prepend_runtime_port(
+            &mut ports,
+            cfg.mixed_port,
+            "http",
+            format!("127.0.0.1:{} (控制器实时混合端口)", cfg.mixed_port),
+        );
+    }
+
+    if let Some(body) = proxies_body {
+        let mode_opt = runtime_cfg.as_ref().map(|c| c.mode.as_str());
+        parse_nodes_from_json_with_mode(&body, mode_opt, &mut nodes, &mut active_node);
     }
 
     if nodes.is_empty() {
@@ -260,10 +330,19 @@ pub fn auto_allocate_proxy(account_type: Option<&str>) -> (String, String) {
     let env = probe_proxy_environment(account_type);
     let proxy_url = if let Some(p) = env.ports.first() {
         p.url.clone()
+    } else if env.system_proxy.enabled && !env.system_proxy.server.is_empty() {
+        if env.system_proxy.server.contains("://") {
+            env.system_proxy.server.clone()
+        } else {
+            format!("http://{}", env.system_proxy.server)
+        }
     } else {
-        "http://127.0.0.1:8329".to_string()
+        String::new()
     };
-    let proxy_node = if !env.active_node.is_empty() {
+    let proxy_node = if !env.active_node.is_empty()
+        && !is_builtin_clash_policy(&env.active_node)
+        && is_valid_proxy_node_name(&env.active_node, None)
+    {
         env.active_node.clone()
     } else if let Some(node) = env.nodes.first() {
         node.name.clone()

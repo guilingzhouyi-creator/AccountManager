@@ -466,6 +466,7 @@
       :account="selectedAccount"
       :existing-groups="existingGroupNames"
       :accounts="accounts"
+      :busy="accountModalBusy"
       @close="showAccountModal = false"
       @save="handleAccountSaved"
       @batch-save="handleBatchSaved"
@@ -479,6 +480,7 @@
       :selected-ids="Array.from(selectedAccountIds)"
       :existing-groups="existingGroupNames"
       :initial-group="selectedGroup"
+      :busy="batchRenameBusy"
       @close="showBatchRenameModal = false"
       @apply="handleBatchRenameApply"
     />
@@ -518,6 +520,7 @@
       v-if="showOAuthModal && pendingOAuthUrl"
       :oauth-url="pendingOAuthUrl"
       :accounts="accounts"
+      :busy="oauthLaunchBusy"
       @close="handleCloseOAuthModal"
       @launch="handleLaunchOAuthFromModal"
     />
@@ -687,6 +690,9 @@ const showAccountModal = ref(false);
 const showExportModal = ref(false);
 const showProxyModal = ref(false);
 const showOAuthModal = ref(false);
+const accountModalBusy = ref(false);
+const batchRenameBusy = ref(false);
+const oauthLaunchBusy = ref(false);
 
 const isAnyModalOpen = computed(() => {
   return (
@@ -726,9 +732,8 @@ async function refreshAgyStatus() {
 
 async function handleRegisterShim() {
   try {
-    const res = await api.registerUrlShim();
-    const msg = typeof res === 'string' ? res : ((res as { message?: string }).message || '已成功激活 Windows 分发器');
-    showToast(msg);
+    const msg = await api.registerUrlShim();
+    showToast(msg || '已成功激活 Windows 分发器');
   } catch (err: unknown) {
     showToast(`注册失败: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -736,9 +741,8 @@ async function handleRegisterShim() {
 
 async function handleUnregisterShim() {
   try {
-    const res = await api.unregisterUrlShim();
-    const msg = typeof res === 'string' ? res : ((res as { message?: string }).message || '已注销 Windows 分发器');
-    showToast(msg);
+    const msg = await api.unregisterUrlShim();
+    showToast(msg || '已注销 Windows 分发器');
   } catch (err: unknown) {
     showToast(`注销失败: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -899,6 +903,7 @@ function clearSelection() {
 async function handleBatchRenameApply(
   payload: Array<{ id: string; newName: string; newGroup?: string }>
 ) {
+  batchRenameBusy.value = true;
   try {
     const idMap = new Map(payload.map((p) => [p.id, p]));
     const updatedAccounts: GoogleAccount[] = [];
@@ -921,6 +926,8 @@ async function handleBatchRenameApply(
     await loadAccounts();
   } catch (err: unknown) {
     showToast(`批量重命名失败: ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    batchRenameBusy.value = false;
   }
 }
 
@@ -958,25 +965,28 @@ async function handleBatchAssignGroup(targetGroup: string) {
 async function handleBatchSetOAuth(targetState: boolean) {
   if (selectedAccountIds.value.size === 0) return;
   try {
-    const ids = Array.from(selectedAccountIds.value);
-    let updatedCount = 0;
-    for (const id of ids) {
-      const acc = accounts.value.find((a) => a.id === id);
-      if (acc && Boolean(acc.oauth_authorized) !== targetState) {
-        const updated: GoogleAccount = {
+    const now = Date.now();
+    const toUpdate: GoogleAccount[] = [];
+    for (const acc of accounts.value) {
+      if (selectedAccountIds.value.has(acc.id) && Boolean(acc.oauth_authorized) !== targetState) {
+        toUpdate.push({
           ...acc,
           oauth_authorized: targetState,
-          oauth_authorized_at: targetState ? Date.now() : 0,
-        };
-        await api.updateAccount(updated);
-        const idx = accounts.value.findIndex((a) => a.id === id);
-        if (idx !== -1) accounts.value[idx] = updated;
-        updatedCount++;
+          oauth_authorized_at: targetState ? now : 0,
+        });
       }
     }
-    showToast(
-      `成功将 ${updatedCount} 个所选账号更新为「${targetState ? '🛡️ 已完成 OAuth' : '⚪ 待认证'}」`
-    );
+
+    const label = targetState ? '🛡️ 已完成 OAuth' : '⚪ 待认证';
+    if (toUpdate.length === 0) {
+      showToast(`所选账号均已处于「${label}」状态`);
+      return;
+    }
+
+    const updatedCount = await api.batchUpdateAccounts(toUpdate);
+    const updatedMap = new Map(toUpdate.map((item) => [item.id, item]));
+    accounts.value = accounts.value.map((acc) => updatedMap.get(acc.id) || acc);
+    showToast(`成功将 ${updatedCount} 个所选账号更新为「${label}」`);
   } catch (err: unknown) {
     showToast(`批量更新 OAuth 状态失败: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -1166,9 +1176,16 @@ function handleCloseOAuthModal() {
 }
 
 async function handleLaunchOAuthFromModal(account: GoogleAccount, url: string) {
+  oauthLaunchBusy.value = true;
   try {
     const res = await api.launchBrowser(account, undefined, url);
-    if (res && res.warning) {
+    if (!res || !res.ok) {
+      const errMsg = res?.error || '未能启动指纹浏览器';
+      showToast(`❌ 启动失败: ${errMsg}`);
+      api.logFromFrontend('error', `启动 OAuth 浏览器失败: ${errMsg}`, 'App');
+      return;
+    }
+    if (res.warning) {
       showToast(res.warning);
     }
 
@@ -1196,6 +1213,8 @@ async function handleLaunchOAuthFromModal(account: GoogleAccount, url: string) {
     const msg = err instanceof Error ? err.message : String(err);
     showToast(`启动失败: ${msg}`);
     api.logFromFrontend('error', `启动 OAuth 浏览器失败: ${msg}`, 'App');
+  } finally {
+    oauthLaunchBusy.value = false;
   }
 }
 
@@ -1239,6 +1258,7 @@ async function handleLogout() {
     showGroupManagerModal.value = false;
     showProxyModal.value = false;
     showExportModal.value = false;
+    showOAuthModal.value = false;
     clearSelection();
     showToast('已安全退出到登录页');
   } catch (err: unknown) {
@@ -1294,6 +1314,7 @@ function openProxyEnvModal() {
 }
 
 async function handleAccountSaved(account: GoogleAccount) {
+  accountModalBusy.value = true;
   try {
     if (account.id) {
       await api.updateAccount(account);
@@ -1306,10 +1327,13 @@ async function handleAccountSaved(account: GoogleAccount) {
     await loadAccounts();
   } catch (err: unknown) {
     showToast(`保存账号失败: ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    accountModalBusy.value = false;
   }
 }
 
 async function handleBatchSaved(batch: Partial<GoogleAccount>[]) {
+  accountModalBusy.value = true;
   try {
     const count = await api.batchImportAccounts(batch);
     showToast(`成功一键批量导入 ${count} 个账号！`);
@@ -1317,6 +1341,8 @@ async function handleBatchSaved(batch: Partial<GoogleAccount>[]) {
     await loadAccounts();
   } catch (err: unknown) {
     showToast(`批量导入失败: ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    accountModalBusy.value = false;
   }
 }
 
@@ -1379,6 +1405,32 @@ function isTextEditingElement(el: Element | null): boolean {
 function handleGlobalKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape') {
     if (e.defaultPrevented) return;
+    if (showOAuthModal.value || showLogModal.value) return;
+    if (showGroupManagerModal.value) {
+      e.preventDefault();
+      showGroupManagerModal.value = false;
+      return;
+    }
+    if (showBatchRenameModal.value) {
+      e.preventDefault();
+      showBatchRenameModal.value = false;
+      return;
+    }
+    if (showProxyModal.value) {
+      e.preventDefault();
+      showProxyModal.value = false;
+      return;
+    }
+    if (showExportModal.value) {
+      e.preventDefault();
+      showExportModal.value = false;
+      return;
+    }
+    if (showAccountModal.value) {
+      e.preventDefault();
+      showAccountModal.value = false;
+      return;
+    }
     if (isSortMenuOpen.value || showAgyMenu.value) {
       isSortMenuOpen.value = false;
       showAgyMenu.value = false;
@@ -1386,7 +1438,6 @@ function handleGlobalKeydown(e: KeyboardEvent) {
     }
     if (
       vaultStatus.is_unlocked &&
-      !isAnyModalOpen.value &&
       !isTextEditingElement(document.activeElement) &&
       selectedAccountIds.value.size > 0
     ) {

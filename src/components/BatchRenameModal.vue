@@ -143,10 +143,10 @@
         <button
           type="button"
           class="btn-confirm"
-          :disabled="submitting || selectedAccounts.length === 0"
+          :disabled="busy || selectedAccounts.length === 0"
           @click="handleConfirm"
         >
-          <span v-if="submitting">正在批量更新...</span>
+          <span v-if="busy">正在批量更新...</span>
           <span v-else>确认批量重命名 ({{ selectedAccounts.length }})</span>
         </button>
       </div>
@@ -164,12 +164,18 @@ import {
   getNextGroupIndex,
 } from '../utils/group-helper';
 
-const props = defineProps<{
-  accounts: GoogleAccount[];
-  selectedIds: string[];
-  existingGroups: string[];
-  initialGroup?: string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    accounts: GoogleAccount[];
+    selectedIds: string[];
+    existingGroups: string[];
+    initialGroup?: string;
+    busy?: boolean;
+  }>(),
+  {
+    busy: false,
+  }
+);
 
 const emit = defineEmits<{
   (e: 'close'): void;
@@ -180,7 +186,6 @@ const rawGroupName = ref('');
 const customPrefix = ref('');
 const strategy = ref<'continue' | 'from_one'>('continue');
 const assignGroup = ref(true);
-const submitting = ref(false);
 
 const selectedAccounts = computed(() => {
   const set = new Set(props.selectedIds);
@@ -243,8 +248,7 @@ const previewItems = computed(() => {
 });
 
 function handleConfirm() {
-  if (selectedAccounts.value.length === 0) return;
-  submitting.value = true;
+  if (props.busy || selectedAccounts.value.length === 0) return;
   const payload = previewItems.value.map((item) => ({
     id: item.id,
     newName: item.newName,

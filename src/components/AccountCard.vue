@@ -225,11 +225,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import type { GoogleAccount, ViewMode } from '../types';
 import { api } from '../api';
 import { maskEmail, maskPassword } from '../utils/mask';
 import { computeUsageInfo } from '../utils/parser';
+import { copyToClipboard } from '../utils/clipboard';
 import AccountGroupSelect from './AccountGroupSelect.vue';
 
 const props = withDefaults(
@@ -265,6 +266,7 @@ const launching = ref(false);
 const currentTotpCode = ref('------');
 const remainingSeconds = ref(props.countdown ?? 30);
 const toastMessage = ref('');
+let toastTimer: number | null = null;
 
 const displayEmail = computed(() => {
   if (revealEmail.value) return props.account.account_email;
@@ -300,6 +302,7 @@ async function refreshTotp() {
   if (!secret) return;
   try {
     const res = await api.getTotp(secret);
+    if (props.account.two_factor_secret !== secret) return;
     currentTotpCode.value = res.code;
     remainingSeconds.value = res.remaining_seconds;
   } catch (e) {
@@ -355,22 +358,24 @@ async function handleLaunchBrowser() {
 
 async function copyText(text: string, label: string) {
   if (!text) return;
-  try {
-    await navigator.clipboard.writeText(text);
-    showToast(`已复制 ${label}`);
-  } catch {
-    showToast(`复制失败`);
-  }
+  const ok = await copyToClipboard(text);
+  showToast(ok ? `已复制 ${label}` : '复制失败');
 }
 
 function showToast(msg: string) {
   toastMessage.value = msg;
-  setTimeout(() => {
+  if (toastTimer !== null) clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
     if (toastMessage.value === msg) {
       toastMessage.value = '';
     }
+    toastTimer = null;
   }, 1800);
 }
+
+onUnmounted(() => {
+  if (toastTimer !== null) clearTimeout(toastTimer);
+});
 </script>
 
 <style scoped>

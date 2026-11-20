@@ -602,14 +602,18 @@ pub fn launch_account_browser_with_url(
     target_url_override: Option<&str>,
 ) -> Result<LaunchResult, String> {
     let mut effective_acc = account.clone();
-    if effective_acc.proxy_url.trim().is_empty() {
+    let needs_proxy_url = effective_acc.proxy_url.trim().is_empty();
+    let has_builtin_policy_node = crate::proxy::is_builtin_clash_policy(&effective_acc.proxy_node);
+    if needs_proxy_url || has_builtin_policy_node {
         let (alloc_url, alloc_node) = crate::proxy::auto_allocate_proxy(Some(&effective_acc.account_type));
-        effective_acc.proxy_url = alloc_url;
-        if effective_acc.proxy_node.trim().is_empty() {
+        if needs_proxy_url {
+            effective_acc.proxy_url = alloc_url;
+        }
+        if effective_acc.proxy_node.trim().is_empty() || has_builtin_policy_node {
             effective_acc.proxy_node = alloc_node;
         }
         log_info!(
-            "[BROWSER] 账号未绑定代理，自动分配出口: url={}, node={}",
+            "[BROWSER] 账号代理自动分配完成: url={}, node={}",
             effective_acc.proxy_url,
             effective_acc.proxy_node
         );
@@ -674,9 +678,11 @@ pub fn launch_account_browser_with_url(
 
     // 启动前联动：若账号指定了代理节点，自动尝试将本地 Clash 策略组对齐切换至目标节点
     // 关键加固：若检测到同端口节点冲突，主动跳过/阻断自动切换，保全后台在线账号的会话连接，防范封号与 IP 漂移
-    if collision_warning.is_none() && !effective_acc.proxy_node.trim().is_empty() {
+    let can_auto_switch_node = !effective_acc.proxy_node.trim().is_empty()
+        && !crate::proxy::is_builtin_clash_policy(&effective_acc.proxy_node);
+    if collision_warning.is_none() && can_auto_switch_node {
         let _ = crate::proxy::execute_switch_clash_node_auto(&effective_acc.proxy_node);
-    } else if collision_warning.is_some() && !effective_acc.proxy_node.trim().is_empty() {
+    } else if collision_warning.is_some() && can_auto_switch_node {
         log_warn!("[BROWSER] ⚠️ 检测到代理端口冲突，已主动阻断 Clash 节点切换，保全后台在线账号连接");
     }
 

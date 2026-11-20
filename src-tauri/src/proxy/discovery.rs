@@ -153,6 +153,26 @@ pub fn sniff_clients(db: &ProxyDatabase) -> Vec<DetectedClientInfo> {
     detected
 }
 
+fn get_env_proxy_info() -> Option<SystemProxyInfo> {
+    for var in &["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
+        if let Ok(val) = std::env::var(var) {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                let cleaned = trimmed
+                    .trim_start_matches("http://")
+                    .trim_start_matches("https://")
+                    .trim_end_matches('/');
+                return Some(SystemProxyInfo {
+                    enabled: true,
+                    server: cleaned.to_string(),
+                    pac_url: None,
+                });
+            }
+        }
+    }
+    None
+}
+
 pub fn get_system_proxy() -> SystemProxyInfo {
     #[cfg(target_os = "windows")]
     {
@@ -191,23 +211,6 @@ pub fn get_system_proxy() -> SystemProxyInfo {
                     server,
                     pac_url,
                 };
-            }
-        }
-
-        for var in &["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
-            if let Ok(val) = std::env::var(var) {
-                let trimmed = val.trim();
-                if !trimmed.is_empty() {
-                    let cleaned = trimmed
-                        .trim_start_matches("http://")
-                        .trim_start_matches("https://")
-                        .trim_end_matches('/');
-                    return SystemProxyInfo {
-                        enabled: true,
-                        server: cleaned.to_string(),
-                        pac_url: None,
-                    };
-                }
             }
         }
     }
@@ -258,42 +261,10 @@ pub fn get_system_proxy() -> SystemProxyInfo {
                 }
             }
         }
-
-        for var in &["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
-            if let Ok(val) = std::env::var(var) {
-                let trimmed = val.trim();
-                if !trimmed.is_empty() {
-                    let cleaned = trimmed
-                        .trim_start_matches("http://")
-                        .trim_start_matches("https://")
-                        .trim_end_matches('/');
-                    return SystemProxyInfo {
-                        enabled: true,
-                        server: cleaned.to_string(),
-                        pac_url: None,
-                    };
-                }
-            }
-        }
     }
-    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
-    {
-        for var in &["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
-            if let Ok(val) = std::env::var(var) {
-                let trimmed = val.trim();
-                if !trimmed.is_empty() {
-                    let cleaned = trimmed
-                        .trim_start_matches("http://")
-                        .trim_start_matches("https://")
-                        .trim_end_matches('/');
-                    return SystemProxyInfo {
-                        enabled: true,
-                        server: cleaned.to_string(),
-                        pac_url: None,
-                    };
-                }
-            }
-        }
+
+    if let Some(env_proxy) = get_env_proxy_info() {
+        return env_proxy;
     }
 
     SystemProxyInfo {
@@ -303,9 +274,125 @@ pub fn get_system_proxy() -> SystemProxyInfo {
     }
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct RuntimeProxyHints {
+    pub proxy_ports: Vec<(u16, &'static str, String)>,
+    pub controller_ports: Vec<u16>,
+}
+
+fn parse_port_from_addr_str(raw: &str) -> Option<u16> {
+    let cleaned = raw
+        .trim()
+        .trim_matches(|c| c == '\'' || c == '"')
+        .split('#')
+        .next()?
+        .trim();
+    if cleaned.is_empty() {
+        return None;
+    }
+    if let Ok(port) = cleaned.parse::<u16>() {
+        return (port > 0).then_some(port);
+    }
+    let port_part = cleaned.rsplit(':').next()?.trim();
+    let port = port_part.parse::<u16>().ok()?;
+    (port > 0).then_some(port)
+}
+
+pub fn harvest_hints_from_yaml_str(content: &str, client_name: &str, hints: &mut RuntimeProxyHints) {
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        for &(key, scheme, suffix) in &[
+            ("verge_mixed_port:", "http", "配置混合端口"),
+            ("mixed-port:", "http", "配置混合端口"),
+            ("port:", "http", "配置 HTTP 端口"),
+            ("socks-port:", "socks5", "配置 SOCKS5 端口"),
+        ] {
+            if let Some(rest) = trimmed.strip_prefix(key) {
+                if let Some(p) = parse_port_from_addr_str(rest) {
+                    if !hints.proxy_ports.iter().any(|(ep, _, _)| *ep == p) {
+                        hints.proxy_ports.push((p, scheme, format!("{client_name} {suffix}")));
+                    }
+                }
+            }
+        }
+        if let Some(rest) = trimmed.strip_prefix("external-controller:") {
+            if let Some(cp) = parse_port_from_addr_str(rest) {
+                if !hints.controller_ports.contains(&cp) {
+                    hints.controller_ports.push(cp);
+                }
+            }
+        }
+    }
+}
+
+pub fn harvest_hints_from_json_str(content: &str, client_name: &str, hints: &mut RuntimeProxyHints) {
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(content) else {
+        return;
+    };
+    if let Some(inbounds) = val.get("inbounds").and_then(|v| v.as_array()) {
+        for ib in inbounds {
+            let port = ib
+                .get("listen_port")
+                .or_else(|| ib.get("port"))
+                .and_then(|p| p.as_u64())
+                .and_then(|p| u16::try_from(p).ok())
+                .filter(|&p| p > 0);
+            if let Some(p) = port {
+                let ib_type = ib.get("type").or_else(|| ib.get("protocol")).and_then(|v| v.as_str()).unwrap_or("");
+                let scheme = if ib_type.eq_ignore_ascii_case("socks") { "socks5" } else { "http" };
+                if !hints.proxy_ports.iter().any(|(ep, _, _)| *ep == p) {
+                    hints.proxy_ports.push((p, scheme, format!("{client_name} 配置端口")));
+                }
+            }
+        }
+    }
+    if let Some(ctrl) = val.pointer("/experimental/clash_api/external_controller").and_then(|v| v.as_str()) {
+        if let Some(cp) = parse_port_from_addr_str(ctrl) {
+            if !hints.controller_ports.contains(&cp) {
+                hints.controller_ports.push(cp);
+            }
+        }
+    }
+}
+
+/// 从本地代理客户端实际配置文件动态收集用户自定义监听端口与控制器端口，避免默认端口漏检
+pub fn harvest_runtime_proxy_hints(db: &ProxyDatabase) -> RuntimeProxyHints {
+    let mut hints = RuntimeProxyHints::default();
+    for client in &db.clients {
+        for dir_tmpl in &client.config_dirs {
+            let Some(dir_path) = resolve_path_template(dir_tmpl) else {
+                continue;
+            };
+            if !dir_path.exists() {
+                continue;
+            }
+            for cfg_file in &client.config_files {
+                let full_path = dir_path.join(cfg_file);
+                if !full_path.is_file() {
+                    continue;
+                }
+                let Ok(content) = std::fs::read_to_string(&full_path) else {
+                    continue;
+                };
+                let ext = full_path.extension().and_then(|e| e.to_str()).unwrap_or("");
+                if ext.eq_ignore_ascii_case("yaml") || ext.eq_ignore_ascii_case("yml") {
+                    harvest_hints_from_yaml_str(&content, &client.name, &mut hints);
+                } else if ext.eq_ignore_ascii_case("json") {
+                    harvest_hints_from_json_str(&content, &client.name, &mut hints);
+                }
+            }
+        }
+    }
+    hints
+}
+
 pub fn collect_probe_ports(db: &ProxyDatabase) -> Vec<(u16, &'static str, String)> {
-    let mut list = Vec::new();
-    let mut seen_ports = HashSet::new();
+    let hints = harvest_runtime_proxy_hints(db);
+    let mut list = hints.proxy_ports;
+    let mut seen_ports: HashSet<u16> = list.iter().map(|(p, _, _)| *p).collect();
 
     for client in &db.clients {
         for p in &client.ports {
@@ -370,6 +457,34 @@ mod tests {
         }
 
         assert!(matched_clients.iter().any(|(id, _)| id == "clash-verge-rev"));
+    }
+
+    #[test]
+    fn test_harvest_hints_from_yaml_and_json() {
+        let mut hints = RuntimeProxyHints::default();
+        let yaml = r#"
+verge_mixed_port: 18329
+socks-port: 18331
+external-controller: '127.0.0.1:29090'
+"#;
+        harvest_hints_from_yaml_str(yaml, "Clash Verge", &mut hints);
+        let json = r#"{
+            "inbounds": [
+                { "type": "mixed", "listen_port": 22080 },
+                { "type": "socks", "listen_port": 22081 }
+            ],
+            "experimental": {
+                "clash_api": { "external_controller": "127.0.0.1:29097" }
+            }
+        }"#;
+        harvest_hints_from_json_str(json, "Sing-box", &mut hints);
+
+        assert!(hints.proxy_ports.iter().any(|(p, s, _)| *p == 18329 && *s == "http"));
+        assert!(hints.proxy_ports.iter().any(|(p, s, _)| *p == 18331 && *s == "socks5"));
+        assert!(hints.proxy_ports.iter().any(|(p, s, _)| *p == 22080 && *s == "http"));
+        assert!(hints.proxy_ports.iter().any(|(p, s, _)| *p == 22081 && *s == "socks5"));
+        assert!(hints.controller_ports.contains(&29090));
+        assert!(hints.controller_ports.contains(&29097));
     }
 }
 

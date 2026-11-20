@@ -17,8 +17,8 @@ use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
 use super::types::{
-    load_proxy_database, resolve_path_template, ControllerChannel, ProxyDatabase,
-    ACTIVE_CONTROLLER,
+    is_builtin_clash_policy, load_proxy_database, resolve_path_template, ControllerChannel,
+    ControllerRuntimeConfig, ProxyDatabase, ACTIVE_CONTROLLER,
 };
 use crate::{log_info, log_warn};
 
@@ -587,46 +587,66 @@ pub fn request_controller_channel(
     }
 }
 
-pub fn execute_switch_clash_node_auto(node: &str) -> Result<(), String> {
-    let target_node = node.trim();
-    if target_node.is_empty() {
-        return Ok(());
+pub fn invalidate_active_controller() {
+    if let Ok(mut lock) = ACTIVE_CONTROLLER.lock() {
+        *lock = None;
+    }
+}
+
+/// 从在线 Clash/Mihomo 控制器拉取真实运行时配置（mode 与 mixed-port / port / socks-port）
+pub fn fetch_controller_runtime_config(channel: &ControllerChannel) -> Option<ControllerRuntimeConfig> {
+    let (status, body) = request_controller_channel(channel, "GET", "/configs", None).ok()?;
+    if status != 200 {
+        return None;
+    }
+    let effective_body = if body.trim_start().starts_with('{') {
+        body
+    } else {
+        decode_chunked_body(&body)
+    };
+    let val: serde_json::Value = serde_json::from_str(&effective_body).ok()?;
+    let parse_u16 = |k: &str| -> u16 {
+        val.get(k)
+            .and_then(|v| v.as_u64())
+            .and_then(|n| u16::try_from(n).ok())
+            .unwrap_or(0)
+    };
+    Some(ControllerRuntimeConfig {
+        mode: val
+            .get("mode")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string(),
+        mixed_port: parse_u16("mixed-port"),
+        http_port: parse_u16("port"),
+        socks_port: parse_u16("socks-port"),
+    })
+}
+
+fn switch_clash_node_on_channel(
+    channel: &ControllerChannel,
+    target_node: &str,
+) -> Result<(), String> {
+    let mut candidate_groups = Vec::new();
+    let (status, body) = request_controller_channel(channel, "GET", "/proxies", None)?;
+    if status != 200 {
+        return Err(format!("Controller /proxies returned HTTP {status}"));
     }
 
-    let channel_opt = {
-        let lock = ACTIVE_CONTROLLER.lock().expect("mutex poison invariant");
-        lock.clone()
+    let effective_body = if body.trim_start().starts_with('{') {
+        body
+    } else {
+        decode_chunked_body(&body)
     };
-
-    let channel = match channel_opt {
-        Some(c) => c,
-        None => {
-            let env = super::allocator::probe_proxy_environment(None);
-            if !env.controller_online {
-                log_warn!("[PROXIES] Clash 控制器当前离线，已保留节点 [{target_node}] 配置用于下次联动");
-                return Ok(());
-            }
-            let lock = ACTIVE_CONTROLLER.lock().expect("mutex poison invariant");
-            match lock.clone() {
-                Some(c) => c,
-                None => return Ok(()),
-            }
-        }
-    };
-
-    let mut candidate_groups = Vec::new();
-    if let Ok((status, body)) = request_controller_channel(&channel, "GET", "/proxies", None) {
-        if status == 200 {
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&body) {
-                if let Some(px_map) = v.get("proxies").and_then(|p| p.as_object()) {
-                    for (gname, gobj) in px_map {
-                        let gtype = gobj.get("type").and_then(|t| t.as_str()).unwrap_or("");
-                        if gtype.eq_ignore_ascii_case("Selector") {
-                            if let Some(all_nodes) = gobj.get("all").and_then(|a| a.as_array()) {
-                                if all_nodes.iter().any(|n| n.as_str() == Some(target_node)) {
-                                    candidate_groups.push(gname.clone());
-                                }
-                            }
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&effective_body) {
+        if let Some(px_map) = v.get("proxies").and_then(|p| p.as_object()) {
+            for (gname, gobj) in px_map {
+                let gtype = gobj.get("type").and_then(|t| t.as_str()).unwrap_or("");
+                if gtype.eq_ignore_ascii_case("Selector") {
+                    if let Some(all_nodes) = gobj.get("all").and_then(|a| a.as_array()) {
+                        if all_nodes.iter().any(|n| n.as_str() == Some(target_node)) {
+                            candidate_groups.push(gname.clone());
                         }
                     }
                 }
@@ -637,9 +657,10 @@ pub fn execute_switch_clash_node_auto(node: &str) -> Result<(), String> {
     if candidate_groups.is_empty() {
         candidate_groups = vec![
             "🔰 选择节点".to_string(),
-            "GLOBAL".to_string(),
+            "PROXY".to_string(),
             "Proxies".to_string(),
             "节点选择".to_string(),
+            "GLOBAL".to_string(),
         ];
     }
 
@@ -651,13 +672,13 @@ pub fn execute_switch_clash_node_auto(node: &str) -> Result<(), String> {
         let path = format!("/proxies/{encoded_grp}");
         let body = serde_json::json!({ "name": target_node }).to_string();
 
-        match request_controller_channel(&channel, "PUT", &path, Some(&body)) {
-            Ok((status, resp)) => {
-                if status == 200 || status == 204 {
+        match request_controller_channel(channel, "PUT", &path, Some(&body)) {
+            Ok((put_status, resp)) => {
+                if put_status == 200 || put_status == 204 {
                     log_info!("[PROXIES] ✅ 成功将 Clash 策略组 [{grp}] 切换至目标节点: [{target_node}]");
                     switched = true;
                 } else {
-                    last_err = format!("HTTP {status}: {resp}");
+                    last_err = format!("HTTP {put_status}: {resp}");
                 }
             }
             Err(e) => {
@@ -669,9 +690,57 @@ pub fn execute_switch_clash_node_auto(node: &str) -> Result<(), String> {
     if switched {
         Ok(())
     } else {
-        log_warn!("[PROXIES] 切换 Clash 节点遇到提示: {last_err}");
-        Ok(())
+        Err(if last_err.is_empty() {
+            "No matching Selector group accepted node switch".to_string()
+        } else {
+            last_err
+        })
     }
+}
+
+pub fn execute_switch_clash_node_auto(node: &str) -> Result<(), String> {
+    let target_node = node.trim();
+    if target_node.is_empty() {
+        return Ok(());
+    }
+    if is_builtin_clash_policy(target_node) {
+        log_warn!(
+            "[PROXIES] 已拦截将 Clash 策略组自动切换为内置策略 [{target_node}]，保留系统现有代理出口"
+        );
+        return Ok(());
+    }
+
+    let cached_channel = {
+        let lock = ACTIVE_CONTROLLER.lock().expect("mutex poison invariant");
+        lock.clone()
+    };
+
+    if let Some(channel) = cached_channel {
+        match switch_clash_node_on_channel(&channel, target_node) {
+            Ok(()) => return Ok(()),
+            Err(first_err) => {
+                log_warn!("[PROXIES] 缓存控制器通道不可用 ({first_err})，清理陈旧缓存并重新探测...");
+                invalidate_active_controller();
+            }
+        }
+    }
+
+    let env = super::allocator::probe_proxy_environment(None);
+    if !env.controller_online {
+        log_warn!("[PROXIES] Clash 控制器当前离线，已保留节点 [{target_node}] 配置用于下次联动");
+        return Ok(());
+    }
+
+    let fresh_channel = {
+        let lock = ACTIVE_CONTROLLER.lock().expect("mutex poison invariant");
+        lock.clone()
+    };
+    if let Some(channel) = fresh_channel {
+        if let Err(err) = switch_clash_node_on_channel(&channel, target_node) {
+            log_warn!("[PROXIES] 切换 Clash 节点遇到提示: {err}");
+        }
+    }
+    Ok(())
 }
 
 pub fn execute_switch_clash_node(
@@ -721,6 +790,13 @@ mod tests {
 
         let plain = "{\"status\":\"ok\"}";
         assert_eq!(decode_chunked_body(plain), "{\"status\":\"ok\"}");
+    }
+
+    #[test]
+    fn test_switch_clash_node_auto_blocks_builtin_policies() {
+        assert!(execute_switch_clash_node_auto("DIRECT").is_ok());
+        assert!(execute_switch_clash_node_auto(" reject ").is_ok());
+        assert!(execute_switch_clash_node_auto("COMPATIBLE").is_ok());
     }
 }
 

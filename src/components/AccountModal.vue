@@ -58,8 +58,8 @@ user@gmail.com----pwd123----recovery@outlook.com----JBSWY3DPEHPK3PXP
               </div>
             </div>
           </div>
-          <button type="button" class="btn-batch-import" @click="handleBatchImport">
-            一键全部导入 ({{ parsedBatch.length }})
+          <button type="button" class="btn-batch-import" :disabled="busy" @click="handleBatchImport">
+            {{ busy ? '正在导入...' : `一键全部导入 (${parsedBatch.length})` }}
           </button>
         </div>
 
@@ -320,8 +320,8 @@ user@gmail.com----pwd123----recovery@outlook.com----JBSWY3DPEHPK3PXP
 
         <div class="modal-actions">
           <button type="button" class="btn-secondary" @click="$emit('close')">取消</button>
-          <button type="submit" class="btn-primary" :disabled="saving">
-            {{ saving ? '保存中...' : (isEdit ? '保存更改' : '确认保存') }}
+          <button type="submit" class="btn-primary" :disabled="busy">
+            {{ busy ? '保存中...' : (isEdit ? '保存更改' : '确认保存') }}
           </button>
         </div>
       </form>
@@ -340,13 +340,21 @@ import {
   extractGroupPrefix,
   generateGroupAlias,
   getNextGroupIndex,
+  isAutoGroupAlias,
+  createGroupAliasAllocator,
 } from '../utils/group-helper';
 
-const props = defineProps<{
-  account?: GoogleAccount | null;
-  existingGroups?: string[];
-  accounts?: GoogleAccount[];
-}>();
+const props = withDefaults(
+  defineProps<{
+    account?: GoogleAccount | null;
+    existingGroups?: string[];
+    accounts?: GoogleAccount[];
+    busy?: boolean;
+  }>(),
+  {
+    busy: false,
+  }
+);
 
 const emit = defineEmits<{
   (e: 'close'): void;
@@ -357,7 +365,6 @@ const emit = defineEmits<{
 
 const isEdit = computed(() => !!props.account);
 const showPassword = ref(false);
-const saving = ref(false);
 
 const smartRawText = ref('');
 const parsedBatch = ref<Partial<GoogleAccount>[]>([]);
@@ -411,11 +418,8 @@ function handleGroupChange(newGroup: string) {
   if (!form.id) {
     if (!form.account_name) {
       if (norm) form.account_name = suggestedAlias.value;
-    } else if (oldPrefix) {
-      const oldRegex = new RegExp(`^${oldPrefix}\\d+$`, 'i');
-      if (oldRegex.test(form.account_name)) {
-        form.account_name = suggestedAlias.value;
-      }
+    } else if (oldPrefix && isAutoGroupAlias(form.account_name, oldPrefix)) {
+      form.account_name = suggestedAlias.value;
     }
   }
 }
@@ -453,34 +457,24 @@ function handleSmartInput() {
 }
 
 function handleBatchImport() {
-  if (parsedBatch.value.length > 0) {
-    const rawTarget = batchGroup.value.trim() || form.group;
-    const targetGroup = normalizeGroupName(rawTarget);
-    const prefix = extractGroupPrefix(targetGroup);
-    let nextIdx = getNextGroupIndex(props.accounts || [], targetGroup);
+  if (props.busy || parsedBatch.value.length === 0) return;
+  const rawTarget = batchGroup.value.trim() || form.group;
+  const targetGroup = normalizeGroupName(rawTarget);
+  const allocateAlias = createGroupAliasAllocator(props.accounts || []);
 
-    const list = parsedBatch.value.map((acc) => {
-      const finalGroup = normalizeGroupName(acc.group) || targetGroup;
-      let finalName = (acc.account_name || '').trim();
-      if (!finalName && finalGroup) {
-        if (finalGroup === targetGroup) {
-          finalName = generateGroupAlias(prefix, nextIdx++);
-        } else {
-          const accPrefix = extractGroupPrefix(finalGroup);
-          finalName = generateGroupAlias(
-            accPrefix,
-            getNextGroupIndex(props.accounts || [], finalGroup)
-          );
-        }
-      }
-      return {
-        ...acc,
-        group: finalGroup,
-        account_name: finalName || (acc.account_email ? acc.account_email.split('@')[0] : ''),
-      };
-    });
-    emit('batch-save', list);
-  }
+  const list = parsedBatch.value.map((acc) => {
+    const finalGroup = normalizeGroupName(acc.group) || targetGroup;
+    let finalName = (acc.account_name || '').trim();
+    if (!finalName && finalGroup) {
+      finalName = allocateAlias(finalGroup);
+    }
+    return {
+      ...acc,
+      group: finalGroup,
+      account_name: finalName || (acc.account_email ? acc.account_email.split('@')[0] : ''),
+    };
+  });
+  emit('batch-save', list);
 }
 
 onMounted(() => {
@@ -533,7 +527,7 @@ function openDatePicker(e: MouseEvent) {
 }
 
 function handleSave() {
-  saving.value = true;
+  if (props.busy) return;
   const finalGroup = normalizeGroupName(form.group);
   let finalName = form.account_name.trim();
   if (!finalName && finalGroup) {

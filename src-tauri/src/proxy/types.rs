@@ -157,6 +157,14 @@ pub struct ProxyDatabase {
     pub clients: Vec<ProxyClientSignature>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ControllerRuntimeConfig {
+    pub mode: String,
+    pub mixed_port: u16,
+    pub http_port: u16,
+    pub socks_port: u16,
+}
+
 #[derive(Debug, Clone)]
 pub enum ControllerChannel {
     #[cfg(target_os = "windows")]
@@ -167,6 +175,14 @@ pub enum ControllerChannel {
 }
 
 pub static ACTIVE_CONTROLLER: Mutex<Option<ControllerChannel>> = Mutex::new(None);
+
+/// 判断名称是否为 Clash / Mihomo 内置策略关键词（非具体代理节点）
+pub fn is_builtin_clash_policy(name: &str) -> bool {
+    matches!(
+        name.trim().to_ascii_uppercase().as_str(),
+        "DIRECT" | "REJECT" | "REJECT-DROP" | "COMPATIBLE" | "PASS"
+    )
+}
 
 pub fn is_valid_proxy_node_name(name: &str, extra_group_names: Option<&[&str]>) -> bool {
     let s = name.trim();
@@ -224,71 +240,92 @@ fn matches_region_keyword(low: &str, orig: &str, kw: &str) -> bool {
     }
 }
 
+const FLAG_REGION_RULES: [(&str, &str, &str); 25] = [
+    ("🇸🇬", "🇸🇬 新加坡", "SG"),
+    ("🇭🇰", "🇭🇰 香港", "HK"),
+    ("🇹🇼", "🇨🇳 台湾", "TW"),
+    ("🇯🇵", "🇯🇵 日本", "JP"),
+    ("🇺🇸", "🇺🇸 美国", "US"),
+    ("🇰🇷", "🇰🇷 韩国", "KR"),
+    ("🇬🇧", "🇬🇧 英国", "GB"),
+    ("🇩🇪", "🇩🇪 德国", "DE"),
+    ("🇫🇷", "🇫🇷 法国", "FR"),
+    ("🇨🇦", "🇨🇦 加拿大", "CA"),
+    ("🇦🇺", "🇦🇺 澳大利亚", "AU"),
+    ("🇷🇺", "🇷🇺 俄罗斯", "RU"),
+    ("🇮🇳", "🇮🇳 印度", "IN"),
+    ("🇲🇾", "🇲🇾 马来西亚", "MY"),
+    ("🇹🇭", "🇹🇭 泰国", "TH"),
+    ("🇵🇭", "🇵🇭 菲律宾", "PH"),
+    ("🇻🇳", "🇻🇳 越南", "VN"),
+    ("🇦🇷", "🇦🇷 阿根廷", "AR"),
+    ("🇹🇷", "🇹🇷 土耳其", "TR"),
+    ("🇧🇷", "🇧🇷 巴西", "BR"),
+    ("🇳🇱", "🇳🇱 荷兰", "NL"),
+    ("🇮🇩", "🇮🇩 印尼", "ID"),
+    ("🇮🇹", "🇮🇹 意大利", "IT"),
+    ("🇪🇸", "🇪🇸 西班牙", "ES"),
+    ("🇨🇭", "🇨🇭 瑞士", "CH"),
+];
+
+const KEYWORD_REGION_RULES: &[(&[&str], &str, &str)] = &[
+    (&["singapore", "新加坡", "狮城", "sg"], "🇸🇬 新加坡", "SG"),
+    (&["hong kong", "hongkong", "香港", "hk"], "🇭🇰 香港", "HK"),
+    (&["taiwan", "taipei", "台湾", "台北", "新北", "tw"], "🇨🇳 台湾", "TW"),
+    (&["japan", "tokyo", "osaka", "日本", "东京", "大阪", "jp"], "🇯🇵 日本", "JP"),
+    (&["united states", "america", "美国", "洛杉矶", "圣何塞", "西雅图", "硅谷", "us"], "🇺🇸 美国", "US"),
+    (&["korea", "seoul", "韩国", "首尔", "kr"], "🇰🇷 韩国", "KR"),
+    (&["united kingdom", "london", "britain", "英国", "伦敦", "uk", "gb"], "🇬🇧 英国", "GB"),
+    (&["germany", "frankfurt", "德国", "法兰克福", "de"], "🇩🇪 德国", "DE"),
+    (&["france", "paris", "法国", "巴黎", "fr"], "🇫🇷 法国", "FR"),
+    (&["canada", "toronto", "vancouver", "加拿大", "多伦多", "温哥华", "ca"], "🇨🇦 加拿大", "CA"),
+    (&["australia", "sydney", "melbourne", "澳大利亚", "澳洲", "悉尼", "墨尔本", "au"], "🇦🇺 澳大利亚", "AU"),
+    (&["russia", "moscow", "俄罗斯", "莫斯科", "ru"], "🇷🇺 俄罗斯", "RU"),
+    (&["india", "mumbai", "印度", "孟买", "in"], "🇮🇳 印度", "IN"),
+    (&["malaysia", "kuala lumpur", "马来西亚", "吉隆坡", "my"], "🇲🇾 马来西亚", "MY"),
+    (&["thailand", "bangkok", "泰国", "曼谷", "th"], "🇹🇭 泰国", "TH"),
+    (&["philippines", "manila", "菲律宾", "马尼拉", "ph"], "🇵🇭 菲律宾", "PH"),
+    (&["vietnam", "hanoi", "ho chi minh", "越南", "河内", "vn"], "🇻🇳 越南", "VN"),
+    (&["argentina", "阿根廷", "ar"], "🇦🇷 阿根廷", "AR"),
+    (&["turkey", "istanbul", "土耳其", "伊斯坦布尔", "tr"], "🇹🇷 土耳其", "TR"),
+    (&["brazil", "巴西", "br"], "🇧🇷 巴西", "BR"),
+    (&["netherlands", "amsterdam", "荷兰", "阿姆斯特丹", "nl"], "🇳🇱 荷兰", "NL"),
+];
+
+/// 按统一词边界规则推断节点 ISO 国家/地区代码（供 GeoIP 时区与语言映射复用）
+pub fn infer_country_code_from_node(name: &str) -> Option<&'static str> {
+    let s = name.trim();
+    if s.is_empty() {
+        return None;
+    }
+    let low = s.to_lowercase();
+    for &(flag, _, code) in &FLAG_REGION_RULES {
+        if s.contains(flag) {
+            return Some(code);
+        }
+    }
+    for &(kws, _, code) in KEYWORD_REGION_RULES {
+        if kws.iter().any(|kw| matches_region_keyword(&low, s, kw)) {
+            return Some(code);
+        }
+    }
+    None
+}
+
 pub fn classify_node_region(name: &str) -> String {
     let s = name.trim();
     let low = s.to_lowercase();
 
-    let flag_pairs: [(&str, &str); 25] = [
-        ("🇸🇬", "🇸🇬 新加坡"),
-        ("🇭🇰", "🇭🇰 香港"),
-        ("🇹🇼", "🇨🇳 台湾"),
-        ("🇯🇵", "🇯🇵 日本"),
-        ("🇺🇸", "🇺🇸 美国"),
-        ("🇰🇷", "🇰🇷 韩国"),
-        ("🇬🇧", "🇬🇧 英国"),
-        ("🇩🇪", "🇩🇪 德国"),
-        ("🇫🇷", "🇫🇷 法国"),
-        ("🇨🇦", "🇨🇦 加拿大"),
-        ("🇦🇺", "🇦🇺 澳大利亚"),
-        ("🇷🇺", "🇷🇺 俄罗斯"),
-        ("🇮🇳", "🇮🇳 印度"),
-        ("🇲🇾", "🇲🇾 马来西亚"),
-        ("🇹🇭", "🇹🇭 泰国"),
-        ("🇵🇭", "🇵🇭 菲律宾"),
-        ("🇻🇳", "🇻🇳 越南"),
-        ("🇦🇷", "🇦🇷 阿根廷"),
-        ("🇹🇷", "🇹🇷 土耳其"),
-        ("🇧🇷", "🇧🇷 巴西"),
-        ("🇳🇱", "🇳🇱 荷兰"),
-        ("🇮🇩", "🇮🇩 印尼"),
-        ("🇮🇹", "🇮🇹 意大利"),
-        ("🇪🇸", "🇪🇸 西班牙"),
-        ("🇨🇭", "🇨🇭 瑞士"),
-    ];
-    for (flag, label) in &flag_pairs {
+    for &(flag, label, _) in &FLAG_REGION_RULES {
         if s.contains(flag) {
-            return (*label).to_string();
+            return label.to_string();
         }
     }
 
-    let keywords: &[(&[&str], &str)] = &[
-        (&["singapore", "新加坡", "狮城", "sg"], "🇸🇬 新加坡"),
-        (&["hong kong", "hongkong", "香港", "hk"], "🇭🇰 香港"),
-        (&["taiwan", "taipei", "台湾", "台北", "新北", "tw"], "🇨🇳 台湾"),
-        (&["japan", "tokyo", "osaka", "日本", "东京", "大阪", "jp"], "🇯🇵 日本"),
-        (&["united states", "america", "美国", "洛杉矶", "圣何塞", "西雅图", "硅谷", "us"], "🇺🇸 美国"),
-        (&["korea", "seoul", "韩国", "首尔", "kr"], "🇰🇷 韩国"),
-        (&["united kingdom", "london", "britain", "英国", "伦敦", "uk", "gb"], "🇬🇧 英国"),
-        (&["germany", "frankfurt", "德国", "法兰克福", "de"], "🇩🇪 德国"),
-        (&["france", "paris", "法国", "巴黎", "fr"], "🇫🇷 法国"),
-        (&["canada", "toronto", "vancouver", "加拿大", "多伦多", "温哥华", "ca"], "🇨🇦 加拿大"),
-        (&["australia", "sydney", "melbourne", "澳大利亚", "澳洲", "悉尼", "墨尔本", "au"], "🇦🇺 澳大利亚"),
-        (&["russia", "moscow", "俄罗斯", "莫斯科", "ru"], "🇷🇺 俄罗斯"),
-        (&["india", "mumbai", "印度", "孟买", "in"], "🇮🇳 印度"),
-        (&["malaysia", "kuala lumpur", "马来西亚", "吉隆坡", "my"], "🇲🇾 马来西亚"),
-        (&["thailand", "bangkok", "泰国", "曼谷", "th"], "🇹🇭 泰国"),
-        (&["philippines", "manila", "菲律宾", "马尼拉", "ph"], "🇵🇭 菲律宾"),
-        (&["vietnam", "hanoi", "ho chi minh", "越南", "河内", "vn"], "🇻🇳 越南"),
-        (&["argentina", "阿根廷", "ar"], "🇦🇷 阿根廷"),
-        (&["turkey", "istanbul", "土耳其", "伊斯坦布尔", "tr"], "🇹🇷 土耳其"),
-        (&["brazil", "巴西", "br"], "🇧🇷 巴西"),
-        (&["netherlands", "amsterdam", "荷兰", "阿姆斯特丹", "nl"], "🇳🇱 荷兰"),
-    ];
-
-    for (kws, label) in keywords {
-        for kw in *kws {
+    for &(kws, label, _) in KEYWORD_REGION_RULES {
+        for kw in kws {
             if matches_region_keyword(&low, s, kw) {
-                return (*label).to_string();
+                return label.to_string();
             }
         }
     }
@@ -394,6 +431,17 @@ mod tests {
         assert!(!is_valid_proxy_node_name("GLOBAL", None));
         assert!(!is_valid_proxy_node_name("Proxies", None));
         assert!(!is_valid_proxy_node_name("🔰 选择节点", None));
+    }
+
+    #[test]
+    fn test_builtin_clash_policy_guard() {
+        assert!(is_builtin_clash_policy("DIRECT"));
+        assert!(is_builtin_clash_policy(" direct "));
+        assert!(is_builtin_clash_policy("REJECT"));
+        assert!(is_builtin_clash_policy("Compatible"));
+        assert!(is_builtin_clash_policy("PASS"));
+        assert!(!is_builtin_clash_policy("qq"));
+        assert!(!is_builtin_clash_policy("lisa-vision"));
     }
 
     #[test]

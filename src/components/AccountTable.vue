@@ -278,6 +278,7 @@ import { api } from '../api';
 import { maskEmail, maskPassword } from '../utils/mask';
 import { computeUsageInfo } from '../utils/parser';
 import { computeRangeSelection } from '../utils/selection';
+import { copyToClipboard } from '../utils/clipboard';
 import AccountGroupSelect from './AccountGroupSelect.vue';
 
 const props = defineProps<{
@@ -502,11 +503,16 @@ async function refreshAllTotp(force = false) {
 
   await Promise.all(
     targets.map(async (acc) => {
+      const secretSnapshot = acc.two_factor_secret;
       try {
-        const res = await api.getTotp(acc.two_factor_secret);
+        const res = await api.getTotp(secretSnapshot);
+        const latest = props.accounts.find((a) => a.id === acc.id);
+        if (!latest || latest.two_factor_secret !== secretSnapshot) return;
         totpMap[acc.id] = res;
-        loadedSecrets[acc.id] = acc.two_factor_secret;
+        loadedSecrets[acc.id] = secretSnapshot;
       } catch {
+        const latest = props.accounts.find((a) => a.id === acc.id);
+        if (!latest || latest.two_factor_secret !== secretSnapshot) return;
         totpMap[acc.id] = { code: '------', remaining_seconds: 30, period: 30 };
         delete loadedSecrets[acc.id];
       }
@@ -559,12 +565,8 @@ async function launchBrowser(acc: GoogleAccount) {
 
 async function copyText(text: string, label: string) {
   if (!text) return;
-  try {
-    await navigator.clipboard.writeText(text);
-    showToast(`已复制 ${label}`);
-  } catch {
-    showToast(`复制失败`);
-  }
+  const ok = await copyToClipboard(text);
+  showToast(ok ? `已复制 ${label}` : '复制失败');
 }
 
 function showToast(msg: string) {

@@ -135,6 +135,40 @@ export interface RenameResultItem {
 }
 
 /**
+ * Tests whether an account alias matches the auto-generated `<prefix><digits>` format.
+ * Safely escapes regex metacharacters in the prefix (e.g. `C++`, `VIP(1)`).
+ */
+export function isAutoGroupAlias(alias: string, prefix: string): boolean {
+  const cleanAlias = (alias || '').trim();
+  const cleanPrefix = (prefix || '').trim();
+  if (!cleanAlias || !cleanPrefix) return false;
+  const regex = new RegExp(`^${escapeRegex(cleanPrefix)}\\d+$`, 'i');
+  return regex.test(cleanAlias);
+}
+
+/**
+ * Creates a stateful sequential alias allocator across multiple target groups
+ * for batch import flows so accounts in distinct groups advance independently.
+ */
+export function createGroupAliasAllocator(
+  existingAccounts: Array<Pick<GoogleAccount, 'group' | 'account_name'>>
+): (targetGroup: string) => string {
+  const nextIndexMap = new Map<string, number>();
+
+  return (targetGroup: string): string => {
+    const normalized = normalizeGroupName(targetGroup);
+    if (!normalized) return '';
+    const prefix = extractGroupPrefix(normalized);
+    let nextIdx = nextIndexMap.get(normalized);
+    if (nextIdx === undefined) {
+      nextIdx = getNextGroupIndex(existingAccounts, normalized);
+    }
+    nextIndexMap.set(normalized, nextIdx + 1);
+    return generateGroupAlias(prefix, nextIdx);
+  };
+}
+
+/**
  * Generate sequential aliases and group assignment for a batch of accounts.
  */
 export function batchGenerateGroupAliases(

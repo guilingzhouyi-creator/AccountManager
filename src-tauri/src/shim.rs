@@ -34,68 +34,10 @@ pub fn is_agy_oauth(url: &str) -> bool {
 
 #[cfg(target_os = "windows")]
 pub fn is_process_running_windows(target_name: &str) -> bool {
-    use std::mem::size_of;
-    #[repr(C)]
-    struct PROCESSENTRY32W {
-        dw_size: u32,
-        cnt_usage: u32,
-        th32_process_id: u32,
-        th32_default_heap_id: usize,
-        th32_module_id: u32,
-        cnt_threads: u32,
-        th32_parent_process_id: u32,
-        pc_pri_class_base: i32,
-        dw_flags: u32,
-        sz_exe_file: [u16; 260],
-    }
-
-    unsafe {
-        extern "system" {
-            fn CreateToolhelp32Snapshot(dwFlags: u32, th32ProcessID: u32) -> isize;
-            fn Process32FirstW(hSnapshot: isize, lppe: *mut PROCESSENTRY32W) -> i32;
-            fn Process32NextW(hSnapshot: isize, lppe: *mut PROCESSENTRY32W) -> i32;
-            fn CloseHandle(hObject: isize) -> i32;
-        }
-
-        const TH32CS_SNAPPROCESS: u32 = 0x00000002;
-        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if snap == -1 || snap == 0 {
-            return false;
-        }
-
-        let mut entry = PROCESSENTRY32W {
-            dw_size: size_of::<PROCESSENTRY32W>() as u32,
-            cnt_usage: 0,
-            th32_process_id: 0,
-            th32_default_heap_id: 0,
-            th32_module_id: 0,
-            cnt_threads: 0,
-            th32_parent_process_id: 0,
-            pc_pri_class_base: 0,
-            dw_flags: 0,
-            sz_exe_file: [0; 260],
-        };
-
-        let target_lower = target_name.to_lowercase();
-        let mut found = false;
-
-        if Process32FirstW(snap, &mut entry) != 0 {
-            loop {
-                let len = entry.sz_exe_file.iter().position(|&c| c == 0).unwrap_or(entry.sz_exe_file.len());
-                let exe_name = String::from_utf16_lossy(&entry.sz_exe_file[..len]).to_lowercase();
-                if exe_name == target_lower {
-                    found = true;
-                    break;
-                }
-                if Process32NextW(snap, &mut entry) == 0 {
-                    break;
-                }
-            }
-        }
-
-        CloseHandle(snap);
-        found
-    }
+    let target_lower = target_name.to_lowercase();
+    crate::proxy::get_running_process_names()
+        .into_iter()
+        .any(|p| p.to_lowercase() == target_lower)
 }
 
 #[cfg(target_os = "macos")]
@@ -148,6 +90,14 @@ pub fn is_process_running(target_name: &str) -> bool {
 #[cfg(not(target_os = "windows"))]
 pub fn is_process_running_windows(target_name: &str) -> bool {
     is_process_running(target_name)
+}
+
+/// 跨平台统一检测 Antigravity / Agy Studio 是否正在运行
+pub fn is_agy_studio_running() -> bool {
+    is_process_running("Antigravity Studio.exe")
+        || is_process_running("Antigravity.exe")
+        || is_process_running("Antigravity Studio")
+        || is_process_running("Antigravity")
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -443,13 +393,8 @@ pub fn find_real_browser_command(url: &str) -> Option<(String, Vec<String>)> {
         let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
 
         // 1. 优先定位系统自带原生 Microsoft Edge 的标准可执行文件路径
-        if let Ok(app_path_key) = hklm.open_subkey(r#"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe"#) {
-            if let Ok(path_str) = app_path_key.get_value::<String, _>("") {
-                let p = PathBuf::from(&path_str);
-                if p.is_file() {
-                    return Some((p.to_string_lossy().to_string(), vec![url.to_string()]));
-                }
-            }
+        if let Some(p) = crate::browser::detector::find_windows_app_path_exe("msedge.exe") {
+            return Some((p.to_string_lossy().to_string(), vec![url.to_string()]));
         }
 
         // 2. 检查常见 Microsoft Edge 安装目录
@@ -471,13 +416,8 @@ pub fn find_real_browser_command(url: &str) -> Option<(String, Vec<String>)> {
         }
 
         // 3. 次优检查 Google Chrome
-        if let Ok(app_path_key) = hklm.open_subkey(r#"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe"#) {
-            if let Ok(path_str) = app_path_key.get_value::<String, _>("") {
-                let p = PathBuf::from(&path_str);
-                if p.is_file() {
-                    return Some((p.to_string_lossy().to_string(), vec![url.to_string()]));
-                }
-            }
+        if let Some(p) = crate::browser::detector::find_windows_app_path_exe("chrome.exe") {
+            return Some((p.to_string_lossy().to_string(), vec![url.to_string()]));
         }
 
         let chrome_candidates = [

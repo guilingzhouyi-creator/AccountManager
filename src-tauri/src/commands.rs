@@ -325,7 +325,7 @@ pub fn unregister_url_shim() -> Result<String, String> {
 
 #[tauri::command]
 pub fn check_agy_status() -> Result<serde_json::Value, String> {
-    let is_running = crate::shim::is_process_running_windows("Antigravity Studio.exe");
+    let is_running = crate::shim::is_agy_studio_running();
     Ok(serde_json::json!({
         "agy_running": is_running,
         "backend_port": 28888,

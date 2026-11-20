@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue';
 import { api } from '../api';
+import { copyToClipboard } from '../utils/clipboard';
 
 const emit = defineEmits<{
   (e: 'close'): void;
@@ -28,6 +29,7 @@ const copiedLineIndex = ref<number | null>(null);
 const exportingDiag = ref(false);
 let refreshTimer: number | null = null;
 let copiedLineTimer: number | null = null;
+let copiedAllTimer: number | null = null;
 
 const errorCount = computed(() => {
   return logs.value.filter((l) => l.includes('[ERROR]') || l.includes('FATAL') || l.includes('PANIC')).length;
@@ -38,14 +40,15 @@ const warnCount = computed(() => {
 });
 
 const copySingleLine = async (line: string, index: number) => {
-  try {
-    await navigator.clipboard.writeText(line);
+  const ok = await copyToClipboard(line);
+  if (ok) {
     copiedLineIndex.value = index;
     if (copiedLineTimer) clearTimeout(copiedLineTimer);
     copiedLineTimer = window.setTimeout(() => {
       copiedLineIndex.value = null;
+      copiedLineTimer = null;
     }, 1500);
-  } catch (_) {}
+  }
 };
 
 const handleExportDiagnostic = async () => {
@@ -170,17 +173,19 @@ const handleClearLogs = async () => {
 };
 
 const handleCopyAll = async () => {
-  try {
-    const text = activeTab.value === 'CRASH'
-      ? (crashLogContent.value || '')
-      : filteredLogs.value.join('\n');
-    await navigator.clipboard.writeText(text);
+  const text = activeTab.value === 'CRASH'
+    ? (crashLogContent.value || '')
+    : filteredLogs.value.join('\n');
+  const ok = await copyToClipboard(text);
+  if (ok) {
     copiedNotice.value = true;
-    setTimeout(() => {
+    if (copiedAllTimer) clearTimeout(copiedAllTimer);
+    copiedAllTimer = window.setTimeout(() => {
       copiedNotice.value = false;
+      copiedAllTimer = null;
     }, 2000);
-  } catch (err) {
-    alert('复制失败: ' + err);
+  } else {
+    alert('复制失败，请手动选中复制');
   }
 };
 
@@ -280,7 +285,8 @@ watch(lineLimit, () => {
 });
 
 const handleKeydown = (e: KeyboardEvent) => {
-  if (e.key === 'Escape') {
+  if (e.key === 'Escape' && !e.defaultPrevented) {
+    e.preventDefault();
     emit('close');
   }
 };
@@ -296,6 +302,12 @@ onUnmounted(() => {
   window.removeEventListener('keydown', handleKeydown);
   if (refreshTimer) {
     clearInterval(refreshTimer);
+  }
+  if (copiedLineTimer) {
+    clearTimeout(copiedLineTimer);
+  }
+  if (copiedAllTimer) {
+    clearTimeout(copiedAllTimer);
   }
 });
 </script>
