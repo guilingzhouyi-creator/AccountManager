@@ -414,6 +414,7 @@ impl SingleInstanceFileLock {
             .read(true)
             .write(true)
             .create(true)
+            .truncate(false)
             .open(&lock_path)
             .ok()?;
 
