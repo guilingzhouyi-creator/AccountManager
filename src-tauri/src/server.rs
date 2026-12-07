@@ -947,6 +947,18 @@ fn handle_api_request(
             let res = crate::proxy::probe_proxy_environment(acc_type);
             send_json_response(stream, 200, &res);
         }
+        "/api/resolve_geo_preview" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let proxy_node = json_opt_str(&val, &["proxyNode", "proxy_node"]).unwrap_or("");
+            let proxy_url = json_opt_str(&val, &["proxyUrl", "proxy_url"]).unwrap_or("");
+            let probe_online = val
+                .get("probeOnline")
+                .or_else(|| val.get("probe_online"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let res = crate::browser::geo::preview_geo_profile(proxy_node, proxy_url, probe_online);
+            send_json_response(stream, 200, &res);
+        }
         "/api/switch_clash_node" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let port = val

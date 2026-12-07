@@ -16,9 +16,7 @@
 //!     - Primary functions: `find_chromium_executable()`, `get_system_default_browser()`
 
 use crate::log_info;
-#[cfg(target_os = "macos")]
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[cfg(target_os = "windows")]
 pub fn extract_exe_path(cmd: &str) -> Option<PathBuf> {
@@ -137,10 +135,15 @@ pub fn find_windows_app_path_exe(exe_name: &str) -> Option<PathBuf> {
 }
 
 pub fn find_chromium_executable() -> Option<PathBuf> {
-    if let Ok(env_path) = std::env::var("GOOGLE_ACCOUNT_BROWSER_PATH") {
-        let p = PathBuf::from(env_path.trim().trim_matches('"'));
-        if p.exists() {
-            return Some(p);
+    for env_key in [
+        "ACCOUNT_MANAGER_BROWSER_PATH",
+        "GOOGLE_ACCOUNT_BROWSER_PATH",
+    ] {
+        if let Ok(env_path) = std::env::var(env_key) {
+            let p = PathBuf::from(env_path.trim().trim_matches('"'));
+            if p.exists() {
+                return Some(p);
+            }
         }
     }
 
@@ -337,6 +340,97 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
     None
 }
 
+fn parse_chromium_version_str(raw: &str) -> Option<(Vec<u32>, String)> {
+    for token in raw.split(|c: char| !c.is_ascii_digit() && c != '.') {
+        let trimmed = token.trim_matches('.');
+        if trimmed.is_empty() {
+            continue;
+        }
+        let parts: Vec<&str> = trimmed.split('.').collect();
+        if (3..=4).contains(&parts.len()) {
+            let nums: Option<Vec<u32>> = parts.iter().map(|p| p.parse::<u32>().ok()).collect();
+            if let Some(parsed) = nums {
+                if parsed[0] >= 80 && parsed[0] <= 999 {
+                    let normalized = if parsed.len() == 3 {
+                        format!("{}.{}.{}.0", parsed[0], parsed[1], parsed[2])
+                    } else {
+                        trimmed.to_string()
+                    };
+                    return Some((parsed, normalized));
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn extract_macos_plist_short_version(plist_content: &str) -> Option<String> {
+    let marker = "<key>CFBundleShortVersionString</key>";
+    let rest = plist_content.split(marker).nth(1)?;
+    let start = rest.find("<string>")? + "<string>".len();
+    let end = rest[start..].find("</string>")?;
+    let val = rest[start..start + end].trim();
+    parse_chromium_version_str(val).map(|(_, v)| v)
+}
+
+pub fn detect_chromium_version(exe_path: &Path) -> Option<String> {
+    // 1. Check sibling versioned folder (Windows Edge/Chrome lays down `<dir>/<major.minor.build.patch>/msedge.dll|chrome.dll`)
+    if let Some(parent) = exe_path.parent() {
+        if let Ok(entries) = std::fs::read_dir(parent) {
+            let mut best: Option<(Vec<u32>, String)> = None;
+            for entry in entries.flatten() {
+                if entry.path().is_dir() {
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    if let Some((nums, normalized)) = parse_chromium_version_str(&name) {
+                        let has_core_dll = entry.path().join("msedge.dll").is_file()
+                            || entry.path().join("chrome.dll").is_file();
+                        if has_core_dll || entry.path().join("icudtl.dat").is_file() {
+                            let is_newer = best
+                                .as_ref()
+                                .map(|(prev_nums, _)| nums > *prev_nums)
+                                .unwrap_or(true);
+                            if is_newer {
+                                best = Some((nums, normalized));
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some((_, ver)) = best {
+                return Some(ver);
+            }
+        }
+    }
+
+    // 2. macOS `.app/Contents/Info.plist` lookup (`<App>/Contents/MacOS/<Bin>` -> `../Info.plist`)
+    #[cfg(target_os = "macos")]
+    if let Some(macos_dir) = exe_path.parent() {
+        let info_plist = macos_dir.join("..").join("Info.plist");
+        if let Ok(plist) = std::fs::read_to_string(&info_plist) {
+            if let Some(ver) = extract_macos_plist_short_version(&plist) {
+                return Some(ver);
+            }
+        }
+    }
+
+    // 3. Fallback to `--version` CLI output (fast on Linux/macOS binaries; avoided on Windows GUI binaries where it can flash)
+    #[cfg(not(target_os = "windows"))]
+    if let Ok(out) = std::process::Command::new(exe_path)
+        .arg("--version")
+        .output()
+    {
+        if out.status.success() {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            if let Some((_, ver)) = parse_chromium_version_str(&stdout) {
+                return Some(ver);
+            }
+        }
+    }
+
+    None
+}
+
 pub fn get_missing_browser_error_message() -> String {
     #[cfg(target_os = "macos")]
     {
@@ -348,7 +442,7 @@ pub fn get_missing_browser_error_message() -> String {
     }
     #[cfg(target_os = "windows")]
     {
-        "未检测到已安装的 Microsoft Edge、Google Chrome 或其他 Chromium 内核浏览器，请先安装对应浏览器或通过环境变量 GOOGLE_ACCOUNT_BROWSER_PATH 配置路径。".to_string()
+        "未检测到已安装的 Microsoft Edge、Google Chrome 或其他 Chromium 内核浏览器，请先安装对应浏览器或通过环境变量 ACCOUNT_MANAGER_BROWSER_PATH / GOOGLE_ACCOUNT_BROWSER_PATH 配置路径。".to_string()
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
@@ -373,5 +467,29 @@ mod tests {
                 || lower.contains("chromium")
                 || lower.contains("brave")
         );
+    }
+
+    #[test]
+    fn test_parse_chromium_version_str_extracts_full_version() {
+        assert_eq!(
+            parse_chromium_version_str("Google Chrome 134.0.6998.165").map(|(_, v)| v),
+            Some("134.0.6998.165".to_string())
+        );
+        assert_eq!(
+            parse_chromium_version_str("158.0.4370.61").map(|(_, v)| v),
+            Some("158.0.4370.61".to_string())
+        );
+        assert_eq!(parse_chromium_version_str("1.2.3.4"), None);
+    }
+
+    #[test]
+    fn test_detect_chromium_version_finds_installed_browser_version() {
+        if let Some(exe) = find_chromium_executable() {
+            let ver = detect_chromium_version(&exe);
+            assert!(ver.is_some(), "Expected version for {}", exe.display());
+            let ver_str = ver.unwrap();
+            let parts: Vec<&str> = ver_str.split('.').collect();
+            assert_eq!(parts.len(), 4);
+        }
     }
 }

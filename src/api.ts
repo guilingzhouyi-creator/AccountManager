@@ -24,6 +24,7 @@ import type {
   VaultFileMetadata,
   TotpResult,
   ProxyEnvironment,
+  GeoProfile,
   LaunchResult,
   AppVersionInfo,
   LogEventRecord,
@@ -247,6 +248,12 @@ export const api = {
     tauriInvoke<void>('log_from_frontend', { level, message, context }).catch(() => {}),
   detectProxyEnvironment: (accountType?: string) =>
     tauriInvoke<ProxyEnvironment>('detect_proxy_environment', { accountType }),
+  resolveGeoPreview: (proxyNode?: string, proxyUrl?: string, probeOnline?: boolean) =>
+    tauriInvoke<GeoProfile>('resolve_geo_preview', {
+      proxyNode: proxyNode || '',
+      proxyUrl: proxyUrl || '',
+      probeOnline: Boolean(probeOnline),
+    }),
   switchClashNode: (controllerPort: number, secret: string | null, group: string, node: string) =>
     tauriInvoke<void>('switch_clash_node', { controllerPort, secret, group, node }),
   bindAccountProxyNode: (

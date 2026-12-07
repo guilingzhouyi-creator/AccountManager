@@ -199,55 +199,83 @@ pub fn parse_nodes_from_json_file(path: &Path) -> Vec<ProxyNode> {
 }
 
 pub fn scan_all_local_nodes(db: &ProxyDatabase) -> Vec<ProxyNode> {
-    let mut nodes = Vec::new();
-    let mut seen = HashSet::new();
+    scan_local_nodes_prioritized(db, None)
+}
 
-    for client in &db.clients {
-        for dir_tmpl in &client.config_dirs {
-            if let Some(dir_path) = resolve_path_template(dir_tmpl) {
-                if !dir_path.exists() {
-                    continue;
-                }
+fn scan_client_config_nodes(
+    client: &super::types::ProxyClientSignature,
+    nodes: &mut Vec<ProxyNode>,
+    seen: &mut HashSet<String>,
+) {
+    for dir_tmpl in &client.config_dirs {
+        let Some(dir_path) = resolve_path_template(dir_tmpl) else {
+            continue;
+        };
+        if !dir_path.exists() {
+            continue;
+        }
 
-                for cfg_file in &client.config_files {
-                    let full_path = dir_path.join(cfg_file);
-                    if full_path.exists() {
-                        let ext = full_path.extension().and_then(|e| e.to_str()).unwrap_or("");
-                        if ext == "yaml" || ext == "yml" {
-                            for n in parse_nodes_from_yaml_file(&full_path) {
-                                if seen.insert(n.name.clone()) {
-                                    nodes.push(n);
-                                }
-                            }
-                        } else if ext == "json" {
-                            for n in parse_nodes_from_json_file(&full_path) {
-                                if seen.insert(n.name.clone()) {
-                                    nodes.push(n);
-                                }
-                            }
+        for cfg_file in &client.config_files {
+            let full_path = dir_path.join(cfg_file);
+            if full_path.is_file() {
+                let ext = full_path.extension().and_then(|e| e.to_str()).unwrap_or("");
+                if ext.eq_ignore_ascii_case("yaml") || ext.eq_ignore_ascii_case("yml") {
+                    for n in parse_nodes_from_yaml_file(&full_path) {
+                        if seen.insert(n.name.clone()) {
+                            nodes.push(n);
+                        }
+                    }
+                } else if ext.eq_ignore_ascii_case("json") {
+                    for n in parse_nodes_from_json_file(&full_path) {
+                        if seen.insert(n.name.clone()) {
+                            nodes.push(n);
                         }
                     }
                 }
+            }
+        }
 
-                if !client.profiles_dir.is_empty() {
-                    let prof_path = dir_path.join(&client.profiles_dir);
-                    if prof_path.is_dir() {
-                        if let Ok(entries) = std::fs::read_dir(&prof_path) {
-                            for entry in entries.flatten() {
-                                let p = entry.path();
-                                let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
-                                if ext == "yaml" || ext == "yml" {
-                                    for n in parse_nodes_from_yaml_file(&p) {
-                                        if seen.insert(n.name.clone()) {
-                                            nodes.push(n);
-                                        }
-                                    }
-                                } else if ext == "json" {
-                                    for n in parse_nodes_from_json_file(&p) {
-                                        if seen.insert(n.name.clone()) {
-                                            nodes.push(n);
-                                        }
-                                    }
+        if !client.profiles_dir.is_empty() {
+            let prof_path = dir_path.join(&client.profiles_dir);
+            if prof_path.is_dir() {
+                if let Ok(entries) = std::fs::read_dir(&prof_path) {
+                    // Prioritize newest-modified subscription file first so active/refreshed subscription leads
+                    let mut profile_files: Vec<(std::time::SystemTime, std::path::PathBuf)> =
+                        entries
+                            .flatten()
+                            .filter_map(|e| {
+                                let p = e.path();
+                                if !p.is_file() {
+                                    return None;
+                                }
+                                let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("");
+                                if !ext.eq_ignore_ascii_case("yaml")
+                                    && !ext.eq_ignore_ascii_case("yml")
+                                    && !ext.eq_ignore_ascii_case("json")
+                                {
+                                    return None;
+                                }
+                                let mtime = e
+                                    .metadata()
+                                    .and_then(|m| m.modified())
+                                    .unwrap_or(std::time::UNIX_EPOCH);
+                                Some((mtime, p))
+                            })
+                            .collect();
+                    profile_files.sort_by_key(|item| std::cmp::Reverse(item.0));
+
+                    for (_, p) in profile_files {
+                        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
+                        if ext.eq_ignore_ascii_case("yaml") || ext.eq_ignore_ascii_case("yml") {
+                            for n in parse_nodes_from_yaml_file(&p) {
+                                if seen.insert(n.name.clone()) {
+                                    nodes.push(n);
+                                }
+                            }
+                        } else if ext.eq_ignore_ascii_case("json") {
+                            for n in parse_nodes_from_json_file(&p) {
+                                if seen.insert(n.name.clone()) {
+                                    nodes.push(n);
                                 }
                             }
                         }
@@ -255,6 +283,31 @@ pub fn scan_all_local_nodes(db: &ProxyDatabase) -> Vec<ProxyNode> {
                 }
             }
         }
+    }
+}
+
+pub fn scan_local_nodes_prioritized(
+    db: &ProxyDatabase,
+    running_client_ids: Option<&HashSet<String>>,
+) -> Vec<ProxyNode> {
+    let mut nodes = Vec::new();
+    let mut seen = HashSet::new();
+
+    if let Some(running) = running_client_ids {
+        if !running.is_empty() {
+            for client in &db.clients {
+                if running.contains(&client.id) {
+                    scan_client_config_nodes(client, &mut nodes, &mut seen);
+                }
+            }
+            if !nodes.is_empty() {
+                return nodes;
+            }
+        }
+    }
+
+    for client in &db.clients {
+        scan_client_config_nodes(client, &mut nodes, &mut seen);
     }
 
     nodes

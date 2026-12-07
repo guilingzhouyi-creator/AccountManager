@@ -308,6 +308,19 @@ pub fn detect_proxy_environment(
 }
 
 #[tauri::command]
+pub fn resolve_geo_preview(
+    proxy_node: Option<String>,
+    proxy_url: Option<String>,
+    probe_online: Option<bool>,
+) -> Result<crate::browser::geo::GeoProfile, String> {
+    Ok(crate::browser::geo::preview_geo_profile(
+        proxy_node.as_deref().unwrap_or(""),
+        proxy_url.as_deref().unwrap_or(""),
+        probe_online.unwrap_or(false),
+    ))
+}
+
+#[tauri::command]
 pub fn switch_clash_node(
     controller_port: Option<u16>,
     secret: Option<String>,

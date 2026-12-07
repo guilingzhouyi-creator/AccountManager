@@ -278,7 +278,18 @@ async function loadEnvironment() {
   try {
     const env = await api.detectProxyEnvironment(props.account.account_type);
     proxyEnv.value = env;
-    if (!selectedProxyUrl.value && env.ports.length > 0) {
+    const saved = (selectedProxyUrl.value || '').trim();
+    const savedHost = saved.replace(/^[a-z0-9+.-]+:\/\//i, '').split('/')[0]?.toLowerCase() || '';
+    const isSavedLoopback =
+      savedHost.startsWith('127.0.0.1') ||
+      savedHost.startsWith('localhost') ||
+      savedHost.startsWith('[::1]');
+    const savedStillLive = env.ports.some((p) => p.url === saved);
+    if (
+      env.ports.length > 0 &&
+      !isCustomUrl.value &&
+      (!saved || (isSavedLoopback && !savedStillLive))
+    ) {
       selectedProxyUrl.value = env.ports[0].url;
     }
     // 如果账号当前没有绑定节点，优先尝试填入活跃节点或首选节点

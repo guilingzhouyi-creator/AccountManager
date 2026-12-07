@@ -915,6 +915,36 @@ test('inject.js stealth hardening and prototype protection', () => {
   const fullData = fullAudio.getChannelData(0);
   assert.notEqual(fullData[0], 0, 'AudioBuffer sample 0 must have noise');
   assert.notEqual(fullData[4500], 0, 'AudioBuffer sample in 4500~5000 must have noise');
+
+  // 45. Assert explicit Intl.DateTimeFormat timeZone option is preserved while default uses targetTz
+  const explicitUtcFmt = new vmGlobal.Intl.DateTimeFormat('en-US', { timeZone: 'UTC' });
+  assert.equal(explicitUtcFmt.resolvedOptions().timeZone, 'UTC');
+  const implicitFmt = new vmGlobal.Intl.DateTimeFormat('en-US');
+  assert.equal(implicitFmt.resolvedOptions().timeZone, 'Asia/Taipei');
+
+  // 46. Assert Element.getClientRects returns DOMRectList-compatible object with .item(0)
+  const rects = elem.getClientRects();
+  assert.equal(rects.length, 1);
+  assert.equal(typeof rects.item, 'function');
+  assert.equal(rects.item(0) instanceof vmGlobal.DOMRect, true);
+  assert.equal(rects.item(5), null);
+
+  // 47. Assert navigator.userAgentData.brands & fullVersionList alignment
+  assert.ok(Array.isArray(vmGlobal.navigator.userAgentData.brands));
+  assert.ok(
+    vmGlobal.navigator.userAgentData.brands.some((b: any) => b.brand === 'Google Chrome' && b.version === '138')
+  );
+  vmGlobal.navigator.userAgentData
+    .getHighEntropyValues(['brands', 'fullVersionList', 'uaFullVersion'])
+    .then((hints: any) => {
+      assert.equal(hints.uaFullVersion, '138.0.7204.50');
+      assert.ok(hints.fullVersionList.some((b: any) => b.brand === 'Google Chrome'));
+    });
+
+  // 48. Assert non-worker plain text Blob is not modified by workerBootstrap
+  const payloadText = 'hello postMessage';
+  const plainBlob = new vmGlobal.Blob([payloadText], { type: 'text/plain' });
+  assert.equal(plainBlob.size, Buffer.byteLength(payloadText));
 });
 
 test('inject.js macOS profile alignment and Metal WebGPU spoofing', () => {

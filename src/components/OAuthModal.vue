@@ -125,7 +125,7 @@
                   🌐 代理端口: {{ acc.proxy_url }}
                 </span>
                 <span v-else class="proxy-badge no-proxy">
-                  ⚡ 本机代理: {{ defaultAllocatedNode || '本机代理端口转发' }}
+                  ⚡ 本机订阅: {{ defaultAllocatedNode || currentProxyUrl || '直连（未检测到代理）' }}
                 </span>
               </div>
             </div>
@@ -166,7 +166,12 @@
               >
                 🔒 已锁定
               </span>
-              <span class="proxy-source mono" :title="currentProxyUrl">{{ currentProxyUrl }}</span>
+              <span
+                class="proxy-source mono"
+                :title="currentProxyUrl || '直连（未检测到活跃本地代理端口）'"
+              >
+                {{ currentProxyUrl || '直连（未检测到代理）' }}
+              </span>
             </div>
           </div>
 
@@ -199,7 +204,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
-import type { GoogleAccount, ProxyNode } from '../types';
+import type { GoogleAccount, ProxyNode, ProxyPortInfo } from '../types';
 import { api } from '../api';
 
 const props = withDefaults(
@@ -222,15 +227,36 @@ const selectedAccountId = ref<string>('');
 const searchQuery = ref<string>('');
 const isPreparingLaunch = ref(false);
 const availableNodes = ref<ProxyNode[]>([]);
-const defaultAllocatedUrl = ref('http://127.0.0.1:8329');
+const detectedPorts = ref<ProxyPortInfo[]>([]);
+const proxyProbeDone = ref(false);
+const defaultAllocatedUrl = ref('');
 const defaultAllocatedNode = ref('');
 const activeNode = ref<string>('');
 const filterTab = ref<'all' | 'unauth' | 'authed'>('all');
+const resolvedGeo = ref<{ timezone: string; lang: string }>({
+  timezone: 'America/Los_Angeles',
+  lang: 'en-US,en;q=0.9',
+});
+let geoPreviewSeq = 0;
+
+function isLoopbackProxyUrl(url: string): boolean {
+  const raw = url.trim().toLowerCase();
+  if (!raw) return false;
+  const hostPart = raw.replace(/^[a-z0-9+.-]+:\/\//, '').split('/')[0] || '';
+  return (
+    hostPart.startsWith('127.0.0.1:') ||
+    hostPart === '127.0.0.1' ||
+    hostPart.startsWith('localhost:') ||
+    hostPart === 'localhost' ||
+    hostPart.startsWith('[::1]')
+  );
+}
 
 const eligibleAccounts = computed(() => {
-  return props.accounts.filter(
-    (a) => !a.account_type || a.account_type.toLowerCase() === 'google'
-  );
+  return props.accounts.filter((a) => {
+    const t = (a.account_type || '').trim().toLowerCase();
+    return !t || t === 'google' || t === 'general';
+  });
 });
 
 const authedCount = computed(() => {
@@ -284,44 +310,39 @@ const selectedAccount = computed(() => {
 });
 
 const currentProxyUrl = computed(() => {
-  if (selectedAccount.value?.proxy_url) {
-    return selectedAccount.value.proxy_url;
+  const saved = (selectedAccount.value?.proxy_url || '').trim();
+  if (saved) {
+    if (
+      proxyProbeDone.value &&
+      detectedPorts.value.length > 0 &&
+      isLoopbackProxyUrl(saved) &&
+      !detectedPorts.value.some((p) => p.url === saved)
+    ) {
+      return defaultAllocatedUrl.value;
+    }
+    return saved;
   }
   return defaultAllocatedUrl.value;
 });
 
-// Calculate GeoIP preview from active node
-const geoInfo = computed(() => {
-  const n = (activeNode.value || '').toLowerCase();
-  if (n.includes('hk') || n.includes('hong') || n.includes('港')) {
-    return { timezone: 'Asia/Hong_Kong', lang: 'zh-HK,zh;q=0.9,en;q=0.8' };
-  } else if (
-    n.includes('jp') ||
-    n.includes('japan') ||
-    n.includes('东京') ||
-    n.includes('大阪') ||
-    n.includes('日')
-  ) {
-    return { timezone: 'Asia/Tokyo', lang: 'ja-JP,ja;q=0.9,en;q=0.8' };
-  } else if (
-    n.includes('sg') ||
-    n.includes('singapore') ||
-    n.includes('狮城') ||
-    n.includes('新')
-  ) {
-    return { timezone: 'Asia/Singapore', lang: 'en-SG,en;q=0.9,zh-CN;q=0.8' };
-  } else if (n.includes('tw') || n.includes('taiwan') || n.includes('台')) {
-    return { timezone: 'Asia/Taipei', lang: 'zh-TW,zh;q=0.9,en;q=0.8' };
-  } else if (
-    n.includes('uk') ||
-    n.includes('london') ||
-    n.includes('britain') ||
-    n.includes('英')
-  ) {
-    return { timezone: 'Europe/London', lang: 'en-GB,en;q=0.9' };
+const geoInfo = computed(() => resolvedGeo.value);
+
+async function refreshGeoPreview() {
+  const seq = ++geoPreviewSeq;
+  const node = (activeNode.value || '').trim();
+  const proxyUrl = (currentProxyUrl.value || '').trim();
+  const shouldProbeOnline = !node && proxyProbeDone.value && Boolean(proxyUrl);
+  try {
+    const prof = await api.resolveGeoPreview(node, proxyUrl, shouldProbeOnline);
+    if (seq !== geoPreviewSeq) return;
+    resolvedGeo.value = {
+      timezone: prof.timezone,
+      lang: prof.accept_languages,
+    };
+  } catch {
+    // 保留现有预览，避免阻塞交互
   }
-  return { timezone: 'America/Los_Angeles (US)', lang: 'en-US,en;q=0.9' };
-});
+}
 
 // 默认首选：优先自动选中未完成 OAuth 且配置了代理的账号
 if (eligibleAccounts.value.length > 0) {
@@ -358,26 +379,35 @@ function handleKeydown(e: KeyboardEvent) {
   }
 }
 
+watch(
+  [activeNode, currentProxyUrl, proxyProbeDone],
+  () => {
+    void refreshGeoPreview();
+  },
+  { immediate: true }
+);
+
 onMounted(async () => {
   window.addEventListener('keydown', handleKeydown);
   try {
     const env = await api.detectProxyEnvironment('Google');
+    detectedPorts.value = env.ports || [];
     if (env.nodes && env.nodes.length > 0) {
       availableNodes.value = env.nodes;
-      if (env.active_node) {
-        defaultAllocatedNode.value = env.active_node;
-      } else {
-        defaultAllocatedNode.value = env.nodes[0].name;
-      }
+      defaultAllocatedNode.value = env.active_node || env.nodes[0].name;
     }
     if (env.ports && env.ports.length > 0) {
       defaultAllocatedUrl.value = env.ports[0].url;
+    } else {
+      defaultAllocatedUrl.value = '';
     }
     if (selectedAccount.value && !selectedAccount.value.proxy_node && defaultAllocatedNode.value) {
       activeNode.value = defaultAllocatedNode.value;
     }
   } catch (e) {
     console.warn('探测代理环境失败', e);
+  } finally {
+    proxyProbeDone.value = true;
   }
 });
 
@@ -412,15 +442,15 @@ async function confirmLaunch() {
 
   isPreparingLaunch.value = true;
   try {
-    // Build effective account with assigned proxy and node
+    const liveUrl = currentProxyUrl.value || defaultAllocatedUrl.value;
     const effectiveAcc: GoogleAccount = {
       ...acc,
-      proxy_url: acc.proxy_url || defaultAllocatedUrl.value,
+      proxy_url: liveUrl,
       proxy_node: activeNode.value || acc.proxy_node || defaultAllocatedNode.value,
     };
 
-    // If node or proxy was updated, persist it to vault
-    if (!acc.proxy_url || acc.proxy_node !== effectiveAcc.proxy_node) {
+    // Persist when proxy URL healed/assigned or node binding changed
+    if (acc.proxy_url !== effectiveAcc.proxy_url || acc.proxy_node !== effectiveAcc.proxy_node) {
       try {
         await api.bindAccountProxyNode(
           effectiveAcc.id,

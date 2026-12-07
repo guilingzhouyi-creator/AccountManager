@@ -34,8 +34,11 @@ pub struct GeoProfile {
 }
 
 const GEO_CACHE_TTL_SECS: u64 = 300;
+const GEO_NEGATIVE_CACHE_TTL_SECS: u64 = 30;
 
-static GEO_CACHE: OnceLock<Mutex<HashMap<String, (Instant, GeoProfile)>>> = OnceLock::new();
+type GeoCacheMap = HashMap<String, (Instant, Option<GeoProfile>)>;
+
+static GEO_CACHE: OnceLock<Mutex<GeoCacheMap>> = OnceLock::new();
 
 fn build_geo_profile(
     timezone: &str,
@@ -130,6 +133,104 @@ pub fn geo_profile_for_country(country_code: &str, override_tz: Option<&str>) ->
             "en-AU",
             &["en-AU", "en"],
             "en-AU,en;q=0.9",
+        ),
+        "NL" => build_geo_profile(
+            &pick_tz("Europe/Amsterdam"),
+            "nl-NL",
+            "nl-NL",
+            &["nl-NL", "nl", "en-US", "en"],
+            "nl-NL,nl;q=0.9,en-US;q=0.8,en;q=0.7",
+        ),
+        "IN" => build_geo_profile(
+            &pick_tz("Asia/Kolkata"),
+            "en-IN",
+            "en-IN",
+            &["en-IN", "en", "hi-IN", "hi"],
+            "en-IN,en;q=0.9,hi-IN;q=0.7,hi;q=0.6",
+        ),
+        "BR" => build_geo_profile(
+            &pick_tz("America/Sao_Paulo"),
+            "pt-BR",
+            "pt-BR",
+            &["pt-BR", "pt", "en-US", "en"],
+            "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
+        ),
+        "RU" => build_geo_profile(
+            &pick_tz("Europe/Moscow"),
+            "ru-RU",
+            "ru-RU",
+            &["ru-RU", "ru", "en-US", "en"],
+            "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
+        ),
+        "TR" => build_geo_profile(
+            &pick_tz("Europe/Istanbul"),
+            "tr-TR",
+            "tr-TR",
+            &["tr-TR", "tr", "en-US", "en"],
+            "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7",
+        ),
+        "VN" => build_geo_profile(
+            &pick_tz("Asia/Ho_Chi_Minh"),
+            "vi-VN",
+            "vi-VN",
+            &["vi-VN", "vi", "en-US", "en"],
+            "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7",
+        ),
+        "TH" => build_geo_profile(
+            &pick_tz("Asia/Bangkok"),
+            "th-TH",
+            "th-TH",
+            &["th-TH", "th", "en-US", "en"],
+            "th-TH,th;q=0.9,en-US;q=0.8,en;q=0.7",
+        ),
+        "PH" => build_geo_profile(
+            &pick_tz("Asia/Manila"),
+            "en-PH",
+            "en-PH",
+            &["en-PH", "en", "fil-PH"],
+            "en-PH,en;q=0.9,fil-PH;q=0.7",
+        ),
+        "ID" => build_geo_profile(
+            &pick_tz("Asia/Jakarta"),
+            "id-ID",
+            "id-ID",
+            &["id-ID", "id", "en-US", "en"],
+            "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
+        ),
+        "MY" => build_geo_profile(
+            &pick_tz("Asia/Kuala_Lumpur"),
+            "ms-MY",
+            "ms-MY",
+            &["ms-MY", "ms", "en-MY", "en"],
+            "ms-MY,ms;q=0.9,en-MY;q=0.8,en;q=0.7",
+        ),
+        "AR" => build_geo_profile(
+            &pick_tz("America/Argentina/Buenos_Aires"),
+            "es-AR",
+            "es-AR",
+            &["es-AR", "es", "en-US", "en"],
+            "es-AR,es;q=0.9,en-US;q=0.8,en;q=0.7",
+        ),
+        "IT" => build_geo_profile(
+            &pick_tz("Europe/Rome"),
+            "it-IT",
+            "it-IT",
+            &["it-IT", "it", "en-US", "en"],
+            "it-IT,it;q=0.9,en-US;q=0.8,en;q=0.7",
+        ),
+        "ES" => build_geo_profile(
+            &pick_tz("Europe/Madrid"),
+            "es-ES",
+            "es-ES",
+            &["es-ES", "es", "en-US", "en"],
+            "es-ES,es;q=0.9,en-US;q=0.8,en;q=0.7",
+        ),
+        "CH" => build_geo_profile(
+            &pick_tz("Europe/Zurich"),
+            "de-CH",
+            "de-CH",
+            &["de-CH", "de", "fr-CH", "en-US", "en"],
+            "de-CH,de;q=0.9,fr-CH;q=0.8,en;q=0.7",
         ),
         _ => build_geo_profile(
             &pick_tz("America/Los_Angeles"),
@@ -298,8 +399,13 @@ pub fn probe_proxy_geo(proxy_url: &str) -> Option<GeoProfile> {
     let cache = GEO_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Ok(lock) = cache.lock() {
         if let Some((ts, cached)) = lock.get(proxy_url) {
-            if ts.elapsed() < Duration::from_secs(GEO_CACHE_TTL_SECS) {
-                return Some(cached.clone());
+            let ttl = if cached.is_some() {
+                GEO_CACHE_TTL_SECS
+            } else {
+                GEO_NEGATIVE_CACHE_TTL_SECS
+            };
+            if ts.elapsed() < Duration::from_secs(ttl) {
+                return cached.clone();
             }
         }
     }
@@ -352,16 +458,27 @@ pub fn probe_proxy_geo(proxy_url: &str) -> Option<GeoProfile> {
         break;
     }
 
-    if let Some(ref prof) = parsed_geo {
-        if let Ok(mut lock) = cache.lock() {
-            if lock.len() > 64 {
-                lock.clear();
-            }
-            lock.insert(proxy_url.to_string(), (Instant::now(), prof.clone()));
+    if let Ok(mut lock) = cache.lock() {
+        if lock.len() > 64 {
+            lock.clear();
         }
+        lock.insert(proxy_url.to_string(), (Instant::now(), parsed_geo.clone()));
     }
 
     parsed_geo
+}
+
+/// 供前端界面与授权弹窗实时预览节点或代理出口对应的时区与语言指纹
+pub fn preview_geo_profile(proxy_node: &str, proxy_url: &str, probe_online: bool) -> GeoProfile {
+    if let Some(profile) = infer_geo_from_node(proxy_node) {
+        return profile;
+    }
+    if probe_online && !proxy_url.trim().is_empty() {
+        if let Some(profile) = probe_proxy_geo(proxy_url) {
+            return profile;
+        }
+    }
+    geo_profile_for_country("US", None)
 }
 
 pub fn resolve_geo_profile(account: &AccountEntity) -> GeoProfile {
@@ -429,5 +546,45 @@ mod tests {
             Some((ProxyScheme::Socks5, "127.0.0.1".to_string(), 10808))
         );
         assert_eq!(parse_proxy_endpoint(""), None);
+    }
+
+    #[test]
+    fn test_geo_profile_covers_all_25_supported_regions() {
+        let expectations = [
+            ("SG", "Asia/Singapore"),
+            ("HK", "Asia/Hong_Kong"),
+            ("TW", "Asia/Taipei"),
+            ("JP", "Asia/Tokyo"),
+            ("US", "America/Los_Angeles"),
+            ("KR", "Asia/Seoul"),
+            ("GB", "Europe/London"),
+            ("DE", "Europe/Berlin"),
+            ("FR", "Europe/Paris"),
+            ("CA", "America/Toronto"),
+            ("AU", "Australia/Sydney"),
+            ("RU", "Europe/Moscow"),
+            ("IN", "Asia/Kolkata"),
+            ("MY", "Asia/Kuala_Lumpur"),
+            ("TH", "Asia/Bangkok"),
+            ("PH", "Asia/Manila"),
+            ("VN", "Asia/Ho_Chi_Minh"),
+            ("AR", "America/Argentina/Buenos_Aires"),
+            ("TR", "Europe/Istanbul"),
+            ("BR", "America/Sao_Paulo"),
+            ("NL", "Europe/Amsterdam"),
+            ("ID", "Asia/Jakarta"),
+            ("IT", "Europe/Rome"),
+            ("ES", "Europe/Madrid"),
+            ("CH", "Europe/Zurich"),
+        ];
+        for (code, expected_tz) in expectations {
+            let prof = geo_profile_for_country(code, None);
+            assert_eq!(
+                prof.timezone, expected_tz,
+                "Region code {code} should map to {expected_tz}"
+            );
+            assert!(!prof.locale.is_empty());
+            assert!(!prof.languages.is_empty());
+        }
     }
 }

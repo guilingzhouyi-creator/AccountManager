@@ -10,9 +10,10 @@ export function filterOAuthAccounts(
   tab: 'all' | 'unauth' | 'authed',
   searchQuery: string
 ): GoogleAccount[] {
-  let list = accounts.filter(
-    (a) => !a.account_type || a.account_type.toLowerCase() === 'google'
-  );
+  let list = accounts.filter((a) => {
+    const t = (a.account_type || '').trim().toLowerCase();
+    return !t || t === 'google' || t === 'general';
+  });
   if (tab === 'unauth') {
     list = list.filter((a) => !a.oauth_authorized);
   } else if (tab === 'authed') {
@@ -129,10 +130,23 @@ describe('OAuthModal fuzzy search and filtering', () => {
     },
   ];
 
-  it('filters out non-Google accounts automatically', () => {
+  it('filters out non-Google/non-General accounts automatically', () => {
     const res = filterOAuthAccounts(dummyAccounts, 'all', '');
     assert.equal(res.length, 2);
-    assert.ok(res.every((a) => a.account_type === 'Google'));
+    assert.ok(res.every((a) => a.account_type === 'Google' || a.account_type === 'General'));
+
+    const withGeneral: GoogleAccount[] = [
+      ...dummyAccounts,
+      {
+        ...dummyAccounts[1],
+        id: '4',
+        account_type: 'General',
+        account_email: 'unified@example.com',
+      },
+    ];
+    const resWithGen = filterOAuthAccounts(withGeneral, 'all', '');
+    assert.equal(resWithGen.length, 3);
+    assert.ok(resWithGen.some((a) => a.account_type === 'General'));
   });
 
   it('filters by status tabs (unauth / authed)', () => {

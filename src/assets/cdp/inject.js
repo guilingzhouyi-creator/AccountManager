@@ -49,6 +49,8 @@
     navPlatform: "Win32",
     architecture: "x86",
     devicePixelRatio: 1.0,
+    chromeVersion: "138.0.7204.50",
+    browserBrand: "Google Chrome",
   };
 
   try {
@@ -306,15 +308,42 @@
         try {
           const ctx = canvas.getContext('2d');
           if (ctx && canvas.width > 0 && canvas.height > 0) {
-            const px = origGetImageData.call(ctx, 0, 0, 1, 1);
+            const w = Math.min(4, canvas.width);
+            const h = w * canvas.height >= 4 ? Math.min(4, canvas.height) : 1;
+            const px = origGetImageData.call(ctx, 0, 0, w, h);
             if (px && px.data && px.data.length >= 4) {
-              const shift = (CFG.canvasSeed % 3) + 1;
-              px.data[0] = (px.data[0] + shift) & 255;
+              const delta = (CFG.canvasSeed % 3) + 1;
+              const idx = px.data.length >= 16 ? (CFG.canvasSeed % 12) : 0;
+              px.data[idx] = (px.data[idx] + delta) & 255;
               ctx.putImageData(px, 0, 0);
             }
             poisonedCanvases.add(canvas);
           }
         } catch {}
+      };
+
+      const withNoisyCanvasClone = (sourceCanvas, callback) => {
+        if (
+          sourceCanvas &&
+          sourceCanvas.width > 0 &&
+          sourceCanvas.height > 0 &&
+          typeof document !== 'undefined' &&
+          typeof document.createElement === 'function'
+        ) {
+          try {
+            const clone = document.createElement('canvas');
+            clone.width = sourceCanvas.width;
+            clone.height = sourceCanvas.height;
+            const cloneCtx = clone && clone.getContext ? clone.getContext('2d') : null;
+            if (cloneCtx && typeof cloneCtx.drawImage === 'function') {
+              cloneCtx.drawImage(sourceCanvas, 0, 0);
+              applyDeterministicNoise(clone);
+              return callback(clone);
+            }
+          } catch {}
+        }
+        applyDeterministicNoise(sourceCanvas);
+        return callback(sourceCanvas);
       };
 
       if (typeof HTMLCanvasElement !== 'undefined') {
@@ -324,8 +353,8 @@
             'toDataURL',
             origToDataURL,
             function() {
-              applyDeterministicNoise(this);
-              return origToDataURL.apply(this, arguments);
+              const args = arguments;
+              return withNoisyCanvasClone(this, (target) => origToDataURL.apply(target, args));
             }
           );
         }
@@ -336,8 +365,7 @@
             'toBlob',
             origToBlob,
             function(callback, ...rest) {
-              applyDeterministicNoise(this);
-              return origToBlob.call(this, callback, ...rest);
+              return withNoisyCanvasClone(this, (target) => origToBlob.call(target, callback, ...rest));
             }
           );
         }
@@ -407,21 +435,9 @@
         AudioBuffer.prototype.copyFromChannel = makeMethod(
           'copyFromChannel',
           origCopyFromChannel,
-          function(dest, ch, _startInCh) {
+          function(_dest, ch, _startInCh) {
             poisonBuffer(this, ch || 0);
-            origCopyFromChannel.apply(this, arguments);
-            if (dest && dest.length > 0 && dest[0] === 0) {
-              const step = Math.max(1, Math.floor(dest.length / 50));
-              for (let i = 0; i < dest.length; i += step) {
-                dest[i] = dest[i] + audioOffset;
-              }
-              if (dest.length > 4500) {
-                const targetIdx = 4500 + (CFG.audioSeed % 400);
-                if (targetIdx < dest.length) {
-                  dest[targetIdx] = dest[targetIdx] + audioOffset;
-                }
-              }
-            }
+            return origCopyFromChannel.apply(this, arguments);
           }
         );
       }
@@ -634,14 +650,20 @@
     const targetLanguages = CFG.languages || ["zh-TW", "zh", "en-US", "en"];
 
     const OrigDateTimeFormat = typeof Intl !== 'undefined' ? Intl.DateTimeFormat : null;
+    const explicitTzFormatters = new WeakSet();
 
     if (OrigDateTimeFormat) {
       Intl.DateTimeFormat = makeNative(function(locales, options) {
+        const hasExplicitTz = Boolean(options && options.timeZone);
         const opts = Object.assign({}, options);
-        if (!opts.timeZone) {
+        if (!hasExplicitTz) {
           opts.timeZone = targetTz;
         }
-        return new OrigDateTimeFormat(locales || targetLocale, opts);
+        const instance = new OrigDateTimeFormat(locales || targetLocale, opts);
+        if (hasExplicitTz) {
+          explicitTzFormatters.add(instance);
+        }
+        return instance;
       }, OrigDateTimeFormat, 'DateTimeFormat');
       Intl.DateTimeFormat.prototype = OrigDateTimeFormat.prototype;
       try {
@@ -655,7 +677,9 @@
         origResolved,
         function() {
           const res = origResolved.call(this);
-          res.timeZone = targetTz;
+          if (!explicitTzFormatters.has(this)) {
+            res.timeZone = targetTz;
+          }
           if (!res.locale || res.locale.startsWith('zh-CN')) {
             res.locale = targetLocale;
           }
@@ -698,6 +722,14 @@
       return 0;
     };
 
+    const hasDateProto = typeof Date !== 'undefined' && Date.prototype;
+    const origGetTimezoneOffset = hasDateProto ? Date.prototype.getTimezoneOffset : null;
+    const origToString = hasDateProto ? Date.prototype.toString : null;
+    const origToTimeString = hasDateProto ? Date.prototype.toTimeString : null;
+    const origToLocaleString = hasDateProto ? Date.prototype.toLocaleString : null;
+    const origToLocaleDateString = hasDateProto ? Date.prototype.toLocaleDateString : null;
+    const origToLocaleTimeString = hasDateProto ? Date.prototype.toLocaleTimeString : null;
+
     const formatDateString = (date, tz, timeOnly) => {
       try {
         if (OrigDateTimeFormat) {
@@ -734,13 +766,26 @@
           }
         }
       } catch {}
-      return timeOnly ? origToTimeString.call(date) : origToString.call(date);
+      return timeOnly
+        ? (origToTimeString ? origToTimeString.call(date) : '')
+        : (origToString ? origToString.call(date) : '');
     };
 
-    if (typeof Date !== 'undefined' && Date.prototype) {
-      const origGetTimezoneOffset = Date.prototype.getTimezoneOffset;
-      const origToString = Date.prototype.toString;
-      const origToTimeString = Date.prototype.toTimeString;
+    if (hasDateProto) {
+      const wrapLocaleMethod = (methodName, origFn) => {
+        if (!origFn) return;
+        Date.prototype[methodName] = makeMethod(methodName, origFn, function(locales, options) {
+          const opts = Object.assign({}, options);
+          if (!opts.timeZone) {
+            opts.timeZone = targetTz;
+          }
+          return origFn.call(this, locales || targetLocale, opts);
+        });
+      };
+
+      wrapLocaleMethod('toLocaleString', origToLocaleString);
+      wrapLocaleMethod('toLocaleDateString', origToLocaleDateString);
+      wrapLocaleMethod('toLocaleTimeString', origToLocaleTimeString);
 
       Date.prototype.getTimezoneOffset = makeMethod(
         'getTimezoneOffset',
@@ -1017,7 +1062,27 @@
       }
     }
 
-    // 12. Client Hints (navigator.userAgentData) 高熵值对齐与防反爬探测
+    // 12. Client Hints (navigator.userAgentData) 高熵值与版本品牌对齐，消除 HTTP Sec-CH-UA 分裂探测
+    const fullChromeVersion = CFG.chromeVersion || '138.0.7204.50';
+    const majorChromeVersion = String(fullChromeVersion).split('.')[0] || '138';
+    const resolvedBrandName =
+      CFG.browserBrand ||
+      (typeof navigator !== 'undefined' &&
+      navigator.userAgent &&
+      navigator.userAgent.includes('Edg/')
+        ? 'Microsoft Edge'
+        : 'Google Chrome');
+    const spoofedBrands = [
+      { brand: 'Not:A-Brand', version: '24' },
+      { brand: 'Chromium', version: majorChromeVersion },
+      { brand: resolvedBrandName, version: majorChromeVersion },
+    ];
+    const spoofedFullVersions = [
+      { brand: 'Not:A-Brand', version: '24.0.0.0' },
+      { brand: 'Chromium', version: fullChromeVersion },
+      { brand: resolvedBrandName, version: fullChromeVersion },
+    ];
+
     if (typeof navigator !== 'undefined' && navigator.userAgentData) {
       const uad = navigator.userAgentData;
       const uadProto = Object.getPrototypeOf(uad) || uad;
@@ -1045,6 +1110,7 @@
         }
       };
 
+      defineUadGetter('brands', () => spoofedBrands.map((b) => Object.assign({}, b)));
       if (typeof uad.platform !== 'undefined' || (uadProto && 'platform' in uadProto)) {
         defineUadGetter('platform', () => targetPlatform);
       }
@@ -1061,6 +1127,9 @@
             return origGetHighEntropy.call(this, hints).then((vals) => {
               const res = Object.assign({}, vals);
               if (Array.isArray(hints)) {
+                if (hints.includes('brands')) res.brands = spoofedBrands.map((b) => Object.assign({}, b));
+                if (hints.includes('fullVersionList')) res.fullVersionList = spoofedFullVersions.map((b) => Object.assign({}, b));
+                if (hints.includes('uaFullVersion')) res.uaFullVersion = fullChromeVersion;
                 if (hints.includes('platform')) res.platform = targetPlatform;
                 if (hints.includes('mobile')) res.mobile = false;
                 if (hints.includes('bitness')) res.bitness = '64';
@@ -1193,6 +1262,39 @@
         }
       );
 
+      const wrapRectList = (list) => {
+        if (!list || list.length === 0) return list;
+        const container =
+          typeof DOMRectList !== 'undefined' && DOMRectList.prototype
+            ? Object.create(DOMRectList.prototype)
+            : {};
+        for (let i = 0; i < list.length; i++) {
+          container[i] = wrapRect(list[i]);
+        }
+        try {
+          Object.defineProperty(container, 'length', {
+            value: list.length,
+            enumerable: false,
+            configurable: true,
+          });
+          Object.defineProperty(container, 'item', {
+            value: makeMethod('item', null, function(idx) {
+              return idx >= 0 && idx < list.length ? container[idx] : null;
+            }),
+            enumerable: false,
+            configurable: true,
+          });
+          if (typeof Symbol !== 'undefined' && Symbol.iterator) {
+            container[Symbol.iterator] = function*() {
+              for (let i = 0; i < list.length; i++) {
+                yield container[i];
+              }
+            };
+          }
+        } catch {}
+        return container;
+      };
+
       if (Element.prototype.getClientRects) {
         const origGetClientRects = Element.prototype.getClientRects;
         Element.prototype.getClientRects = makeMethod(
@@ -1200,12 +1302,7 @@
           origGetClientRects,
           function() {
             const list = origGetClientRects.apply(this, arguments);
-            if (!list || list.length === 0) return list;
-            const res = [];
-            for (let i = 0; i < list.length; i++) {
-              res.push(wrapRect(list[i]));
-            }
-            return res;
+            return wrapRectList(list);
           }
         );
       }
@@ -1228,12 +1325,7 @@
             origRangeGetClientRects,
             function() {
               const list = origRangeGetClientRects.apply(this, arguments);
-              if (!list || list.length === 0) return list;
-              const res = [];
-              for (let i = 0; i < list.length; i++) {
-                res.push(wrapRect(list[i]));
-              }
-              return res;
+              return wrapRectList(list);
             }
           );
         }
@@ -1484,12 +1576,17 @@
     const workerBootstrap = `(() => {
   try {
     const p = ${JSON.stringify(targetNavPlatform)};
+    const osPlat = ${JSON.stringify(targetPlatform)};
+    const arch = ${JSON.stringify(targetArch)};
     const c = ${JSON.stringify(CFG.cpu || 8)};
     const m = ${JSON.stringify(CFG.memory || 8)};
     const langs = ${JSON.stringify(CFG.languages || ['en-US', 'en'])};
     const v = ${JSON.stringify(CFG.vendor || 'Google Inc.')};
     const r = ${JSON.stringify(CFG.renderer || '')};
     const tz = ${JSON.stringify(CFG.timezone || 'UTC')};
+    const uadBrands = ${JSON.stringify(spoofedBrands)};
+    const uadFullVers = ${JSON.stringify(spoofedFullVersions)};
+    const fullVer = ${JSON.stringify(fullChromeVersion)};
 
     if (typeof navigator !== 'undefined') {
       const navProto = Object.getPrototypeOf(navigator) || navigator;
@@ -1513,6 +1610,39 @@
       def('webdriver', () => false);
       def('languages', () => Object.freeze([...langs]));
       def('language', () => langs[0] || 'en-US');
+
+      if (navigator.userAgentData) {
+        const uad = navigator.userAgentData;
+        const uadProto = Object.getPrototypeOf(uad) || uad;
+        const defUad = (prop, getterFn) => {
+          try {
+            const h = { get [prop]() { return getterFn(); } };
+            const g = Object.getOwnPropertyDescriptor(h, prop).get;
+            Object.defineProperty(uadProto, prop, { get: g, set: undefined, enumerable: true, configurable: true });
+          } catch {}
+        };
+        defUad('brands', () => uadBrands.map((b) => Object.assign({}, b)));
+        defUad('platform', () => osPlat);
+        defUad('mobile', () => false);
+        if (uadProto.getHighEntropyValues) {
+          const origHE = uadProto.getHighEntropyValues;
+          uadProto.getHighEntropyValues = function(hints) {
+            return origHE.call(this, hints).then((vals) => {
+              const res = Object.assign({}, vals);
+              if (Array.isArray(hints)) {
+                if (hints.includes('brands')) res.brands = uadBrands.map((b) => Object.assign({}, b));
+                if (hints.includes('fullVersionList')) res.fullVersionList = uadFullVers.map((b) => Object.assign({}, b));
+                if (hints.includes('uaFullVersion')) res.uaFullVersion = fullVer;
+                if (hints.includes('platform')) res.platform = osPlat;
+                if (hints.includes('architecture')) res.architecture = arch;
+                if (hints.includes('mobile')) res.mobile = false;
+                if (hints.includes('bitness')) res.bitness = '64';
+              }
+              return res;
+            });
+          };
+        }
+      }
     }
 
     try {
@@ -1567,11 +1697,10 @@
           if (!isWorkerScript && typeof parts[0] === 'string') {
             const s = parts[0];
             if (
-              s.includes('postMessage') ||
-              s.includes('onmessage') ||
               s.includes('importScripts') ||
-              s.includes('hardwareConcurrency') ||
-              s.includes('navigator.platform')
+              s.includes('DedicatedWorkerGlobalScope') ||
+              s.includes('WorkerGlobalScope') ||
+              ((s.includes('self.onmessage') || s.includes('addEventListener')) && s.includes('postMessage'))
             ) {
               isWorkerScript = true;
             }

@@ -1,48 +1,48 @@
 {
   "version": "1.2.0",
   "granularity": "id",
-  "timestamp": "2026-12-07T10:43:02.590Z",
+  "timestamp": "2026-12-07T14:15:36.822Z",
   "issues": [
-    "comments:CMT-WID-001:scripts/build/build-platform.mjs:79",
-    "hygiene:HYG-CLN-001:scripts/build/build-platform.mjs:104",
-    "governance:GOV-EXC-001:scripts/build/build-platform.mjs:119",
-    "constants:duplicate-literal:scripts/build/build-platform.mjs:129",
+    "comments:CMT-WID-001:scripts/build/build-platform.mjs:78",
+    "hygiene:HYG-CLN-001:scripts/build/build-platform.mjs:103",
+    "governance:GOV-EXC-001:scripts/build/build-platform.mjs:118",
+    "constants:duplicate-literal:scripts/build/build-platform.mjs:128",
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:143",
     "governance:GOV-PRF-004:scripts/build/build-platform.mjs:144",
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:145",
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:175",
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:183",
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:202",
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:212",
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:174",
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:182",
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:201",
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:211",
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:222",
     "governance:GOV-PRF-004:scripts/build/build-platform.mjs:223",
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:224",
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:228",
     "governance:GOV-PRF-004:scripts/build/build-platform.mjs:229",
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:230",
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:234",
     "governance:GOV-PRF-004:scripts/build/build-platform.mjs:235",
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:236",
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:238",
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:252",
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:282",
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:296",
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:237",
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:251",
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:281",
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:295",
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:308",
     "governance:GOV-PRF-004:scripts/build/build-platform.mjs:309",
     "governance:GOV-PRF-004:scripts/build/build-platform.mjs:310",
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:311",
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:318",
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:337",
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:340",
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:354",
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:385",
-    "constants:duplicate-literal:scripts/build/build-platform.mjs:396",
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:317",
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:336",
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:339",
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:353",
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:384",
+    "constants:duplicate-literal:scripts/build/build-platform.mjs:395",
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:403",
     "governance:GOV-PRF-004:scripts/build/build-platform.mjs:404",
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:405",
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:407",
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:406",
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:411",
     "governance:GOV-PRF-004:scripts/build/build-platform.mjs:412",
     "governance:GOV-PRF-004:scripts/build/build-platform.mjs:413",
     "governance:GOV-PRF-004:scripts/build/build-platform.mjs:414",
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:415",
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:463",
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:462",
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:469",
     "governance:GOV-PRF-004:scripts/build/build-platform.mjs:470",
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:471",
-    "complexity:CPX-NEST-001:scripts/build/build-platform.mjs:521",
+    "complexity:CPX-NEST-001:scripts/build/build-platform.mjs:520",
     "governance:GOV-PRF-004:scripts/build/generate-sbom.mjs:89",
     "governance:GOV-PRF-004:scripts/build/generate-sbom.mjs:90",
     "governance:GOV-PRF-004:scripts/build/generate-sbom.mjs:163",
@@ -138,43 +138,48 @@
     "governance:GOV-PRF-004:scripts/lib/common.mjs:29",
     "governance:GOV-PRF-004:scripts/lib/common.mjs:70",
     "governance:GOV-PRF-004:scripts/lib/common.mjs:71",
-    "complexity:CPX-NEST-001:scripts/ops/clean-cache.mjs:17",
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:18",
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:25",
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:35",
-    "governance:GOV-EXC-001:scripts/ops/clean-cache.mjs:37",
-    "constants:duplicate-literal:scripts/ops/clean-cache.mjs:51",
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:52",
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:62",
-    "governance:GOV-EXC-001:scripts/ops/clean-cache.mjs:65",
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:75",
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:77",
-    "complexity:CPX-NEST-001:scripts/ops/clean-cache.mjs:92",
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:94",
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:96",
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:115",
+    "complexity:CPX-NEST-001:scripts/ops/clean-cache.mjs:18",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:19",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:26",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:36",
+    "governance:GOV-EXC-001:scripts/ops/clean-cache.mjs:38",
+    "constants:duplicate-literal:scripts/ops/clean-cache.mjs:52",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:53",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:63",
+    "governance:GOV-EXC-001:scripts/ops/clean-cache.mjs:66",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:76",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:78",
+    "complexity:CPX-NEST-001:scripts/ops/clean-cache.mjs:93",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:95",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:97",
     "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:116",
-    "complexity:CPX-NEST-001:scripts/ops/clean-cache.mjs:127",
-    "complexity:high-complexity:scripts/ops/clean-cache.mjs:127",
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:136",
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:139",
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:140",
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:148",
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:149",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:117",
+    "complexity:CPX-NEST-001:scripts/ops/clean-cache.mjs:128",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:130",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:142",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:147",
     "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:150",
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:163",
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:165",
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:182",
+    "complexity:CPX-NEST-001:scripts/ops/clean-cache.mjs:161",
+    "complexity:high-complexity:scripts/ops/clean-cache.mjs:161",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:171",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:174",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:175",
     "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:183",
     "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:184",
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:191",
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:192",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:185",
     "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:198",
     "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:200",
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:209",
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:210",
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:214",
-    "complexity:CPX-AMP-001:scripts/ops/clean-cache.mjs:229",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:217",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:218",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:219",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:226",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:227",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:233",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:235",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:244",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:245",
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:249",
+    "complexity:CPX-AMP-001:scripts/ops/clean-cache.mjs:268",
     "constants:duplicate-literal:scripts/qa/audit-all.mjs:120",
     "governance:GOV-PRF-004:scripts/qa/audit-all.mjs:129",
     "governance:GOV-PRF-004:scripts/qa/auto-review.mjs:33",
@@ -235,29 +240,37 @@
     "constants:magic-number:src-tauri/build.rs:157",
     "constants:magic-number:src-tauri/build.rs:186",
     "comments:CMT-VMD-001:src-tauri/src/browser/detector.rs:7",
-    "complexity:CPX-NEST-001:src-tauri/src/browser/detector.rs:40",
-    "governance:GOV-LOG-001:src-tauri/src/browser/detector.rs:40",
-    "complexity:CPX-NEST-001:src-tauri/src/browser/detector.rs:66",
-    "governance:GOV-LOG-001:src-tauri/src/browser/detector.rs:66",
-    "comments:CMT-DOC-001:src-tauri/src/browser/detector.rs:104",
-    "comments:CMT-DOC-001:src-tauri/src/browser/detector.rs:139",
-    "complexity:CPX-NEST-001:src-tauri/src/browser/detector.rs:139",
-    "complexity:high-complexity:src-tauri/src/browser/detector.rs:139",
-    "constants:duplicate-literal:src-tauri/src/browser/detector.rs:186",
-    "constants:duplicate-literal:src-tauri/src/browser/detector.rs:188",
-    "complexity:CPX-NEST-002:src-tauri/src/browser/detector.rs:194",
-    "constants:hardcoded-string:src-tauri/src/browser/detector.rs:231",
-    "constants:hardcoded-string:src-tauri/src/browser/detector.rs:269",
-    "constants:hardcoded-string:src-tauri/src/browser/detector.rs:270",
-    "constants:hardcoded-string:src-tauri/src/browser/detector.rs:271",
+    "complexity:CPX-NEST-001:src-tauri/src/browser/detector.rs:38",
+    "governance:GOV-LOG-001:src-tauri/src/browser/detector.rs:38",
+    "complexity:CPX-NEST-001:src-tauri/src/browser/detector.rs:64",
+    "governance:GOV-LOG-001:src-tauri/src/browser/detector.rs:64",
+    "comments:CMT-DOC-001:src-tauri/src/browser/detector.rs:102",
+    "comments:CMT-DOC-001:src-tauri/src/browser/detector.rs:137",
+    "complexity:CPX-NEST-001:src-tauri/src/browser/detector.rs:137",
+    "complexity:high-complexity:src-tauri/src/browser/detector.rs:137",
+    "constants:duplicate-literal:src-tauri/src/browser/detector.rs:189",
+    "constants:duplicate-literal:src-tauri/src/browser/detector.rs:191",
+    "complexity:CPX-NEST-002:src-tauri/src/browser/detector.rs:197",
+    "constants:hardcoded-string:src-tauri/src/browser/detector.rs:234",
     "constants:hardcoded-string:src-tauri/src/browser/detector.rs:272",
     "constants:hardcoded-string:src-tauri/src/browser/detector.rs:273",
     "constants:hardcoded-string:src-tauri/src/browser/detector.rs:274",
     "constants:hardcoded-string:src-tauri/src/browser/detector.rs:275",
-    "complexity:CPX-TRV-001:src-tauri/src/browser/detector.rs:295",
-    "complexity:CPX-TRV-001:src-tauri/src/browser/detector.rs:318",
-    "hygiene:HYG-CLN-001:src-tauri/src/browser/detector.rs:323",
-    "comments:CMT-DOC-001:src-tauri/src/browser/detector.rs:340",
+    "constants:hardcoded-string:src-tauri/src/browser/detector.rs:276",
+    "constants:hardcoded-string:src-tauri/src/browser/detector.rs:277",
+    "constants:hardcoded-string:src-tauri/src/browser/detector.rs:278",
+    "complexity:CPX-TRV-001:src-tauri/src/browser/detector.rs:298",
+    "complexity:CPX-TRV-001:src-tauri/src/browser/detector.rs:321",
+    "hygiene:HYG-CLN-001:src-tauri/src/browser/detector.rs:326",
+    "complexity:CPX-TRV-001:src-tauri/src/browser/detector.rs:344",
+    "constants:magic-number:src-tauri/src/browser/detector.rs:353",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/detector.rs:355",
+    "constants:hardcoded-string:src-tauri/src/browser/detector.rs:369",
+    "comments:CMT-DOC-001:src-tauri/src/browser/detector.rs:377",
+    "complexity:CPX-NEST-001:src-tauri/src/browser/detector.rs:377",
+    "governance:GOV-LOG-001:src-tauri/src/browser/detector.rs:377",
+    "comments:CMT-WID-001:src-tauri/src/browser/detector.rs:417",
+    "comments:CMT-DOC-001:src-tauri/src/browser/detector.rs:434",
     "comments:CMT-VMD-001:src-tauri/src/browser/fingerprint.rs:7",
     "hygiene:HYG-CLN-001:src-tauri/src/browser/fingerprint.rs:243",
     "rust-modern:RSM-CAST-001:src-tauri/src/browser/fingerprint.rs:281",
@@ -269,74 +282,93 @@
     "rust-modern:RSM-CAST-001:src-tauri/src/browser/fingerprint.rs:297",
     "constants:magic-number:src-tauri/src/browser/fingerprint.rs:337",
     "constants:magic-number:src-tauri/src/browser/fingerprint.rs:339",
+    "constants:magic-number:src-tauri/src/browser/fingerprint.rs:384",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/fingerprint.rs:388",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/fingerprint.rs:393",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/fingerprint.rs:394",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/fingerprint.rs:398",
     "comments:CMT-VMD-001:src-tauri/src/browser/geo.rs:7",
-    "comments:CMT-DOC-001:src-tauri/src/browser/geo.rs:56",
-    "constants:duplicate-literal:src-tauri/src/browser/geo.rs:68",
-    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:69",
-    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:76",
-    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:83",
-    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:90",
-    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:97",
-    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:111",
-    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:118",
-    "comments:CMT-DOC-001:src-tauri/src/browser/geo.rs:144",
-    "complexity:high-complexity:src-tauri/src/browser/geo.rs:215",
-    "constants:magic-number:src-tauri/src/browser/geo.rs:220",
-    "hygiene:HYG-CLN-001:src-tauri/src/browser/geo.rs:223",
-    "rust-modern:RSM-CAST-001:src-tauri/src/browser/geo.rs:246",
-    "rust-modern:RSM-CAST-001:src-tauri/src/browser/geo.rs:261",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/geo.rs:288",
-    "comments:CMT-DOC-001:src-tauri/src/browser/geo.rs:297",
-    "constants:magic-number:src-tauri/src/browser/geo.rs:357",
-    "comments:CMT-DOC-001:src-tauri/src/browser/geo.rs:367",
+    "comments:CMT-DOC-001:src-tauri/src/browser/geo.rs:59",
+    "complexity:high-complexity:src-tauri/src/browser/geo.rs:59",
+    "constants:duplicate-literal:src-tauri/src/browser/geo.rs:71",
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:72",
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:79",
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:86",
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:93",
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:100",
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:114",
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:121",
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:142",
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:149",
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:156",
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:163",
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:170",
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:177",
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:184",
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:198",
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:205",
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:212",
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:219",
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:226",
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:233",
+    "comments:CMT-DOC-001:src-tauri/src/browser/geo.rs:245",
+    "complexity:high-complexity:src-tauri/src/browser/geo.rs:316",
+    "constants:magic-number:src-tauri/src/browser/geo.rs:321",
+    "hygiene:HYG-CLN-001:src-tauri/src/browser/geo.rs:324",
+    "rust-modern:RSM-CAST-001:src-tauri/src/browser/geo.rs:347",
+    "rust-modern:RSM-CAST-001:src-tauri/src/browser/geo.rs:362",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/geo.rs:389",
+    "comments:CMT-DOC-001:src-tauri/src/browser/geo.rs:398",
+    "constants:magic-number:src-tauri/src/browser/geo.rs:462",
+    "comments:CMT-DOC-001:src-tauri/src/browser/geo.rs:484",
     "large-file:VOL-DOC-001:src-tauri/src/browser/launcher.rs:1",
     "large-file:large-file:src-tauri/src/browser/launcher.rs:1",
     "comments:CMT-VMD-001:src-tauri/src/browser/launcher.rs:7",
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:57",
-    "hygiene:HYG-WRAP-002:src-tauri/src/browser/launcher.rs:60",
-    "constants:duplicate-literal:src-tauri/src/browser/launcher.rs:107",
-    "constants:duplicate-literal:src-tauri/src/browser/launcher.rs:121",
-    "constants:duplicate-literal:src-tauri/src/browser/launcher.rs:268",
-    "constants:duplicate-literal:src-tauri/src/browser/launcher.rs:324",
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:380",
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:388",
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:403",
-    "complexity:high-complexity:src-tauri/src/browser/launcher.rs:403",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:481",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:485",
-    "comments:CMT-WID-001:src-tauri/src/browser/launcher.rs:496",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:511",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:512",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:518",
-    "rust-modern:RSM-CAST-001:src-tauri/src/browser/launcher.rs:523",
-    "rust-modern:RSM-CAST-001:src-tauri/src/browser/launcher.rs:524",
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:531",
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:535",
-    "complexity:high-complexity:src-tauri/src/browser/launcher.rs:535",
-    "hygiene:HYG-CLN-001:src-tauri/src/browser/launcher.rs:550",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:613",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:615",
-    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:685",
-    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:686",
-    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:715",
-    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:716",
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:728",
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:735",
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:743",
-    "complexity:high-complexity:src-tauri/src/browser/launcher.rs:743",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:862",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:991",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:1090",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:1200",
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:61",
+    "hygiene:HYG-WRAP-002:src-tauri/src/browser/launcher.rs:64",
+    "constants:duplicate-literal:src-tauri/src/browser/launcher.rs:111",
+    "constants:duplicate-literal:src-tauri/src/browser/launcher.rs:125",
+    "constants:duplicate-literal:src-tauri/src/browser/launcher.rs:272",
+    "constants:duplicate-literal:src-tauri/src/browser/launcher.rs:328",
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:384",
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:392",
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:453",
+    "complexity:high-complexity:src-tauri/src/browser/launcher.rs:453",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:516",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:520",
+    "comments:CMT-WID-001:src-tauri/src/browser/launcher.rs:531",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:547",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:548",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:554",
+    "rust-modern:RSM-CAST-001:src-tauri/src/browser/launcher.rs:559",
+    "rust-modern:RSM-CAST-001:src-tauri/src/browser/launcher.rs:560",
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:567",
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:571",
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:579",
+    "hygiene:HYG-CLN-001:src-tauri/src/browser/launcher.rs:598",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:644",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:646",
+    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:718",
+    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:719",
+    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:748",
+    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:749",
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:761",
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:768",
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:776",
+    "complexity:high-complexity:src-tauri/src/browser/launcher.rs:776",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:889",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:1018",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:1117",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:1227",
     "comments:CMT-VMD-001:src-tauri/src/browser/mod.rs:8",
     "comments:CMT-VMD-001:src-tauri/src/browser/session.rs:7",
     "large-file:large-file:src-tauri/src/commands.rs:1",
     "comments:CMT-VMD-001:src-tauri/src/commands.rs:7",
     "comments:CMT-DOC-001:src-tauri/src/commands.rs:30",
     "hygiene:HYG-CLN-001:src-tauri/src/commands.rs:92",
-    "constants:magic-number:src-tauri/src/commands.rs:372",
-    "constants:magic-number:src-tauri/src/commands.rs:379",
-    "constants:magic-number:src-tauri/src/commands.rs:456",
+    "constants:magic-number:src-tauri/src/commands.rs:385",
+    "constants:magic-number:src-tauri/src/commands.rs:392",
+    "constants:magic-number:src-tauri/src/commands.rs:469",
     "comments:CMT-VMD-001:src-tauri/src/constants.rs:6",
     "comments:CMT-VMD-001:src-tauri/src/crypto.rs:8",
     "comments:CMT-DOC-001:src-tauri/src/crypto.rs:38",
@@ -632,7 +664,7 @@
     "constants:hardcoded-string:src-tauri/src/main.rs:757",
     "hygiene:HYG-CLN-001:src-tauri/src/main.rs:777",
     "rust-modern:RSM-SAF-001:src-tauri/src/main.rs:831",
-    "secrets:high-entropy-token:src-tauri/src/main.rs:1069",
+    "secrets:high-entropy-token:src-tauri/src/main.rs:1071",
     "comments:CMT-VMD-001:src-tauri/src/models.rs:7",
     "comments:CMT-WID-001:src-tauri/src/models.rs:16",
     "comments:CMT-DOC-001:src-tauri/src/models.rs:143",
@@ -643,31 +675,30 @@
     "hygiene:HYG-STB-002:src-tauri/src/paths.rs:398",
     "hygiene:HYG-STB-002:src-tauri/src/paths.rs:408",
     "comments:CMT-VMD-001:src-tauri/src/proxy/allocator.rs:7",
-    "constants:magic-number:src-tauri/src/proxy/allocator.rs:39",
-    "comments:CMT-DOC-001:src-tauri/src/proxy/allocator.rs:57",
-    "complexity:CPX-NEST-001:src-tauri/src/proxy/allocator.rs:57",
-    "complexity:high-complexity:src-tauri/src/proxy/allocator.rs:57",
-    "governance:GOV-LOG-001:src-tauri/src/proxy/allocator.rs:57",
-    "constants:duplicate-literal:src-tauri/src/proxy/allocator.rs:74",
-    "constants:duplicate-literal:src-tauri/src/proxy/allocator.rs:75",
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:102",
-    "constants:magic-number:src-tauri/src/proxy/allocator.rs:104",
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:147",
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:148",
-    "complexity:CPX-NEST-002:src-tauri/src/proxy/allocator.rs:168",
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:181",
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:182",
-    "hygiene:HYG-CLN-001:src-tauri/src/proxy/allocator.rs:186",
-    "constants:magic-number:src-tauri/src/proxy/allocator.rs:226",
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:229",
-    "constants:magic-number:src-tauri/src/proxy/allocator.rs:230",
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:231",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/proxy/allocator.rs:279",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/proxy/allocator.rs:285",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/proxy/allocator.rs:291",
-    "comments:CMT-DOC-001:src-tauri/src/proxy/allocator.rs:342",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/proxy/allocator.rs:350",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/proxy/allocator.rs:379",
+    "constants:duplicate-literal:src-tauri/src/proxy/allocator.rs:40",
+    "comments:CMT-DOC-001:src-tauri/src/proxy/allocator.rs:58",
+    "complexity:CPX-NEST-001:src-tauri/src/proxy/allocator.rs:58",
+    "complexity:high-complexity:src-tauri/src/proxy/allocator.rs:58",
+    "governance:GOV-LOG-001:src-tauri/src/proxy/allocator.rs:58",
+    "constants:duplicate-literal:src-tauri/src/proxy/allocator.rs:81",
+    "constants:duplicate-literal:src-tauri/src/proxy/allocator.rs:82",
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:109",
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:162",
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:163",
+    "complexity:CPX-NEST-002:src-tauri/src/proxy/allocator.rs:183",
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:196",
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:197",
+    "hygiene:HYG-CLN-001:src-tauri/src/proxy/allocator.rs:201",
+    "constants:magic-number:src-tauri/src/proxy/allocator.rs:241",
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:244",
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:246",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/proxy/allocator.rs:294",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/proxy/allocator.rs:300",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/proxy/allocator.rs:306",
+    "comments:CMT-DOC-001:src-tauri/src/proxy/allocator.rs:357",
+    "comments:CMT-DOC-001:src-tauri/src/proxy/allocator.rs:368",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/proxy/allocator.rs:376",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/proxy/allocator.rs:410",
     "large-file:large-file:src-tauri/src/proxy/controller.rs:1",
     "comments:CMT-VMD-001:src-tauri/src/proxy/controller.rs:7",
     "comments:CMT-DOC-001:src-tauri/src/proxy/controller.rs:27",
@@ -719,6 +750,7 @@
     "comments:CMT-DOC-001:src-tauri/src/proxy/controller.rs:735",
     "comments:CMT-DOC-001:src-tauri/src/proxy/controller.rs:782",
     "constants:magic-number:src-tauri/src/proxy/controller.rs:796",
+    "large-file:large-file:src-tauri/src/proxy/discovery.rs:1",
     "comments:CMT-VMD-001:src-tauri/src/proxy/discovery.rs:6",
     "comments:CMT-DOC-001:src-tauri/src/proxy/discovery.rs:22",
     "comments:CMT-DOC-001:src-tauri/src/proxy/discovery.rs:50",
@@ -750,13 +782,17 @@
     "comments:CMT-DOC-001:src-tauri/src/proxy/discovery.rs:358",
     "complexity:CPX-NEST-001:src-tauri/src/proxy/discovery.rs:358",
     "constants:hardcoded-string:src-tauri/src/proxy/discovery.rs:394",
-    "complexity:CPX-NEST-001:src-tauri/src/proxy/discovery.rs:406",
-    "comments:CMT-DOC-001:src-tauri/src/proxy/discovery.rs:436",
-    "complexity:CPX-NEST-001:src-tauri/src/proxy/discovery.rs:436",
-    "constants:magic-number:src-tauri/src/proxy/discovery.rs:455",
-    "constants:magic-number:src-tauri/src/proxy/discovery.rs:456",
-    "constants:magic-number:src-tauri/src/proxy/discovery.rs:457",
-    "constants:magic-number:src-tauri/src/proxy/discovery.rs:458",
+    "comments:CMT-DOC-001:src-tauri/src/proxy/discovery.rs:405",
+    "comments:CMT-DOC-001:src-tauri/src/proxy/discovery.rs:422",
+    "hygiene:HYG-CLN-001:src-tauri/src/proxy/discovery.rs:423",
+    "comments:CMT-DOC-001:src-tauri/src/proxy/discovery.rs:451",
+    "complexity:CPX-NEST-001:src-tauri/src/proxy/discovery.rs:451",
+    "comments:CMT-DOC-001:src-tauri/src/proxy/discovery.rs:491",
+    "comments:CMT-DOC-001:src-tauri/src/proxy/discovery.rs:495",
+    "complexity:CPX-NEST-001:src-tauri/src/proxy/discovery.rs:495",
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/discovery.rs:510",
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/discovery.rs:511",
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/discovery.rs:562",
     "comments:CMT-VMD-001:src-tauri/src/proxy/mod.rs:7",
     "large-file:large-file:src-tauri/src/proxy/parser.rs:1",
     "comments:CMT-VMD-001:src-tauri/src/proxy/parser.rs:7",
@@ -767,36 +803,37 @@
     "comments:CMT-DOC-001:src-tauri/src/proxy/parser.rs:133",
     "comments:CMT-DOC-001:src-tauri/src/proxy/parser.rs:190",
     "comments:CMT-DOC-001:src-tauri/src/proxy/parser.rs:201",
-    "complexity:CPX-NEST-001:src-tauri/src/proxy/parser.rs:201",
-    "complexity:high-complexity:src-tauri/src/proxy/parser.rs:201",
-    "governance:GOV-LOG-001:src-tauri/src/proxy/parser.rs:201",
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:205",
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:206",
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:212",
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:217",
+    "complexity:CPX-NEST-001:src-tauri/src/proxy/parser.rs:205",
+    "complexity:high-complexity:src-tauri/src/proxy/parser.rs:205",
+    "governance:GOV-LOG-001:src-tauri/src/proxy/parser.rs:205",
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:210",
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:218",
     "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:223",
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:236",
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:240",
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:246",
-    "comments:CMT-DOC-001:src-tauri/src/proxy/parser.rs:263",
-    "comments:CMT-DOC-001:src-tauri/src/proxy/parser.rs:357",
-    "comments:CMT-DOC-001:src-tauri/src/proxy/parser.rs:361",
-    "complexity:CPX-NEST-001:src-tauri/src/proxy/parser.rs:361",
-    "governance:GOV-LOG-001:src-tauri/src/proxy/parser.rs:361",
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:416",
-    "hygiene:HYG-CLN-001:src-tauri/src/proxy/parser.rs:526",
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:229",
+    "comments:CMT-WID-001:src-tauri/src/proxy/parser.rs:242",
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:267",
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:270",
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:276",
+    "comments:CMT-DOC-001:src-tauri/src/proxy/parser.rs:289",
+    "comments:CMT-DOC-001:src-tauri/src/proxy/parser.rs:316",
+    "comments:CMT-DOC-001:src-tauri/src/proxy/parser.rs:410",
+    "comments:CMT-DOC-001:src-tauri/src/proxy/parser.rs:414",
+    "complexity:CPX-NEST-001:src-tauri/src/proxy/parser.rs:414",
+    "governance:GOV-LOG-001:src-tauri/src/proxy/parser.rs:414",
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:469",
+    "hygiene:HYG-CLN-001:src-tauri/src/proxy/parser.rs:579",
     "comments:CMT-VMD-001:src-tauri/src/proxy/types.rs:6",
     "comments:CMT-DOC-001:src-tauri/src/proxy/types.rs:198",
     "rust-modern:RSM-FIND-001:src-tauri/src/proxy/types.rs:204",
     "rust-modern:RSM-FIND-001:src-tauri/src/proxy/types.rs:211",
     "rust-modern:RSM-FIND-001:src-tauri/src/proxy/types.rs:219",
-    "comments:CMT-DOC-001:src-tauri/src/proxy/types.rs:416",
-    "rust-modern:RSM-FIND-001:src-tauri/src/proxy/types.rs:427",
-    "comments:CMT-DOC-001:src-tauri/src/proxy/types.rs:447",
-    "rust-modern:RSM-ELSE-001:src-tauri/src/proxy/types.rs:461",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/proxy/types.rs:475",
-    "comments:CMT-DOC-001:src-tauri/src/proxy/types.rs:488",
-    "complexity:CPX-NEST-001:src-tauri/src/proxy/types.rs:488",
+    "comments:CMT-DOC-001:src-tauri/src/proxy/types.rs:436",
+    "rust-modern:RSM-FIND-001:src-tauri/src/proxy/types.rs:447",
+    "comments:CMT-DOC-001:src-tauri/src/proxy/types.rs:467",
+    "rust-modern:RSM-ELSE-001:src-tauri/src/proxy/types.rs:481",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/proxy/types.rs:495",
+    "comments:CMT-DOC-001:src-tauri/src/proxy/types.rs:508",
+    "complexity:CPX-NEST-001:src-tauri/src/proxy/types.rs:508",
     "large-file:VOL-DOC-001:src-tauri/src/server.rs:1",
     "large-file:VOL-ELOC-001:src-tauri/src/server.rs:1",
     "large-file:large-file:src-tauri/src/server.rs:1",
@@ -844,16 +881,16 @@
     "complexity:CPX-NEST-002:src-tauri/src/server.rs:643",
     "constants:duplicate-literal:src-tauri/src/server.rs:719",
     "constants:magic-number:src-tauri/src/server.rs:902",
-    "rust-modern:RSM-CAST-001:src-tauri/src/server.rs:1072",
-    "constants:magic-number:src-tauri/src/server.rs:1078",
-    "complexity:high-complexity:src-tauri/src/server.rs:1083",
-    "constants:magic-number:src-tauri/src/server.rs:1098",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/server.rs:1122",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/server.rs:1128",
-    "constants:magic-number:src-tauri/src/server.rs:1151",
-    "constants:magic-number:src-tauri/src/server.rs:1152",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/server.rs:1263",
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/server.rs:1264",
+    "rust-modern:RSM-CAST-001:src-tauri/src/server.rs:1084",
+    "constants:magic-number:src-tauri/src/server.rs:1090",
+    "complexity:high-complexity:src-tauri/src/server.rs:1095",
+    "constants:magic-number:src-tauri/src/server.rs:1110",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/server.rs:1134",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/server.rs:1140",
+    "constants:magic-number:src-tauri/src/server.rs:1163",
+    "constants:magic-number:src-tauri/src/server.rs:1164",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/server.rs:1275",
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/server.rs:1276",
     "large-file:large-file:src-tauri/src/shim.rs:1",
     "comments:CMT-VMD-001:src-tauri/src/shim.rs:7",
     "comments:CMT-WID-001:src-tauri/src/shim.rs:16",
@@ -974,11 +1011,11 @@
     "comments:CMT-VMD-001:src-tauri/src/window_state.rs:8",
     "rust-modern:RSM-FORMAT-001:src-tauri/src/window_state.rs:73",
     "large-file:large-file:src/api.ts:1",
-    "complexity:CPX-NEST-001:src/api.ts:120",
-    "constants:magic-number:src/api.ts:167",
-    "governance:GOV-PRF-003:src/api.ts:167",
-    "constants:magic-number:src/api.ts:271",
-    "constants:magic-number:src/api.ts:293",
+    "complexity:CPX-NEST-001:src/api.ts:121",
+    "constants:magic-number:src/api.ts:168",
+    "governance:GOV-PRF-003:src/api.ts:168",
+    "constants:magic-number:src/api.ts:278",
+    "constants:magic-number:src/api.ts:300",
     "comments:CMT-DOC-001:src/composables/useAccountSelection.ts:14",
     "governance:GOV-TYP-006:src/composables/useAccountSelection.ts:14",
     "comments:CMT-DOC-001:src/composables/useAgyOAuthBridge.ts:10",
@@ -995,70 +1032,73 @@
     "governance:GOV-TYP-006:src/composables/useVaultSettings.ts:14",
     "constants:magic-number:src/main.ts:39",
     "constants:magic-number:src/main.ts:43",
-    "comments:CMT-DOC-001:src/types.ts:293",
-    "comments:CMT-DOC-001:src/types.ts:295",
-    "comments:CMT-DOC-001:src/types.ts:312",
+    "comments:CMT-DOC-001:src/types.ts:304",
+    "comments:CMT-DOC-001:src/types.ts:306",
+    "comments:CMT-DOC-001:src/types.ts:323",
     "governance:GOV-FIL-001:vite.config.ts:1"
   ],
   "severities": {
-    "comments:CMT-WID-001:scripts/build/build-platform.mjs:79": {
+    "comments:CMT-WID-001:scripts/build/build-platform.mjs:78": {
       "warning": 1
     },
-    "hygiene:HYG-CLN-001:scripts/build/build-platform.mjs:104": {
+    "hygiene:HYG-CLN-001:scripts/build/build-platform.mjs:103": {
       "warning": 1
     },
-    "governance:GOV-EXC-001:scripts/build/build-platform.mjs:119": {
+    "governance:GOV-EXC-001:scripts/build/build-platform.mjs:118": {
       "error": 1
     },
-    "constants:duplicate-literal:scripts/build/build-platform.mjs:129": {
+    "constants:duplicate-literal:scripts/build/build-platform.mjs:128": {
+      "warning": 1
+    },
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:143": {
       "warning": 1
     },
     "governance:GOV-PRF-004:scripts/build/build-platform.mjs:144": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:145": {
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:174": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:175": {
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:182": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:183": {
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:201": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:202": {
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:211": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:212": {
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:222": {
       "warning": 1
     },
     "governance:GOV-PRF-004:scripts/build/build-platform.mjs:223": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:224": {
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:228": {
       "warning": 1
     },
     "governance:GOV-PRF-004:scripts/build/build-platform.mjs:229": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:230": {
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:234": {
       "warning": 1
     },
     "governance:GOV-PRF-004:scripts/build/build-platform.mjs:235": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:236": {
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:237": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:238": {
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:251": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:252": {
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:281": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:282": {
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:295": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:296": {
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:308": {
       "warning": 1
     },
     "governance:GOV-PRF-004:scripts/build/build-platform.mjs:309": {
@@ -1067,34 +1107,34 @@
     "governance:GOV-PRF-004:scripts/build/build-platform.mjs:310": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:311": {
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:317": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:318": {
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:336": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:337": {
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:339": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:340": {
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:353": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:354": {
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:384": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:385": {
+    "constants:duplicate-literal:scripts/build/build-platform.mjs:395": {
       "warning": 1
     },
-    "constants:duplicate-literal:scripts/build/build-platform.mjs:396": {
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:403": {
       "warning": 1
     },
     "governance:GOV-PRF-004:scripts/build/build-platform.mjs:404": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:405": {
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:406": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:407": {
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:411": {
       "warning": 1
     },
     "governance:GOV-PRF-004:scripts/build/build-platform.mjs:412": {
@@ -1106,19 +1146,16 @@
     "governance:GOV-PRF-004:scripts/build/build-platform.mjs:414": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:415": {
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:462": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:463": {
+    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:469": {
       "warning": 1
     },
     "governance:GOV-PRF-004:scripts/build/build-platform.mjs:470": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/build-platform.mjs:471": {
-      "warning": 1
-    },
-    "complexity:CPX-NEST-001:scripts/build/build-platform.mjs:521": {
+    "complexity:CPX-NEST-001:scripts/build/build-platform.mjs:520": {
       "warning": 1
     },
     "governance:GOV-PRF-004:scripts/build/generate-sbom.mjs:89": {
@@ -1406,85 +1443,82 @@
     "governance:GOV-PRF-004:scripts/lib/common.mjs:71": {
       "warning": 1
     },
-    "complexity:CPX-NEST-001:scripts/ops/clean-cache.mjs:17": {
+    "complexity:CPX-NEST-001:scripts/ops/clean-cache.mjs:18": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:18": {
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:19": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:25": {
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:26": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:35": {
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:36": {
       "warning": 1
     },
-    "governance:GOV-EXC-001:scripts/ops/clean-cache.mjs:37": {
+    "governance:GOV-EXC-001:scripts/ops/clean-cache.mjs:38": {
       "error": 1
     },
-    "constants:duplicate-literal:scripts/ops/clean-cache.mjs:51": {
+    "constants:duplicate-literal:scripts/ops/clean-cache.mjs:52": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:52": {
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:53": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:62": {
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:63": {
       "warning": 1
     },
-    "governance:GOV-EXC-001:scripts/ops/clean-cache.mjs:65": {
+    "governance:GOV-EXC-001:scripts/ops/clean-cache.mjs:66": {
       "error": 1
     },
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:75": {
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:76": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:77": {
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:78": {
       "warning": 1
     },
-    "complexity:CPX-NEST-001:scripts/ops/clean-cache.mjs:92": {
+    "complexity:CPX-NEST-001:scripts/ops/clean-cache.mjs:93": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:94": {
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:95": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:96": {
-      "warning": 1
-    },
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:115": {
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:97": {
       "warning": 1
     },
     "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:116": {
       "warning": 1
     },
-    "complexity:CPX-NEST-001:scripts/ops/clean-cache.mjs:127": {
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:117": {
       "warning": 1
     },
-    "complexity:high-complexity:scripts/ops/clean-cache.mjs:127": {
+    "complexity:CPX-NEST-001:scripts/ops/clean-cache.mjs:128": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:136": {
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:130": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:139": {
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:142": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:140": {
-      "warning": 1
-    },
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:148": {
-      "warning": 1
-    },
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:149": {
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:147": {
       "warning": 1
     },
     "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:150": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:163": {
+    "complexity:CPX-NEST-001:scripts/ops/clean-cache.mjs:161": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:165": {
+    "complexity:high-complexity:scripts/ops/clean-cache.mjs:161": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:182": {
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:171": {
+      "warning": 1
+    },
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:174": {
+      "warning": 1
+    },
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:175": {
       "warning": 1
     },
     "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:183": {
@@ -1493,10 +1527,7 @@
     "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:184": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:191": {
-      "warning": 1
-    },
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:192": {
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:185": {
       "warning": 1
     },
     "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:198": {
@@ -1505,16 +1536,37 @@
     "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:200": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:209": {
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:217": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:210": {
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:218": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:214": {
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:219": {
       "warning": 1
     },
-    "complexity:CPX-AMP-001:scripts/ops/clean-cache.mjs:229": {
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:226": {
+      "warning": 1
+    },
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:227": {
+      "warning": 1
+    },
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:233": {
+      "warning": 1
+    },
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:235": {
+      "warning": 1
+    },
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:244": {
+      "warning": 1
+    },
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:245": {
+      "warning": 1
+    },
+    "governance:GOV-PRF-004:scripts/ops/clean-cache.mjs:249": {
+      "warning": 1
+    },
+    "complexity:CPX-AMP-001:scripts/ops/clean-cache.mjs:268": {
       "warning": 1
     },
     "constants:duplicate-literal:scripts/qa/audit-all.mjs:120": {
@@ -1697,49 +1749,40 @@
     "comments:CMT-VMD-001:src-tauri/src/browser/detector.rs:7": {
       "warning": 1
     },
-    "complexity:CPX-NEST-001:src-tauri/src/browser/detector.rs:40": {
+    "complexity:CPX-NEST-001:src-tauri/src/browser/detector.rs:38": {
       "warning": 1
     },
-    "governance:GOV-LOG-001:src-tauri/src/browser/detector.rs:40": {
+    "governance:GOV-LOG-001:src-tauri/src/browser/detector.rs:38": {
       "warning": 1
     },
-    "complexity:CPX-NEST-001:src-tauri/src/browser/detector.rs:66": {
+    "complexity:CPX-NEST-001:src-tauri/src/browser/detector.rs:64": {
       "warning": 1
     },
-    "governance:GOV-LOG-001:src-tauri/src/browser/detector.rs:66": {
+    "governance:GOV-LOG-001:src-tauri/src/browser/detector.rs:64": {
       "warning": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/browser/detector.rs:104": {
+    "comments:CMT-DOC-001:src-tauri/src/browser/detector.rs:102": {
       "info": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/browser/detector.rs:139": {
+    "comments:CMT-DOC-001:src-tauri/src/browser/detector.rs:137": {
       "info": 1
     },
-    "complexity:CPX-NEST-001:src-tauri/src/browser/detector.rs:139": {
+    "complexity:CPX-NEST-001:src-tauri/src/browser/detector.rs:137": {
       "warning": 1
     },
-    "complexity:high-complexity:src-tauri/src/browser/detector.rs:139": {
+    "complexity:high-complexity:src-tauri/src/browser/detector.rs:137": {
       "warning": 1
     },
-    "constants:duplicate-literal:src-tauri/src/browser/detector.rs:186": {
+    "constants:duplicate-literal:src-tauri/src/browser/detector.rs:189": {
       "warning": 1
     },
-    "constants:duplicate-literal:src-tauri/src/browser/detector.rs:188": {
+    "constants:duplicate-literal:src-tauri/src/browser/detector.rs:191": {
       "warning": 1
     },
-    "complexity:CPX-NEST-002:src-tauri/src/browser/detector.rs:194": {
+    "complexity:CPX-NEST-002:src-tauri/src/browser/detector.rs:197": {
       "warning": 1
     },
-    "constants:hardcoded-string:src-tauri/src/browser/detector.rs:231": {
-      "warning": 1
-    },
-    "constants:hardcoded-string:src-tauri/src/browser/detector.rs:269": {
-      "warning": 1
-    },
-    "constants:hardcoded-string:src-tauri/src/browser/detector.rs:270": {
-      "warning": 1
-    },
-    "constants:hardcoded-string:src-tauri/src/browser/detector.rs:271": {
+    "constants:hardcoded-string:src-tauri/src/browser/detector.rs:234": {
       "warning": 1
     },
     "constants:hardcoded-string:src-tauri/src/browser/detector.rs:272": {
@@ -1754,16 +1797,49 @@
     "constants:hardcoded-string:src-tauri/src/browser/detector.rs:275": {
       "warning": 1
     },
-    "complexity:CPX-TRV-001:src-tauri/src/browser/detector.rs:295": {
+    "constants:hardcoded-string:src-tauri/src/browser/detector.rs:276": {
       "warning": 1
     },
-    "complexity:CPX-TRV-001:src-tauri/src/browser/detector.rs:318": {
+    "constants:hardcoded-string:src-tauri/src/browser/detector.rs:277": {
       "warning": 1
     },
-    "hygiene:HYG-CLN-001:src-tauri/src/browser/detector.rs:323": {
+    "constants:hardcoded-string:src-tauri/src/browser/detector.rs:278": {
       "warning": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/browser/detector.rs:340": {
+    "complexity:CPX-TRV-001:src-tauri/src/browser/detector.rs:298": {
+      "warning": 1
+    },
+    "complexity:CPX-TRV-001:src-tauri/src/browser/detector.rs:321": {
+      "warning": 1
+    },
+    "hygiene:HYG-CLN-001:src-tauri/src/browser/detector.rs:326": {
+      "warning": 1
+    },
+    "complexity:CPX-TRV-001:src-tauri/src/browser/detector.rs:344": {
+      "warning": 1
+    },
+    "constants:magic-number:src-tauri/src/browser/detector.rs:353": {
+      "warning": 2
+    },
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/detector.rs:355": {
+      "warning": 1
+    },
+    "constants:hardcoded-string:src-tauri/src/browser/detector.rs:369": {
+      "warning": 1
+    },
+    "comments:CMT-DOC-001:src-tauri/src/browser/detector.rs:377": {
+      "info": 1
+    },
+    "complexity:CPX-NEST-001:src-tauri/src/browser/detector.rs:377": {
+      "warning": 1
+    },
+    "governance:GOV-LOG-001:src-tauri/src/browser/detector.rs:377": {
+      "warning": 1
+    },
+    "comments:CMT-WID-001:src-tauri/src/browser/detector.rs:417": {
+      "warning": 1
+    },
+    "comments:CMT-DOC-001:src-tauri/src/browser/detector.rs:434": {
       "info": 1
     },
     "comments:CMT-VMD-001:src-tauri/src/browser/fingerprint.rs:7": {
@@ -1799,64 +1875,121 @@
     "constants:magic-number:src-tauri/src/browser/fingerprint.rs:339": {
       "warning": 1
     },
+    "constants:magic-number:src-tauri/src/browser/fingerprint.rs:384": {
+      "warning": 2
+    },
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/fingerprint.rs:388": {
+      "warning": 1
+    },
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/fingerprint.rs:393": {
+      "warning": 1
+    },
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/fingerprint.rs:394": {
+      "warning": 1
+    },
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/fingerprint.rs:398": {
+      "warning": 1
+    },
     "comments:CMT-VMD-001:src-tauri/src/browser/geo.rs:7": {
       "warning": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/browser/geo.rs:56": {
+    "comments:CMT-DOC-001:src-tauri/src/browser/geo.rs:59": {
       "info": 1
     },
-    "constants:duplicate-literal:src-tauri/src/browser/geo.rs:68": {
+    "complexity:high-complexity:src-tauri/src/browser/geo.rs:59": {
+      "warning": 1
+    },
+    "constants:duplicate-literal:src-tauri/src/browser/geo.rs:71": {
       "warning": 2
     },
-    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:69": {
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:72": {
       "warning": 1
     },
-    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:76": {
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:79": {
       "warning": 1
     },
-    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:83": {
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:86": {
       "warning": 1
     },
-    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:90": {
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:93": {
       "warning": 1
     },
-    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:97": {
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:100": {
       "warning": 1
     },
-    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:111": {
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:114": {
       "warning": 1
     },
-    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:118": {
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:121": {
       "warning": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/browser/geo.rs:144": {
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:142": {
+      "warning": 1
+    },
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:149": {
+      "warning": 1
+    },
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:156": {
+      "warning": 1
+    },
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:163": {
+      "warning": 1
+    },
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:170": {
+      "warning": 1
+    },
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:177": {
+      "warning": 1
+    },
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:184": {
+      "warning": 1
+    },
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:198": {
+      "warning": 1
+    },
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:205": {
+      "warning": 1
+    },
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:212": {
+      "warning": 1
+    },
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:219": {
+      "warning": 1
+    },
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:226": {
+      "warning": 1
+    },
+    "constants:hardcoded-string:src-tauri/src/browser/geo.rs:233": {
+      "warning": 1
+    },
+    "comments:CMT-DOC-001:src-tauri/src/browser/geo.rs:245": {
       "info": 1
     },
-    "complexity:high-complexity:src-tauri/src/browser/geo.rs:215": {
+    "complexity:high-complexity:src-tauri/src/browser/geo.rs:316": {
       "warning": 1
     },
-    "constants:magic-number:src-tauri/src/browser/geo.rs:220": {
+    "constants:magic-number:src-tauri/src/browser/geo.rs:321": {
       "warning": 1
     },
-    "hygiene:HYG-CLN-001:src-tauri/src/browser/geo.rs:223": {
+    "hygiene:HYG-CLN-001:src-tauri/src/browser/geo.rs:324": {
       "warning": 1
     },
-    "rust-modern:RSM-CAST-001:src-tauri/src/browser/geo.rs:246": {
+    "rust-modern:RSM-CAST-001:src-tauri/src/browser/geo.rs:347": {
       "info": 1
     },
-    "rust-modern:RSM-CAST-001:src-tauri/src/browser/geo.rs:261": {
+    "rust-modern:RSM-CAST-001:src-tauri/src/browser/geo.rs:362": {
       "info": 1
     },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/geo.rs:288": {
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/geo.rs:389": {
       "warning": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/browser/geo.rs:297": {
+    "comments:CMT-DOC-001:src-tauri/src/browser/geo.rs:398": {
       "info": 1
     },
-    "constants:magic-number:src-tauri/src/browser/geo.rs:357": {
+    "constants:magic-number:src-tauri/src/browser/geo.rs:462": {
       "warning": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/browser/geo.rs:367": {
+    "comments:CMT-DOC-001:src-tauri/src/browser/geo.rs:484": {
       "info": 1
     },
     "large-file:VOL-DOC-001:src-tauri/src/browser/launcher.rs:1": {
@@ -1868,112 +2001,112 @@
     "comments:CMT-VMD-001:src-tauri/src/browser/launcher.rs:7": {
       "warning": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:57": {
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:61": {
       "info": 1
     },
-    "hygiene:HYG-WRAP-002:src-tauri/src/browser/launcher.rs:60": {
+    "hygiene:HYG-WRAP-002:src-tauri/src/browser/launcher.rs:64": {
       "info": 1
     },
-    "constants:duplicate-literal:src-tauri/src/browser/launcher.rs:107": {
+    "constants:duplicate-literal:src-tauri/src/browser/launcher.rs:111": {
       "warning": 1
     },
-    "constants:duplicate-literal:src-tauri/src/browser/launcher.rs:121": {
+    "constants:duplicate-literal:src-tauri/src/browser/launcher.rs:125": {
       "warning": 2
     },
-    "constants:duplicate-literal:src-tauri/src/browser/launcher.rs:268": {
+    "constants:duplicate-literal:src-tauri/src/browser/launcher.rs:272": {
       "warning": 1
     },
-    "constants:duplicate-literal:src-tauri/src/browser/launcher.rs:324": {
+    "constants:duplicate-literal:src-tauri/src/browser/launcher.rs:328": {
       "warning": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:380": {
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:384": {
       "info": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:388": {
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:392": {
       "info": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:403": {
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:453": {
       "info": 1
     },
-    "complexity:high-complexity:src-tauri/src/browser/launcher.rs:403": {
+    "complexity:high-complexity:src-tauri/src/browser/launcher.rs:453": {
       "warning": 1
     },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:481": {
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:516": {
       "warning": 1
     },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:485": {
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:520": {
       "warning": 1
     },
-    "comments:CMT-WID-001:src-tauri/src/browser/launcher.rs:496": {
+    "comments:CMT-WID-001:src-tauri/src/browser/launcher.rs:531": {
       "warning": 1
     },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:511": {
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:547": {
       "warning": 1
     },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:512": {
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:548": {
       "warning": 1
     },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:518": {
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:554": {
       "warning": 1
     },
-    "rust-modern:RSM-CAST-001:src-tauri/src/browser/launcher.rs:523": {
+    "rust-modern:RSM-CAST-001:src-tauri/src/browser/launcher.rs:559": {
       "info": 1
     },
-    "rust-modern:RSM-CAST-001:src-tauri/src/browser/launcher.rs:524": {
+    "rust-modern:RSM-CAST-001:src-tauri/src/browser/launcher.rs:560": {
       "info": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:531": {
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:567": {
       "info": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:535": {
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:571": {
       "info": 1
     },
-    "complexity:high-complexity:src-tauri/src/browser/launcher.rs:535": {
-      "warning": 1
-    },
-    "hygiene:HYG-CLN-001:src-tauri/src/browser/launcher.rs:550": {
-      "warning": 1
-    },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:613": {
-      "warning": 1
-    },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:615": {
-      "warning": 1
-    },
-    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:685": {
-      "warning": 1
-    },
-    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:686": {
-      "warning": 1
-    },
-    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:715": {
-      "warning": 1
-    },
-    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:716": {
-      "warning": 1
-    },
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:728": {
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:579": {
       "info": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:735": {
+    "hygiene:HYG-CLN-001:src-tauri/src/browser/launcher.rs:598": {
+      "warning": 1
+    },
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:644": {
+      "warning": 1
+    },
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:646": {
+      "warning": 1
+    },
+    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:718": {
+      "warning": 1
+    },
+    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:719": {
+      "warning": 1
+    },
+    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:748": {
+      "warning": 1
+    },
+    "constants:hardcoded-string:src-tauri/src/browser/launcher.rs:749": {
+      "warning": 1
+    },
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:761": {
       "info": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:743": {
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:768": {
       "info": 1
     },
-    "complexity:high-complexity:src-tauri/src/browser/launcher.rs:743": {
+    "comments:CMT-DOC-001:src-tauri/src/browser/launcher.rs:776": {
+      "info": 1
+    },
+    "complexity:high-complexity:src-tauri/src/browser/launcher.rs:776": {
       "warning": 1
     },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:862": {
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:889": {
       "warning": 1
     },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:991": {
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:1018": {
       "warning": 1
     },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:1090": {
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:1117": {
       "warning": 1
     },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:1200": {
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/browser/launcher.rs:1227": {
       "warning": 1
     },
     "comments:CMT-VMD-001:src-tauri/src/browser/mod.rs:8": {
@@ -1994,13 +2127,13 @@
     "hygiene:HYG-CLN-001:src-tauri/src/commands.rs:92": {
       "warning": 1
     },
-    "constants:magic-number:src-tauri/src/commands.rs:372": {
+    "constants:magic-number:src-tauri/src/commands.rs:385": {
       "warning": 1
     },
-    "constants:magic-number:src-tauri/src/commands.rs:379": {
+    "constants:magic-number:src-tauri/src/commands.rs:392": {
       "warning": 1
     },
-    "constants:magic-number:src-tauri/src/commands.rs:456": {
+    "constants:magic-number:src-tauri/src/commands.rs:469": {
       "warning": 1
     },
     "comments:CMT-VMD-001:src-tauri/src/constants.rs:6": {
@@ -2888,7 +3021,7 @@
     "rust-modern:RSM-SAF-001:src-tauri/src/main.rs:831": {
       "warning": 1
     },
-    "secrets:high-entropy-token:src-tauri/src/main.rs:1069": {
+    "secrets:high-entropy-token:src-tauri/src/main.rs:1071": {
       "warning": 1
     },
     "comments:CMT-VMD-001:src-tauri/src/models.rs:7": {
@@ -2921,79 +3054,76 @@
     "comments:CMT-VMD-001:src-tauri/src/proxy/allocator.rs:7": {
       "warning": 1
     },
-    "constants:magic-number:src-tauri/src/proxy/allocator.rs:39": {
+    "constants:duplicate-literal:src-tauri/src/proxy/allocator.rs:40": {
       "warning": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/proxy/allocator.rs:57": {
+    "comments:CMT-DOC-001:src-tauri/src/proxy/allocator.rs:58": {
       "info": 1
     },
-    "complexity:CPX-NEST-001:src-tauri/src/proxy/allocator.rs:57": {
+    "complexity:CPX-NEST-001:src-tauri/src/proxy/allocator.rs:58": {
       "warning": 1
     },
-    "complexity:high-complexity:src-tauri/src/proxy/allocator.rs:57": {
+    "complexity:high-complexity:src-tauri/src/proxy/allocator.rs:58": {
       "warning": 1
     },
-    "governance:GOV-LOG-001:src-tauri/src/proxy/allocator.rs:57": {
+    "governance:GOV-LOG-001:src-tauri/src/proxy/allocator.rs:58": {
       "warning": 1
     },
-    "constants:duplicate-literal:src-tauri/src/proxy/allocator.rs:74": {
+    "constants:duplicate-literal:src-tauri/src/proxy/allocator.rs:81": {
       "warning": 2
     },
-    "constants:duplicate-literal:src-tauri/src/proxy/allocator.rs:75": {
+    "constants:duplicate-literal:src-tauri/src/proxy/allocator.rs:82": {
       "warning": 1
     },
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:102": {
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:109": {
       "warning": 2
     },
-    "constants:magic-number:src-tauri/src/proxy/allocator.rs:104": {
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:162": {
       "warning": 1
     },
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:147": {
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:163": {
       "warning": 1
     },
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:148": {
+    "complexity:CPX-NEST-002:src-tauri/src/proxy/allocator.rs:183": {
       "warning": 1
     },
-    "complexity:CPX-NEST-002:src-tauri/src/proxy/allocator.rs:168": {
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:196": {
       "warning": 1
     },
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:181": {
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:197": {
       "warning": 1
     },
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:182": {
+    "hygiene:HYG-CLN-001:src-tauri/src/proxy/allocator.rs:201": {
       "warning": 1
     },
-    "hygiene:HYG-CLN-001:src-tauri/src/proxy/allocator.rs:186": {
-      "warning": 1
-    },
-    "constants:magic-number:src-tauri/src/proxy/allocator.rs:226": {
+    "constants:magic-number:src-tauri/src/proxy/allocator.rs:241": {
       "warning": 3
     },
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:229": {
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:244": {
       "warning": 1
     },
-    "constants:magic-number:src-tauri/src/proxy/allocator.rs:230": {
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:246": {
       "warning": 1
     },
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/allocator.rs:231": {
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/proxy/allocator.rs:294": {
       "warning": 1
     },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/proxy/allocator.rs:279": {
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/proxy/allocator.rs:300": {
       "warning": 1
     },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/proxy/allocator.rs:285": {
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/proxy/allocator.rs:306": {
       "warning": 1
     },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/proxy/allocator.rs:291": {
-      "warning": 1
-    },
-    "comments:CMT-DOC-001:src-tauri/src/proxy/allocator.rs:342": {
+    "comments:CMT-DOC-001:src-tauri/src/proxy/allocator.rs:357": {
       "info": 1
     },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/proxy/allocator.rs:350": {
+    "comments:CMT-DOC-001:src-tauri/src/proxy/allocator.rs:368": {
+      "info": 1
+    },
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/proxy/allocator.rs:376": {
       "warning": 1
     },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/proxy/allocator.rs:379": {
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/proxy/allocator.rs:410": {
       "warning": 1
     },
     "large-file:large-file:src-tauri/src/proxy/controller.rs:1": {
@@ -3149,6 +3279,9 @@
     "constants:magic-number:src-tauri/src/proxy/controller.rs:796": {
       "warning": 1
     },
+    "large-file:large-file:src-tauri/src/proxy/discovery.rs:1": {
+      "warning": 1
+    },
     "comments:CMT-VMD-001:src-tauri/src/proxy/discovery.rs:6": {
       "warning": 1
     },
@@ -3242,25 +3375,37 @@
     "constants:hardcoded-string:src-tauri/src/proxy/discovery.rs:394": {
       "warning": 1
     },
-    "complexity:CPX-NEST-001:src-tauri/src/proxy/discovery.rs:406": {
-      "warning": 1
-    },
-    "comments:CMT-DOC-001:src-tauri/src/proxy/discovery.rs:436": {
+    "comments:CMT-DOC-001:src-tauri/src/proxy/discovery.rs:405": {
       "info": 1
     },
-    "complexity:CPX-NEST-001:src-tauri/src/proxy/discovery.rs:436": {
+    "comments:CMT-DOC-001:src-tauri/src/proxy/discovery.rs:422": {
+      "info": 1
+    },
+    "hygiene:HYG-CLN-001:src-tauri/src/proxy/discovery.rs:423": {
       "warning": 1
     },
-    "constants:magic-number:src-tauri/src/proxy/discovery.rs:455": {
+    "comments:CMT-DOC-001:src-tauri/src/proxy/discovery.rs:451": {
+      "info": 1
+    },
+    "complexity:CPX-NEST-001:src-tauri/src/proxy/discovery.rs:451": {
       "warning": 1
     },
-    "constants:magic-number:src-tauri/src/proxy/discovery.rs:456": {
+    "comments:CMT-DOC-001:src-tauri/src/proxy/discovery.rs:491": {
+      "info": 1
+    },
+    "comments:CMT-DOC-001:src-tauri/src/proxy/discovery.rs:495": {
+      "info": 1
+    },
+    "complexity:CPX-NEST-001:src-tauri/src/proxy/discovery.rs:495": {
       "warning": 1
     },
-    "constants:magic-number:src-tauri/src/proxy/discovery.rs:457": {
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/discovery.rs:510": {
       "warning": 1
     },
-    "constants:magic-number:src-tauri/src/proxy/discovery.rs:458": {
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/discovery.rs:511": {
+      "warning": 1
+    },
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/discovery.rs:562": {
       "warning": 1
     },
     "comments:CMT-VMD-001:src-tauri/src/proxy/mod.rs:7": {
@@ -3293,58 +3438,61 @@
     "comments:CMT-DOC-001:src-tauri/src/proxy/parser.rs:201": {
       "info": 1
     },
-    "complexity:CPX-NEST-001:src-tauri/src/proxy/parser.rs:201": {
+    "complexity:CPX-NEST-001:src-tauri/src/proxy/parser.rs:205": {
       "warning": 1
     },
-    "complexity:high-complexity:src-tauri/src/proxy/parser.rs:201": {
+    "complexity:high-complexity:src-tauri/src/proxy/parser.rs:205": {
       "warning": 1
     },
-    "governance:GOV-LOG-001:src-tauri/src/proxy/parser.rs:201": {
+    "governance:GOV-LOG-001:src-tauri/src/proxy/parser.rs:205": {
       "warning": 1
     },
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:205": {
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:210": {
       "warning": 1
     },
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:206": {
-      "warning": 1
-    },
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:212": {
-      "warning": 1
-    },
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:217": {
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:218": {
       "warning": 1
     },
     "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:223": {
       "warning": 1
     },
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:236": {
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:229": {
       "warning": 1
     },
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:240": {
+    "comments:CMT-WID-001:src-tauri/src/proxy/parser.rs:242": {
       "warning": 1
     },
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:246": {
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:267": {
       "warning": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/proxy/parser.rs:263": {
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:270": {
+      "warning": 1
+    },
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:276": {
+      "warning": 1
+    },
+    "comments:CMT-DOC-001:src-tauri/src/proxy/parser.rs:289": {
       "info": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/proxy/parser.rs:357": {
+    "comments:CMT-DOC-001:src-tauri/src/proxy/parser.rs:316": {
       "info": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/proxy/parser.rs:361": {
+    "comments:CMT-DOC-001:src-tauri/src/proxy/parser.rs:410": {
       "info": 1
     },
-    "complexity:CPX-NEST-001:src-tauri/src/proxy/parser.rs:361": {
+    "comments:CMT-DOC-001:src-tauri/src/proxy/parser.rs:414": {
+      "info": 1
+    },
+    "complexity:CPX-NEST-001:src-tauri/src/proxy/parser.rs:414": {
       "warning": 1
     },
-    "governance:GOV-LOG-001:src-tauri/src/proxy/parser.rs:361": {
+    "governance:GOV-LOG-001:src-tauri/src/proxy/parser.rs:414": {
       "warning": 1
     },
-    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:416": {
+    "complexity:CPX-SPACE-001:src-tauri/src/proxy/parser.rs:469": {
       "warning": 1
     },
-    "hygiene:HYG-CLN-001:src-tauri/src/proxy/parser.rs:526": {
+    "hygiene:HYG-CLN-001:src-tauri/src/proxy/parser.rs:579": {
       "warning": 1
     },
     "comments:CMT-VMD-001:src-tauri/src/proxy/types.rs:6": {
@@ -3362,25 +3510,25 @@
     "rust-modern:RSM-FIND-001:src-tauri/src/proxy/types.rs:219": {
       "info": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/proxy/types.rs:416": {
+    "comments:CMT-DOC-001:src-tauri/src/proxy/types.rs:436": {
       "info": 1
     },
-    "rust-modern:RSM-FIND-001:src-tauri/src/proxy/types.rs:427": {
+    "rust-modern:RSM-FIND-001:src-tauri/src/proxy/types.rs:447": {
       "info": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/proxy/types.rs:447": {
+    "comments:CMT-DOC-001:src-tauri/src/proxy/types.rs:467": {
       "info": 1
     },
-    "rust-modern:RSM-ELSE-001:src-tauri/src/proxy/types.rs:461": {
+    "rust-modern:RSM-ELSE-001:src-tauri/src/proxy/types.rs:481": {
       "warning": 1
     },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/proxy/types.rs:475": {
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/proxy/types.rs:495": {
       "warning": 1
     },
-    "comments:CMT-DOC-001:src-tauri/src/proxy/types.rs:488": {
+    "comments:CMT-DOC-001:src-tauri/src/proxy/types.rs:508": {
       "info": 1
     },
-    "complexity:CPX-NEST-001:src-tauri/src/proxy/types.rs:488": {
+    "complexity:CPX-NEST-001:src-tauri/src/proxy/types.rs:508": {
       "warning": 1
     },
     "large-file:VOL-DOC-001:src-tauri/src/server.rs:1": {
@@ -3524,34 +3672,34 @@
     "constants:magic-number:src-tauri/src/server.rs:902": {
       "warning": 1
     },
-    "rust-modern:RSM-CAST-001:src-tauri/src/server.rs:1072": {
+    "rust-modern:RSM-CAST-001:src-tauri/src/server.rs:1084": {
       "info": 1
     },
-    "constants:magic-number:src-tauri/src/server.rs:1078": {
+    "constants:magic-number:src-tauri/src/server.rs:1090": {
       "warning": 1
     },
-    "complexity:high-complexity:src-tauri/src/server.rs:1083": {
+    "complexity:high-complexity:src-tauri/src/server.rs:1095": {
       "warning": 1
     },
-    "constants:magic-number:src-tauri/src/server.rs:1098": {
+    "constants:magic-number:src-tauri/src/server.rs:1110": {
       "warning": 1
     },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/server.rs:1122": {
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/server.rs:1134": {
       "warning": 1
     },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/server.rs:1128": {
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/server.rs:1140": {
       "warning": 1
     },
-    "constants:magic-number:src-tauri/src/server.rs:1151": {
+    "constants:magic-number:src-tauri/src/server.rs:1163": {
       "warning": 1
     },
-    "constants:magic-number:src-tauri/src/server.rs:1152": {
+    "constants:magic-number:src-tauri/src/server.rs:1164": {
       "warning": 1
     },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/server.rs:1263": {
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/server.rs:1275": {
       "warning": 1
     },
-    "rust-modern:RSM-FORMAT-001:src-tauri/src/server.rs:1264": {
+    "rust-modern:RSM-FORMAT-001:src-tauri/src/server.rs:1276": {
       "warning": 1
     },
     "large-file:large-file:src-tauri/src/shim.rs:1": {
@@ -3914,19 +4062,19 @@
     "large-file:large-file:src/api.ts:1": {
       "warning": 1
     },
-    "complexity:CPX-NEST-001:src/api.ts:120": {
+    "complexity:CPX-NEST-001:src/api.ts:121": {
       "warning": 1
     },
-    "constants:magic-number:src/api.ts:167": {
+    "constants:magic-number:src/api.ts:168": {
       "warning": 1
     },
-    "governance:GOV-PRF-003:src/api.ts:167": {
+    "governance:GOV-PRF-003:src/api.ts:168": {
       "warning": 1
     },
-    "constants:magic-number:src/api.ts:271": {
+    "constants:magic-number:src/api.ts:278": {
       "warning": 1
     },
-    "constants:magic-number:src/api.ts:293": {
+    "constants:magic-number:src/api.ts:300": {
       "warning": 1
     },
     "comments:CMT-DOC-001:src/composables/useAccountSelection.ts:14": {
@@ -3977,13 +4125,13 @@
     "constants:magic-number:src/main.ts:43": {
       "warning": 1
     },
-    "comments:CMT-DOC-001:src/types.ts:293": {
+    "comments:CMT-DOC-001:src/types.ts:304": {
       "info": 1
     },
-    "comments:CMT-DOC-001:src/types.ts:295": {
+    "comments:CMT-DOC-001:src/types.ts:306": {
       "info": 1
     },
-    "comments:CMT-DOC-001:src/types.ts:312": {
+    "comments:CMT-DOC-001:src/types.ts:323": {
       "info": 1
     },
     "governance:GOV-FIL-001:vite.config.ts:1": {

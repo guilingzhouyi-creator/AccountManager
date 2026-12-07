@@ -165,13 +165,13 @@ pub const SCREEN_OPTIONS_MACOS: [(u32, u32); 6] = [
     (3840, 2160),
 ];
 pub const CHROME_VERSIONS: [&str; 7] = [
-    "131.0.6778.86",
-    "131.0.6778.140",
-    "132.0.6834.84",
-    "132.0.6834.111",
-    "133.0.6943.54",
-    "133.0.6943.99",
-    "134.0.6998.45",
+    "134.0.6998.165",
+    "135.0.7049.85",
+    "135.0.7049.115",
+    "136.0.7103.49",
+    "136.0.7103.93",
+    "137.0.7151.56",
+    "138.0.7204.50",
 ];
 
 fn default_platform() -> String {
@@ -366,6 +366,40 @@ pub fn generate_fingerprint_config_for_os(
     }
 }
 
+/// 将指纹配置中的 Chromium 版本与实际宿主机浏览器可执行文件版本对齐，
+/// 避免 HTTP 层 `Sec-CH-UA` 请求头与 JS 注入 `User-Agent` / `userAgentData` 出现大版本分裂。
+pub fn align_fingerprint_to_browser_version(fp: &mut FingerprintConfig, detected_version: &str) {
+    let trimmed = detected_version.trim();
+    let parts: Vec<&str> = trimmed.split('.').collect();
+    if !(3..=4).contains(&parts.len()) {
+        return;
+    }
+    let Ok(parsed) = parts
+        .iter()
+        .map(|p| p.parse::<u32>())
+        .collect::<Result<Vec<u32>, _>>()
+    else {
+        return;
+    };
+    if parsed[0] < 80 || parsed[0] > 999 {
+        return;
+    }
+    let normalized = if parsed.len() == 3 {
+        format!("{}.{}.{}.0", parsed[0], parsed[1], parsed[2])
+    } else {
+        trimmed.to_string()
+    };
+
+    let old_token = format!("Chrome/{}", fp.chrome_version);
+    let new_token = format!("Chrome/{normalized}");
+    if fp.user_agent.contains(&old_token) {
+        fp.user_agent = fp.user_agent.replace(&old_token, &new_token);
+    } else if !fp.user_agent.contains("Chrome/") {
+        fp.user_agent = format!("{} {new_token}", fp.user_agent);
+    }
+    fp.chrome_version = normalized;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -416,5 +450,17 @@ mod tests {
         } else {
             assert_eq!(fp_mac.architecture, "x86");
         }
+    }
+
+    #[test]
+    fn test_fingerprint_aligns_to_detected_browser_version() {
+        let mut fp = generate_fingerprint_config("101", "alpha@gmail.com", None, None, false, "s");
+        align_fingerprint_to_browser_version(&mut fp, "158.0.4370.61");
+        assert_eq!(fp.chrome_version, "158.0.4370.61");
+        assert!(fp.user_agent.contains("Chrome/158.0.4370.61"));
+        assert!(!fp.user_agent.contains("134.0."));
+        // Invalid version must be ignored safely
+        align_fingerprint_to_browser_version(&mut fp, "invalid");
+        assert_eq!(fp.chrome_version, "158.0.4370.61");
     }
 }

@@ -20,15 +20,16 @@ use super::controller::{
     request_controller_channel, request_http_controller,
 };
 use super::discovery::{
-    collect_probe_ports, get_system_proxy, harvest_runtime_proxy_hints, is_local_port_open,
-    sniff_clients,
+    collect_probe_ports_prioritized, get_system_proxy, harvest_runtime_proxy_hints_prioritized,
+    is_local_port_open, parse_loopback_port, parse_proxy_port, sniff_clients,
 };
-use super::parser::{parse_nodes_from_json_with_mode, scan_all_local_nodes};
+use super::parser::{parse_nodes_from_json_with_mode, scan_local_nodes_prioritized};
 use super::types::{
     is_builtin_clash_policy, is_valid_proxy_node_name, load_proxy_database, ControllerChannel,
     DetectedClientInfo, ProxyEnvironment, ProxyPortInfo, ACTIVE_CONTROLLER,
 };
 use crate::log_info;
+use std::collections::HashSet;
 
 #[cfg(target_os = "windows")]
 use super::controller::{find_named_pipe_controllers, request_named_pipe_controller};
@@ -57,8 +58,14 @@ fn prepend_runtime_port(ports: &mut Vec<ProxyPortInfo>, port: u16, scheme: &str,
 pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment {
     let db = load_proxy_database();
     let detected_clients = sniff_clients(&db);
+    let running_ids: HashSet<String> = detected_clients
+        .iter()
+        .filter(|c| c.is_running)
+        .map(|c| c.id.clone())
+        .collect();
+    let running_filter = (!running_ids.is_empty()).then_some(&running_ids);
     let sys_proxy = get_system_proxy();
-    let hints = harvest_runtime_proxy_hints(&db);
+    let hints = harvest_runtime_proxy_hints_prioritized(&db, running_filter);
     let mut ports = Vec::new();
     let mut controller_online = false;
     let mut client_name = String::new();
@@ -96,7 +103,7 @@ pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment 
         }
     }
 
-    let probe_ports = collect_probe_ports(&db);
+    let probe_ports = collect_probe_ports_prioritized(&db, running_filter);
     std::thread::scope(|s| {
         let mut handles = Vec::new();
         for (pt, scheme, desc) in probe_ports {
@@ -120,19 +127,27 @@ pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment 
         }
     });
 
-    if !sys_proxy.server.is_empty() {
+    if sys_proxy.enabled && !sys_proxy.server.is_empty() {
         let srv_url = if sys_proxy.server.contains("://") {
             sys_proxy.server.clone()
         } else {
             format!("http://{srv}", srv = sys_proxy.server)
         };
-        if !ports.iter().any(|p| p.url == srv_url) {
+        let loopback_alive = match parse_loopback_port(&srv_url) {
+            Some(p) => is_local_port_open(p, 30),
+            None => true,
+        };
+        if loopback_alive {
+            let sys_port = parse_proxy_port(&srv_url).unwrap_or(0);
+            if let Some(pos) = ports.iter().position(|p| p.url == srv_url) {
+                ports.remove(pos);
+            }
             ports.insert(
                 0,
                 ProxyPortInfo {
-                    port: 0,
+                    port: sys_port,
                     url: srv_url,
-                    label: format!("{srv} (系统当前代理端口)", srv = sys_proxy.server),
+                    label: format!("{srv} (系统当前生效代理)", srv = sys_proxy.server),
                     bound_group: String::new(),
                 },
             );
@@ -298,7 +313,7 @@ pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment 
     }
 
     if nodes.is_empty() {
-        let local_nodes = scan_all_local_nodes(&db);
+        let local_nodes = scan_local_nodes_prioritized(&db, running_filter);
         if !local_nodes.is_empty() {
             log_info!(
                 "[PROXY] Discovered {} proxy node(s) from local client configs",
@@ -339,15 +354,31 @@ pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment 
     }
 }
 
+pub fn is_proxy_url_reachable(proxy_url: &str) -> bool {
+    let trimmed = proxy_url.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    match parse_loopback_port(trimmed) {
+        Some(port) => is_local_port_open(port, 30),
+        None => true,
+    }
+}
+
 pub fn auto_allocate_proxy(account_type: Option<&str>) -> (String, String) {
     let env = probe_proxy_environment(account_type);
     let proxy_url = if let Some(p) = env.ports.first() {
         p.url.clone()
     } else if env.system_proxy.enabled && !env.system_proxy.server.is_empty() {
-        if env.system_proxy.server.contains("://") {
+        let srv_url = if env.system_proxy.server.contains("://") {
             env.system_proxy.server.clone()
         } else {
             format!("http://{}", env.system_proxy.server)
+        };
+        if is_proxy_url_reachable(&srv_url) {
+            srv_url
+        } else {
+            String::new()
         }
     } else {
         String::new()
@@ -384,5 +415,27 @@ mod tests {
         );
 
         assert!(elapsed < std::time::Duration::from_millis(1000));
+    }
+
+    #[test]
+    fn test_is_proxy_url_reachable_handles_live_and_dead_loopback() {
+        use std::net::TcpListener;
+
+        // Direct empty string and remote non-loopback proxies pass without local socket failure
+        assert!(is_proxy_url_reachable(""));
+        assert!(is_proxy_url_reachable("http://10.20.30.40:8080"));
+
+        // Live bound ephemeral port is reachable
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let live_port = listener.local_addr().unwrap().port();
+        assert!(is_proxy_url_reachable(&format!(
+            "http://127.0.0.1:{live_port}"
+        )));
+
+        // After closing listener, loopback port becomes unreachable dynamically
+        drop(listener);
+        assert!(!is_proxy_url_reachable(&format!(
+            "http://127.0.0.1:{live_port}"
+        )));
     }
 }

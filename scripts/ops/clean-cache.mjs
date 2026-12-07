@@ -5,6 +5,7 @@
  * stray compiler probe files, and temporary test/Vite caches without disturbing other repos.
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -124,9 +125,43 @@ function pruneOldWindowsReleases(keepCount) {
   return reclaimed;
 }
 
+function cleanBrowserProfileCaches() {
+  const browsersRoot = path.join(os.homedir(), '.account_manager', 'browsers');
+  if (!fs.existsSync(browsersRoot)) return 0;
+
+  const tempSubdirs = [
+    path.join('Default', 'Cache'),
+    path.join('Default', 'Code Cache'),
+    path.join('Default', 'GPUCache'),
+    'GrShaderCache',
+    'ShaderCache',
+    'Crashpad',
+  ];
+
+  let reclaimed = 0;
+  for (const entry of fs.readdirSync(browsersRoot, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !entry.name.startsWith('acc_')) continue;
+    const accDir = path.join(browsersRoot, entry.name);
+    for (const rel of tempSubdirs) {
+      const target = path.join(accDir, rel);
+      if (!fs.existsSync(target)) continue;
+      try {
+        const sz = dirSizeBytes(target);
+        fs.rmSync(target, { recursive: true, force: true });
+        reclaimed += sz;
+        console.log(`[clean:cache] Pruned browser cache ${entry.name}/${rel} (${fmtMb(sz)})`);
+      } catch {
+        // Ignore locked cache while browser is open
+      }
+    }
+  }
+  return reclaimed;
+}
+
 function main() {
   const argv = process.argv.slice(2);
   const isDeep = argv.includes('--deep');
+  const cleanBrowsers = argv.includes('--browsers') || isDeep;
   // Preserve historical dist-release archives unless explicit pruning flags are passed
   const pruneReleases = argv.some((a) => a === '--prune-releases' || a.startsWith('--keep-releases='));
   const keepReleases = parseKeepReleases(argv);
@@ -222,6 +257,10 @@ function main() {
 
   if (pruneReleases) {
     totalReclaimed += pruneOldWindowsReleases(keepReleases);
+  }
+
+  if (cleanBrowsers) {
+    totalReclaimed += cleanBrowserProfileCaches();
   }
 
   // 2. Clean Rust incremental caches and prune stale artifacts via cargo-sweep

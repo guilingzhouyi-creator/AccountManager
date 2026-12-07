@@ -402,10 +402,65 @@ pub fn harvest_hints_from_json_str(
     }
 }
 
+pub fn parse_proxy_port(server_or_url: &str) -> Option<u16> {
+    let raw = server_or_url.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let without_scheme = raw.split_once("://").map(|(_, rest)| rest).unwrap_or(raw);
+    let host_port = without_scheme.split(['/', '?', '#']).next()?.trim();
+    let without_auth = host_port.rsplit('@').next()?;
+    if let Some(rest) = without_auth.strip_prefix('[') {
+        let end = rest.find(']')?;
+        let p = rest[end + 1..].strip_prefix(':')?;
+        return p.parse::<u16>().ok().filter(|&v| v > 0);
+    }
+    let (_, p) = without_auth.rsplit_once(':')?;
+    p.parse::<u16>().ok().filter(|&v| v > 0)
+}
+
+pub fn parse_loopback_port(server_or_url: &str) -> Option<u16> {
+    let raw = server_or_url.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let without_scheme = raw.split_once("://").map(|(_, rest)| rest).unwrap_or(raw);
+    let host_port = without_scheme.split(['/', '?', '#']).next()?.trim();
+    let without_auth = host_port.rsplit('@').next()?;
+    let (host, port_str) = if let Some(rest) = without_auth.strip_prefix('[') {
+        let end = rest.find(']')?;
+        let h = &rest[..end];
+        let p = rest[end + 1..].strip_prefix(':')?;
+        (h, p)
+    } else {
+        without_auth.rsplit_once(':')?
+    };
+    let h_low = host.trim().to_ascii_lowercase();
+    if h_low == "127.0.0.1" || h_low == "localhost" || h_low == "::1" || h_low == "0.0.0.0" {
+        port_str.parse::<u16>().ok().filter(|&v| v > 0)
+    } else {
+        None
+    }
+}
+
 /// 从本地代理客户端实际配置文件动态收集用户自定义监听端口与控制器端口，避免默认端口漏检
 pub fn harvest_runtime_proxy_hints(db: &ProxyDatabase) -> RuntimeProxyHints {
+    harvest_runtime_proxy_hints_prioritized(db, None)
+}
+
+pub fn harvest_runtime_proxy_hints_prioritized(
+    db: &ProxyDatabase,
+    running_client_ids: Option<&HashSet<String>>,
+) -> RuntimeProxyHints {
     let mut hints = RuntimeProxyHints::default();
-    for client in &db.clients {
+    let mut ordered_clients: Vec<&super::types::ProxyClientSignature> = db.clients.iter().collect();
+    if let Some(running) = running_client_ids {
+        if !running.is_empty() {
+            ordered_clients.sort_by_key(|c| if running.contains(&c.id) { 0u8 } else { 1u8 });
+        }
+    }
+
+    for client in ordered_clients {
         for dir_tmpl in &client.config_dirs {
             let Some(dir_path) = resolve_path_template(dir_tmpl) else {
                 continue;
@@ -434,11 +489,25 @@ pub fn harvest_runtime_proxy_hints(db: &ProxyDatabase) -> RuntimeProxyHints {
 }
 
 pub fn collect_probe_ports(db: &ProxyDatabase) -> Vec<(u16, &'static str, String)> {
-    let hints = harvest_runtime_proxy_hints(db);
+    collect_probe_ports_prioritized(db, None)
+}
+
+pub fn collect_probe_ports_prioritized(
+    db: &ProxyDatabase,
+    running_client_ids: Option<&HashSet<String>>,
+) -> Vec<(u16, &'static str, String)> {
+    let hints = harvest_runtime_proxy_hints_prioritized(db, running_client_ids);
     let mut list = hints.proxy_ports;
     let mut seen_ports: HashSet<u16> = list.iter().map(|(p, _, _)| *p).collect();
 
-    for client in &db.clients {
+    let mut ordered_clients: Vec<&super::types::ProxyClientSignature> = db.clients.iter().collect();
+    if let Some(running) = running_client_ids {
+        if !running.is_empty() {
+            ordered_clients.sort_by_key(|c| if running.contains(&c.id) { 0u8 } else { 1u8 });
+        }
+    }
+
+    for client in ordered_clients {
         for p in &client.ports {
             if seen_ports.insert(p.port) {
                 let scheme: &'static str = match p.scheme.to_lowercase().as_str() {
@@ -448,15 +517,6 @@ pub fn collect_probe_ports(db: &ProxyDatabase) -> Vec<(u16, &'static str, String
                 list.push((p.port, scheme, p.label.clone()));
             }
         }
-    }
-
-    if list.is_empty() {
-        list = vec![
-            (8329, "http", "Clash Verge 混合端口".into()),
-            (7890, "http", "Clash 默认混合端口".into()),
-            (10809, "http", "v2rayN 默认 HTTP 端口".into()),
-            (10808, "socks5", "v2rayN 默认 SOCKS5 端口".into()),
-        ];
     }
 
     list

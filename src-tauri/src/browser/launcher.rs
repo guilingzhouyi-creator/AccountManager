@@ -17,8 +17,12 @@
 //!   - Agent Quick Reference:
 //!     - Primary functions: `launch_account_browser()`, `build_browser_launch_args()`
 
-use super::detector::{find_chromium_executable, get_missing_browser_error_message};
-use super::fingerprint::generate_fingerprint_config;
+use super::detector::{
+    detect_chromium_version, find_chromium_executable, get_missing_browser_error_message,
+};
+use super::fingerprint::{
+    align_fingerprint_to_browser_version, generate_fingerprint_config, FingerprintConfig,
+};
 use super::geo::{resolve_geo_profile, GeoProfile};
 use crate::models::AccountEntity;
 use crate::{log_debug, log_error, log_info, log_warn};
@@ -400,15 +404,11 @@ pub fn build_browser_launch_args_with_url(
     )
 }
 
-pub fn build_browser_launch_args_with_url_and_geo(
+fn build_aligned_fingerprint(
     account: &AccountEntity,
-    profile_dir: &Path,
-    exe_path: &Path,
-    target_url_override: Option<&str>,
-    pre_resolved_geo: Option<&GeoProfile>,
-) -> Vec<String> {
-    let ext_dir = profile_dir.join("fp_ext");
-    let fp = generate_fingerprint_config(
+    exe_path: Option<&Path>,
+) -> FingerprintConfig {
+    let mut fp = generate_fingerprint_config(
         &account.id,
         &account.account_email,
         if account.proxy_url.is_empty() {
@@ -424,6 +424,41 @@ pub fn build_browser_launch_args_with_url_and_geo(
         account.node_locked,
         "",
     );
+    if let Some(exe) = exe_path {
+        if let Some(ver) = detect_chromium_version(exe) {
+            align_fingerprint_to_browser_version(&mut fp, &ver);
+        }
+    }
+    fp
+}
+
+fn infer_browser_brand(exe_path: Option<&Path>) -> &'static str {
+    let Some(p) = exe_path else {
+        return "Google Chrome";
+    };
+    let lower = p.to_string_lossy().to_lowercase();
+    if lower.contains("msedge") || lower.contains("edge") {
+        "Microsoft Edge"
+    } else if lower.contains("brave") {
+        "Brave"
+    } else if lower.contains("vivaldi") {
+        "Vivaldi"
+    } else if lower.contains("opera") {
+        "Opera"
+    } else {
+        "Google Chrome"
+    }
+}
+
+pub fn build_browser_launch_args_with_url_and_geo(
+    account: &AccountEntity,
+    profile_dir: &Path,
+    exe_path: &Path,
+    target_url_override: Option<&str>,
+    pre_resolved_geo: Option<&GeoProfile>,
+) -> Vec<String> {
+    let ext_dir = profile_dir.join("fp_ext");
+    let fp = build_aligned_fingerprint(account, Some(exe_path));
 
     let resolved_geo;
     let geo = match pre_resolved_geo {
@@ -493,9 +528,10 @@ pub fn build_browser_launch_args_with_url_and_geo(
         "--enforce-webrtc-ip-permission-check".to_string(),
         // WebRTC 局域网 IP 防泄漏纠偏 (SEC-02)：启用 mDNS 混淆隐藏真实内网私网 IP，绝不禁用
         "--enable-features=WebRtcHideLocalIpsWithMdns".to_string(),
-        // DNS 远程解析、局域网广播与 DoH 穿透防护：禁用 MediaRouter (Chromecast LAN 嗅探)、AsyncDns、DoH，并关闭 QUIC 防止 UDP 绕行代理
-        "--disable-features=OptimizationHints,Translate,DnsOverHttps,AsyncDns,MediaRouter"
+        // DNS 远程解析、局域网广播与 DoH 穿透防护：禁用 MediaRouter (Chromecast LAN 嗅探)、AsyncDns、DoH、后台优化模型下载，并关闭 QUIC 防止 UDP 绕行代理
+        "--disable-features=OptimizationHints,OptimizationGuideModelDownloading,OptimizationHintsFetching,Translate,DnsOverHttps,AsyncDns,MediaRouter"
             .to_string(),
+        "--no-pings".to_string(),
         "--disable-quic".to_string(),
     ];
 
@@ -537,6 +573,15 @@ pub fn prepare_profile_dir_with_geo(
     account: &AccountEntity,
     pre_resolved_geo: Option<&GeoProfile>,
 ) -> Result<PathBuf, String> {
+    prepare_profile_dir_full(data_dir, account, pre_resolved_geo, None)
+}
+
+pub fn prepare_profile_dir_full(
+    data_dir: &Path,
+    account: &AccountEntity,
+    pre_resolved_geo: Option<&GeoProfile>,
+    exe_path: Option<&Path>,
+) -> Result<PathBuf, String> {
     let clean_id: String = account
         .id
         .chars()
@@ -547,22 +592,8 @@ pub fn prepare_profile_dir_with_geo(
 
     std::fs::create_dir_all(&ext_dir).map_err(|e| format!("Failed to create profile dir: {e}"))?;
 
-    let fp = generate_fingerprint_config(
-        &account.id,
-        &account.account_email,
-        if account.proxy_url.is_empty() {
-            None
-        } else {
-            Some(&account.proxy_url)
-        },
-        if account.proxy_node.is_empty() {
-            None
-        } else {
-            Some(&account.proxy_node)
-        },
-        account.node_locked,
-        "",
-    );
+    let fp = build_aligned_fingerprint(account, exe_path);
+    let browser_brand = infer_browser_brand(exe_path);
 
     let resolved_geo;
     let geo = match pre_resolved_geo {
@@ -677,6 +708,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         "navPlatform": fp.nav_platform,
         "architecture": fp.architecture,
         "devicePixelRatio": fp.device_pixel_ratio,
+        "chromeVersion": fp.chrome_version,
+        "browserBrand": browser_brand,
     });
 
     let raw_inject = include_str!(env!("AM_CDP_INJECT_PATH"));
@@ -748,11 +781,20 @@ pub fn launch_account_browser_with_options(
 ) -> Result<LaunchResult, String> {
     let mut effective_acc = account.clone();
     let needs_proxy_url = effective_acc.proxy_url.trim().is_empty();
+    let dead_saved_proxy =
+        !needs_proxy_url && !crate::proxy::is_proxy_url_reachable(&effective_acc.proxy_url);
     let has_builtin_policy_node = crate::proxy::is_builtin_clash_policy(&effective_acc.proxy_node);
-    if needs_proxy_url || has_builtin_policy_node {
+    if needs_proxy_url || dead_saved_proxy || has_builtin_policy_node {
         let (alloc_url, alloc_node) =
             crate::proxy::auto_allocate_proxy(Some(&effective_acc.account_type));
         if needs_proxy_url {
+            effective_acc.proxy_url = alloc_url;
+        } else if dead_saved_proxy {
+            log_warn!(
+                "[BROWSER] Saved loopback proxy {} is unreachable; dynamically switching to live proxy '{}'",
+                effective_acc.proxy_url,
+                alloc_url
+            );
             effective_acc.proxy_url = alloc_url;
         }
         if effective_acc.proxy_node.trim().is_empty() || has_builtin_policy_node {
@@ -782,7 +824,7 @@ pub fn launch_account_browser_with_options(
 
     // 单一解析 GeoIP 特征并复用，杜绝重复外部网络探测
     let geo = resolve_geo_profile(&effective_acc);
-    let profile_dir = prepare_profile_dir_with_geo(data_dir, &effective_acc, Some(&geo))?;
+    let profile_dir = prepare_profile_dir_full(data_dir, &effective_acc, Some(&geo), Some(&exe))?;
     if sync_host_passwords {
         sync_browser_password_vault(&profile_dir, &exe);
     } else {
@@ -796,22 +838,7 @@ pub fn launch_account_browser_with_options(
         Some(&geo),
     );
 
-    let fp = generate_fingerprint_config(
-        &effective_acc.id,
-        &effective_acc.account_email,
-        if effective_acc.proxy_url.is_empty() {
-            None
-        } else {
-            Some(&effective_acc.proxy_url)
-        },
-        if effective_acc.proxy_node.is_empty() {
-            None
-        } else {
-            Some(&effective_acc.proxy_node)
-        },
-        effective_acc.node_locked,
-        "",
-    );
+    let fp = build_aligned_fingerprint(&effective_acc, Some(&exe));
 
     let target_url = resolve_target_url(&effective_acc, target_url_override);
 

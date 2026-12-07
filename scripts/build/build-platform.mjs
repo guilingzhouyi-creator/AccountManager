@@ -44,7 +44,6 @@ const RELEASE_PROFILE_NAME = 'release';
 const RELEASE_FLAG = '--release';
 const BIN_FLAG = '--bin';
 const TARGET_FLAG = '--target';
-const NO_DEFAULT_FEATURES_FLAG = '--no-default-features';
 const MAC_ARM64_TARGET = 'aarch64-apple-darwin';
 const MAC_X64_TARGET = 'x86_64-apple-darwin';
 const UNIVERSAL_ARCH_LABEL = 'Universal (x86_64 + arm64)';

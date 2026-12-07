@@ -522,6 +522,44 @@
     }
   }
 
+  function runGenericFlow(force) {
+    const emailInput = findFirstVisible([
+      'input[type="email"]',
+      'input[name="email"]',
+      'input[name="username"]',
+      'input[name="identifier"]',
+      'input[autocomplete="username"]',
+    ]);
+    if (emailInput && AUTH.account && !emailInput.value) {
+      if (force || canRunStep('generic_email', 4500)) {
+        setNativeInputValue(emailInput, AUTH.account);
+        setStatus('⚡ 已填入登录账号');
+        return;
+      }
+    }
+
+    const pwdInput = findFirstVisible([
+      'input[type="password"]',
+      'input[name="password"]',
+      'input[autocomplete="current-password"]',
+    ]);
+    if (pwdInput && AUTH.password && !pwdInput.value) {
+      if (force || canRunStep('generic_pwd', 4500)) {
+        setNativeInputValue(pwdInput, AUTH.password);
+        setStatus('⚡ 已填入登录密码');
+        return;
+      }
+    }
+
+    const secret = getActiveTotpSecret();
+    if (secret && (force || canRunStep('generic_totp', 4500))) {
+      const code = computeTotp(secret, Date.now());
+      if (fillOtpCodeOnPage(code)) {
+        setStatus('⚡ 已填入 2FA 验证码: ' + code);
+      }
+    }
+  }
+
   function runAutoLoginTick(force = false) {
     if (!autoEnabled && !force) return;
     if (force) resetStepCooldowns();
@@ -530,6 +568,8 @@
       runGoogleFlow(force);
     } else if (host.includes('chatgpt.com') || host.includes('openai.com')) {
       runChatGPTFlow(force);
+    } else if (AUTH.account || AUTH.password) {
+      runGenericFlow(force);
     }
   }
 
@@ -878,6 +918,8 @@
   function checkOAuthCallbackPage() {
     const isLoopback = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
     if (!isLoopback) return false;
+    // Never auto-close Account Manager's own gateway or Vite dev server
+    if (location.port === '28888' || location.port === '5173') return false;
 
     const hasCode = location.search.includes('code=') || location.search.includes('state=');
     const hasSuccessText = document.body && (
@@ -888,7 +930,10 @@
       document.body.innerText.includes('关闭')
     );
 
-    if (hasCode || hasSuccessText || location.pathname.includes('callback') || location.pathname.includes('oauth')) {
+    if (
+      hasCode ||
+      (hasSuccessText && !document.querySelector('input[type="password"]'))
+    ) {
       if (document.getElementById('kv-oauth-success-banner')) return true;
 
       const banner = document.createElement('div');

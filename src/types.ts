@@ -140,6 +140,17 @@ export interface SystemProxyInfo {
 }
 
 /**
+ * Resolved GeoIP timezone & language profile matching proxy egress.
+ */
+export interface GeoProfile {
+  timezone: string;
+  lang_code: string;
+  locale: string;
+  languages: string[];
+  accept_languages: string;
+}
+
+/**
  * Comprehensive proxy environment overview spanning controller, ports, and nodes.
  */
 export interface ProxyEnvironment {

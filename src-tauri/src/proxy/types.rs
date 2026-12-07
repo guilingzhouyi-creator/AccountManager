@@ -391,6 +391,26 @@ const KEYWORD_REGION_RULES: &[(&[&str], &str, &str)] = &[
         "🇳🇱 荷兰",
         "NL",
     ),
+    (
+        &["indonesia", "jakarta", "印尼", "印度尼西亚", "雅加达", "id"],
+        "🇮🇩 印尼",
+        "ID",
+    ),
+    (
+        &["italy", "milan", "rome", "意大利", "米兰", "罗马", "it"],
+        "🇮🇹 意大利",
+        "IT",
+    ),
+    (
+        &["spain", "madrid", "barcelona", "西班牙", "马德里", "es"],
+        "🇪🇸 西班牙",
+        "ES",
+    ),
+    (
+        &["switzerland", "zurich", "瑞士", "苏黎世", "ch"],
+        "🇨🇭 瑞士",
+        "CH",
+    ),
 ];
 
 /// 按统一词边界规则推断节点 ISO 国家/地区代码（供 GeoIP 时区与语言映射复用）
