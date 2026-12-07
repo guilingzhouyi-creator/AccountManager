@@ -5,9 +5,11 @@
 //!   - Commanded by `commands::launch_account_browser()` from frontend.
 //!   - Uses `proxy.rs` to detect proxy nodes and inject local proxy bypass rules.
 //!   - Spawns Chromium (Google Chrome / Microsoft Edge / Brave) with dedicated user data dir.
+//!
 //! Responsibilities:
 //!   - Coordinate browser detection, hardware fingerprinting, geolocation, and process launching.
 //!   - Re-export unified browser interface to maintain complete backward compatibility.
+//!
 //! Exit Semantics & Design Rationale:
 //!   - Modularized into submodules (detector, fingerprint, geo, launcher)
 //!     for decoupled maintenance.
@@ -26,4 +28,3 @@ pub use fingerprint::*;
 pub use geo::*;
 pub use launcher::*;
 pub use session::*;
-

@@ -1,0 +1,26 @@
+name: Feature Request
+description: Propose a new capability, browser/proxy integration, or UX improvement
+title: "[Feature]: "
+labels: ["enhancement", "status: needs-triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What workflow bottleneck or missing capability does this address?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe expected UX, CLI/API behavior, and Windows/macOS parity considerations.
+    validations:
+      required: true
+  - type: checkboxes
+    id: offline-safety
+    attributes:
+      label: Offline & Security Alignment
+      options:
+        - label: Preserves zero cloud egress and offline-first `.vault` guarantees
+          required: true

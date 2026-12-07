@@ -84,18 +84,24 @@ async function main() {
   recordStep('前端资源构建编译 (vue-tsc && vite build)', ok3, Date.now() - t3);
 
   // 4. 版本追踪与产物碰撞检测
-  console.log('\n▶ [4/5] 版本号追踪与发布台账核验 (version-tracker)...');
+  console.log('\n▶ [4/6] 版本号追踪与发布台账核验 (version-tracker)...');
   const t4 = Date.now();
   const ok4 = execute('node', ['scripts/build/version-tracker.mjs', 'check']);
   recordStep('版本号追踪与发布台账核验', ok4, Date.now() - t4);
 
-  // 5. 平台切片编译校验
-  let ok5 = true;
+  // 5. 文档契约与双语门面核验
+  console.log('\n▶ [5/6] 双语文档与仓库门面契约核验 (docs:verify)...');
+  const t5 = Date.now();
+  const ok5 = execute('node', ['scripts/qa/docs-verify.mjs']);
+  recordStep('双语文档与门面契约核验 (docs:verify)', ok5, Date.now() - t5);
+
+  // 6. 平台切片编译校验
+  let ok6 = true;
   if (!fast) {
-    console.log('\n▶ [5/5] 平台切片隔离构建核验 (slice-platform)...');
-    const t5 = Date.now();
-    ok5 = execute('node', ['scripts/build/slice-platform.mjs', '--all']);
-    recordStep('平台切片隔离构建核验', ok5, Date.now() - t5);
+    console.log('\n▶ [6/6] 平台切片隔离构建核验 (slice-platform)...');
+    const t6 = Date.now();
+    ok6 = execute('node', ['scripts/build/slice-platform.mjs', '--all']);
+    recordStep('平台切片隔离构建核验', ok6, Date.now() - t6);
   } else {
     recordStep('平台切片隔离构建核验 [快速模式跳过]', true, 0);
   }

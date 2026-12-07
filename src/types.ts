@@ -48,11 +48,6 @@ export interface GoogleAccount {
 }
 
 /**
- * Type alias for account entity domain mapping.
- */
-export type AccountEntity = GoogleAccount;
-
-/**
  * High-level lock and capacity state of the active encrypted vault.
  */
 export interface VaultStatus {

@@ -3,19 +3,21 @@
 //! Architecture Role: Runtime Environment Discovery & System Configuration Probe
 //! Dependencies & Triggers:
 //!   - Interrogates operating system process table, TCP ports, and network registries.
+//!
 //! Responsibilities:
 //!   - Detect active proxy clients (Clash Verge, v2rayN, Sing-box) via process enumeration.
 //!   - Query operating system default proxy configuration (Windows Registry / macOS scutil).
 //!   - Test local loopback TCP port availability for candidate proxy egress endpoints.
+//!
 //! Exit Semantics & Design Rationale:
 //!   - Fails safely returning empty client lists or unproxied configuration on failure.
 //!   - Agent Quick Reference:
 //!     - Primary functions: `sniff_clients()`, `get_system_proxy()`, `is_local_port_open()`
 
+use super::types::{resolve_path_template, DetectedClientInfo, ProxyDatabase, SystemProxyInfo};
 use std::collections::HashSet;
 use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
-use super::types::{resolve_path_template, DetectedClientInfo, ProxyDatabase, SystemProxyInfo};
 
 pub fn is_local_port_open(port: u16, timeout_ms: u64) -> bool {
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
@@ -62,7 +64,11 @@ pub fn get_running_process_names() -> Vec<String> {
 
             if unsafe { Process32FirstW(snapshot, &mut entry) } != 0 {
                 loop {
-                    let len = entry.sz_exe_file.iter().position(|&c| c == 0).unwrap_or(260);
+                    let len = entry
+                        .sz_exe_file
+                        .iter()
+                        .position(|&c| c == 0)
+                        .unwrap_or(260);
                     let name = String::from_utf16_lossy(&entry.sz_exe_file[..len]);
                     if !name.is_empty() {
                         procs.push(name);
@@ -105,10 +111,7 @@ pub fn get_running_process_names() -> Vec<String> {
 
 pub fn sniff_clients(db: &ProxyDatabase) -> Vec<DetectedClientInfo> {
     let running_procs = get_running_process_names();
-    let lower_procs: HashSet<String> = running_procs
-        .iter()
-        .map(|p| p.to_lowercase())
-        .collect();
+    let lower_procs: HashSet<String> = running_procs.iter().map(|p| p.to_lowercase()).collect();
 
     let mut detected = Vec::new();
 
@@ -154,7 +157,14 @@ pub fn sniff_clients(db: &ProxyDatabase) -> Vec<DetectedClientInfo> {
 }
 
 fn get_env_proxy_info() -> Option<SystemProxyInfo> {
-    for var in &["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
+    for var in &[
+        "HTTPS_PROXY",
+        "https_proxy",
+        "HTTP_PROXY",
+        "http_proxy",
+        "ALL_PROXY",
+        "all_proxy",
+    ] {
         if let Ok(val) = std::env::var(var) {
             let trimmed = val.trim();
             if !trimmed.is_empty() {
@@ -180,7 +190,9 @@ pub fn get_system_proxy() -> SystemProxyInfo {
         use winreg::RegKey;
 
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-        if let Ok(settings) = hkcu.open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings") {
+        if let Ok(settings) =
+            hkcu.open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")
+        {
             let enabled: u32 = settings.get_value("ProxyEnable").unwrap_or(0);
             let mut server = String::new();
             if enabled == 1 {
@@ -196,14 +208,17 @@ pub fn get_system_proxy() -> SystemProxyInfo {
                 }
             }
 
-            let pac_url: Option<String> = settings.get_value::<String, _>("AutoConfigURL").ok().and_then(|u| {
-                let trimmed = u.trim();
-                if trimmed.is_empty() {
-                    None
-                } else {
-                    Some(trimmed.to_string())
-                }
-            });
+            let pac_url: Option<String> = settings
+                .get_value::<String, _>("AutoConfigURL")
+                .ok()
+                .and_then(|u| {
+                    let trimmed = u.trim();
+                    if trimmed.is_empty() {
+                        None
+                    } else {
+                        Some(trimmed.to_string())
+                    }
+                });
 
             if !server.is_empty() || pac_url.is_some() {
                 return SystemProxyInfo {
@@ -226,7 +241,9 @@ pub fn get_system_proxy() -> SystemProxyInfo {
 
                 for line in text.lines() {
                     let trimmed = line.trim();
-                    if trimmed.starts_with("HTTPSEnable : 1") || trimmed.starts_with("HTTPEnable : 1") {
+                    if trimmed.starts_with("HTTPSEnable : 1")
+                        || trimmed.starts_with("HTTPEnable : 1")
+                    {
                         enabled = true;
                     }
                     if trimmed.starts_with("HTTPSProxy :") {
@@ -240,7 +257,9 @@ pub fn get_system_proxy() -> SystemProxyInfo {
                         proxy_port = trimmed["HTTPPort :".len()..].trim().to_string();
                     }
                     if trimmed.starts_with("ProxyAutoConfigURLString :") {
-                        let pac = trimmed["ProxyAutoConfigURLString :".len()..].trim().to_string();
+                        let pac = trimmed["ProxyAutoConfigURLString :".len()..]
+                            .trim()
+                            .to_string();
                         if !pac.is_empty() {
                             pac_url = Some(pac);
                         }
@@ -298,7 +317,11 @@ fn parse_port_from_addr_str(raw: &str) -> Option<u16> {
     (port > 0).then_some(port)
 }
 
-pub fn harvest_hints_from_yaml_str(content: &str, client_name: &str, hints: &mut RuntimeProxyHints) {
+pub fn harvest_hints_from_yaml_str(
+    content: &str,
+    client_name: &str,
+    hints: &mut RuntimeProxyHints,
+) {
     for line in content.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
@@ -313,7 +336,9 @@ pub fn harvest_hints_from_yaml_str(content: &str, client_name: &str, hints: &mut
             if let Some(rest) = trimmed.strip_prefix(key) {
                 if let Some(p) = parse_port_from_addr_str(rest) {
                     if !hints.proxy_ports.iter().any(|(ep, _, _)| *ep == p) {
-                        hints.proxy_ports.push((p, scheme, format!("{client_name} {suffix}")));
+                        hints
+                            .proxy_ports
+                            .push((p, scheme, format!("{client_name} {suffix}")));
                     }
                 }
             }
@@ -328,7 +353,11 @@ pub fn harvest_hints_from_yaml_str(content: &str, client_name: &str, hints: &mut
     }
 }
 
-pub fn harvest_hints_from_json_str(content: &str, client_name: &str, hints: &mut RuntimeProxyHints) {
+pub fn harvest_hints_from_json_str(
+    content: &str,
+    client_name: &str,
+    hints: &mut RuntimeProxyHints,
+) {
     let Ok(val) = serde_json::from_str::<serde_json::Value>(content) else {
         return;
     };
@@ -341,15 +370,28 @@ pub fn harvest_hints_from_json_str(content: &str, client_name: &str, hints: &mut
                 .and_then(|p| u16::try_from(p).ok())
                 .filter(|&p| p > 0);
             if let Some(p) = port {
-                let ib_type = ib.get("type").or_else(|| ib.get("protocol")).and_then(|v| v.as_str()).unwrap_or("");
-                let scheme = if ib_type.eq_ignore_ascii_case("socks") { "socks5" } else { "http" };
+                let ib_type = ib
+                    .get("type")
+                    .or_else(|| ib.get("protocol"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let scheme = if ib_type.eq_ignore_ascii_case("socks") {
+                    "socks5"
+                } else {
+                    "http"
+                };
                 if !hints.proxy_ports.iter().any(|(ep, _, _)| *ep == p) {
-                    hints.proxy_ports.push((p, scheme, format!("{client_name} 配置端口")));
+                    hints
+                        .proxy_ports
+                        .push((p, scheme, format!("{client_name} 配置端口")));
                 }
             }
         }
     }
-    if let Some(ctrl) = val.pointer("/experimental/clash_api/external_controller").and_then(|v| v.as_str()) {
+    if let Some(ctrl) = val
+        .pointer("/experimental/clash_api/external_controller")
+        .and_then(|v| v.as_str())
+    {
         if let Some(cp) = parse_port_from_addr_str(ctrl) {
             if !hints.controller_ports.contains(&cp) {
                 hints.controller_ports.push(cp);
@@ -420,8 +462,8 @@ pub fn collect_probe_ports(db: &ProxyDatabase) -> Vec<(u16, &'static str, String
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::types::load_proxy_database;
+    use super::*;
 
     #[test]
     fn test_get_running_process_names() {
@@ -429,10 +471,16 @@ mod tests {
         let procs = get_running_process_names();
         #[cfg(target_os = "windows")]
         {
-            assert!(!procs.is_empty(), "On Windows, running processes should be detected");
+            assert!(
+                !procs.is_empty(),
+                "On Windows, running processes should be detected"
+            );
             let has_system_or_cargo = procs.iter().any(|p| {
                 let low = p.to_lowercase();
-                low.contains("cargo") || low.contains("explorer") || low.contains("system") || low.ends_with(".exe")
+                low.contains("cargo")
+                    || low.contains("explorer")
+                    || low.contains("system")
+                    || low.ends_with(".exe")
             });
             assert!(has_system_or_cargo, "Should detect standard processes");
         }
@@ -441,7 +489,7 @@ mod tests {
     #[test]
     fn test_detect_clients_simulation() {
         let db = load_proxy_database();
-        let sim_procs = vec![
+        let sim_procs = [
             "clash-verge.exe".to_string(),
             "verge-mihomo.exe".to_string(),
             "chrome.exe".to_string(),
@@ -450,13 +498,20 @@ mod tests {
 
         let mut matched_clients = Vec::new();
         for client in &db.clients {
-            let matched: Vec<String> = client.processes.iter().filter(|p| lower_procs.contains(&p.to_lowercase())).cloned().collect();
+            let matched: Vec<String> = client
+                .processes
+                .iter()
+                .filter(|p| lower_procs.contains(&p.to_lowercase()))
+                .cloned()
+                .collect();
             if !matched.is_empty() {
                 matched_clients.push((client.id.clone(), matched));
             }
         }
 
-        assert!(matched_clients.iter().any(|(id, _)| id == "clash-verge-rev"));
+        assert!(matched_clients
+            .iter()
+            .any(|(id, _)| id == "clash-verge-rev"));
     }
 
     #[test]
@@ -479,12 +534,23 @@ external-controller: '127.0.0.1:29090'
         }"#;
         harvest_hints_from_json_str(json, "Sing-box", &mut hints);
 
-        assert!(hints.proxy_ports.iter().any(|(p, s, _)| *p == 18329 && *s == "http"));
-        assert!(hints.proxy_ports.iter().any(|(p, s, _)| *p == 18331 && *s == "socks5"));
-        assert!(hints.proxy_ports.iter().any(|(p, s, _)| *p == 22080 && *s == "http"));
-        assert!(hints.proxy_ports.iter().any(|(p, s, _)| *p == 22081 && *s == "socks5"));
+        assert!(hints
+            .proxy_ports
+            .iter()
+            .any(|(p, s, _)| *p == 18329 && *s == "http"));
+        assert!(hints
+            .proxy_ports
+            .iter()
+            .any(|(p, s, _)| *p == 18331 && *s == "socks5"));
+        assert!(hints
+            .proxy_ports
+            .iter()
+            .any(|(p, s, _)| *p == 22080 && *s == "http"));
+        assert!(hints
+            .proxy_ports
+            .iter()
+            .any(|(p, s, _)| *p == 22081 && *s == "socks5"));
         assert!(hints.controller_ports.contains(&29090));
         assert!(hints.controller_ports.contains(&29097));
     }
 }
-

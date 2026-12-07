@@ -1,0 +1,193 @@
+/**
+ * Module: Agy Studio Shim & OAuth Takeover Composable
+ * File Path: src/composables/useAgyOAuthBridge.ts
+ */
+
+import { ref, onMounted, onUnmounted } from 'vue';
+import type { GoogleAccount } from '../types';
+import { api } from '../api';
+
+export function useAgyOAuthBridge(options: {
+  isUnlocked: () => boolean;
+  getAccounts: () => GoogleAccount[];
+  setAccountAt: (idx: number, updated: GoogleAccount) => void;
+  loadAccounts: () => Promise<void>;
+  showToast: (msg: string) => void;
+}) {
+  const showOAuthModal = ref(false);
+  const oauthLaunchBusy = ref(false);
+  const pendingOAuthUrl = ref<string | null>(null);
+  const agyRunning = ref(false);
+  const showAgyMenu = ref(false);
+
+  let oauthPollTimer: number | null = null;
+  let agyStatusTimer: number | null = null;
+
+  async function checkPendingOAuth() {
+    try {
+      const url = await api.getPendingOAuth();
+      if (url) {
+        if (pendingOAuthUrl.value !== url) {
+          pendingOAuthUrl.value = url;
+          api.logFromFrontend('info', '前端捕获到待处理的 OAuth 认证请求: ' + url, 'App');
+        }
+        if (options.isUnlocked() && !showOAuthModal.value) {
+          showOAuthModal.value = true;
+        }
+      }
+    } catch (err) {
+      console.debug('[OAuth] Pending OAuth poll skipped:', err);
+    }
+  }
+
+  async function refreshAgyStatus() {
+    try {
+      const res = await api.checkAgyStatus();
+      agyRunning.value = Boolean(res.agy_running);
+      if (res.has_pending_oauth && !pendingOAuthUrl.value) {
+        void checkPendingOAuth();
+      }
+    } catch (err) {
+      console.debug('[Agy] Status probe skipped:', err);
+    }
+  }
+
+  async function handleRegisterShim() {
+    try {
+      const msg = await api.registerUrlShim();
+      options.showToast(msg || '已成功激活 Windows 分发器');
+    } catch (err: unknown) {
+      options.showToast(`注册失败: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  async function handleUnregisterShim() {
+    try {
+      const msg = await api.unregisterUrlShim();
+      options.showToast(msg || '已注销 Windows 分发器');
+    } catch (err: unknown) {
+      options.showToast(`注销失败: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  function handleCloseOAuthModal() {
+    showOAuthModal.value = false;
+    api.clearPendingOAuth();
+    pendingOAuthUrl.value = null;
+  }
+
+  async function handleLaunchOAuthFromModal(account: GoogleAccount, url: string) {
+    oauthLaunchBusy.value = true;
+    try {
+      const res = await api.launchBrowser(account, undefined, url);
+      if (!res || !res.ok) {
+        const errMsg = res?.error || '未能启动指纹浏览器';
+        options.showToast(`❌ 启动失败: ${errMsg}`);
+        api.logFromFrontend('error', `启动 OAuth 浏览器失败: ${errMsg}`, 'App');
+        return;
+      }
+      if (res.warning) {
+        options.showToast(res.warning);
+      }
+
+      const updated: GoogleAccount = {
+        ...account,
+        oauth_authorized: true,
+        oauth_authorized_at: Date.now(),
+      };
+      try {
+        await api.updateAccount(updated);
+        const idx = options.getAccounts().findIndex((a) => a.id === account.id);
+        if (idx !== -1) {
+          options.setAccountAt(idx, updated);
+        }
+      } catch (saveErr) {
+        console.warn('持久化账号 OAuth 状态失败', saveErr);
+      }
+
+      options.showToast(`🚀 已为 [${account.account_email}] 启动独立指纹沙箱，并标记 OAuth 授权状态`);
+      showOAuthModal.value = false;
+      api.clearPendingOAuth();
+      pendingOAuthUrl.value = null;
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      options.showToast(`启动失败: ${msg}`);
+      api.logFromFrontend('error', `启动 OAuth 浏览器失败: ${msg}`, 'App');
+    } finally {
+      oauthLaunchBusy.value = false;
+    }
+  }
+
+  async function handleToggleAccountOAuth(account: GoogleAccount) {
+    try {
+      const nextState = !account.oauth_authorized;
+      const updated: GoogleAccount = {
+        ...account,
+        oauth_authorized: nextState,
+        oauth_authorized_at: nextState ? Date.now() : 0,
+      };
+      await api.updateAccount(updated);
+      const idx = options.getAccounts().findIndex((a) => a.id === account.id);
+      if (idx !== -1) {
+        options.setAccountAt(idx, updated);
+      }
+      const name = account.account_name || account.account_email;
+      if (nextState) {
+        options.showToast(`已标记 [${name}] 为「🛡️ 已完成 OAuth 认证」`);
+      } else {
+        options.showToast(`已将 [${name}] 恢复为「⚪ 待认证」`);
+      }
+    } catch (err: unknown) {
+      options.showToast(`更新 OAuth 状态失败: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  onMounted(() => {
+    void checkPendingOAuth();
+    oauthPollTimer = window.setInterval(checkPendingOAuth, 1500);
+    void refreshAgyStatus();
+    agyStatusTimer = window.setInterval(refreshAgyStatus, 3000);
+
+    if (typeof window !== 'undefined' && ('__TAURI_INTERNALS__' in window || '__TAURI__' in window)) {
+      import('@tauri-apps/api/event')
+        .then(({ listen }) => {
+          listen<string>('oauth-request', (event) => {
+            if (event.payload) {
+              pendingOAuthUrl.value = event.payload;
+              if (options.isUnlocked()) {
+                showOAuthModal.value = true;
+              }
+            }
+          });
+          listen<{ profile: string }>('oauth-finished', () => {
+            showOAuthModal.value = false;
+            pendingOAuthUrl.value = null;
+            options.showToast('🎉 Agy Studio OAuth 认证成功完成！指纹沙箱已平稳退出');
+            void options.loadAccounts();
+          });
+        })
+        .catch((err) => {
+          console.debug('[TauriEvent] Event subscription unavailable in web fallback:', err);
+        });
+    }
+  });
+
+  onUnmounted(() => {
+    if (oauthPollTimer !== null) clearInterval(oauthPollTimer);
+    if (agyStatusTimer !== null) clearInterval(agyStatusTimer);
+  });
+
+  return {
+    showOAuthModal,
+    oauthLaunchBusy,
+    pendingOAuthUrl,
+    agyRunning,
+    showAgyMenu,
+    checkPendingOAuth,
+    handleRegisterShim,
+    handleUnregisterShim,
+    handleCloseOAuthModal,
+    handleLaunchOAuthFromModal,
+    handleToggleAccountOAuth,
+  };
+}

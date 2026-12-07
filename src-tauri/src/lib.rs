@@ -4,9 +4,11 @@
 //! Dependencies & Triggers:
 //!   - Root of the `google_account_manager_core` library crate.
 //!   - Consumed by desktop binary (`main.rs`), standalone CLI (`standalone.rs`), and unit tests.
+//!
 //! Responsibilities:
 //!   - Expose unified API surfaces for crypto, vault, proxy, browser, logger, dialog, and versioning.
 //!   - Govern conditional compilation features (`desktop` vs headless core).
+//!
 //! Exit Semantics & Design Rationale:
 //!   - Zero-overhead re-exports; defines crate-level module visibility.
 //!   - Human-Recoverable Operations Protocol:
@@ -14,37 +16,36 @@
 //!   - Agent Quick Reference:
 //!     - Modules: `crypto`, `vault`, `proxy`, `browser`, `dialog`, `logger`, `shim`, `version`, `server`, `window_state`, `paths`
 
-pub mod constants;
-pub mod dialog;
-pub mod logger;
-pub mod paths;
-pub mod shim;
-pub mod window_state;
+pub mod browser;
 #[cfg(feature = "desktop")]
 pub mod commands;
-pub mod browser;
+pub mod constants;
 pub mod crypto;
+pub mod dialog;
+pub mod logger;
 pub mod models;
+pub mod paths;
 pub mod proxy;
 pub mod server;
+pub mod shim;
 pub mod totp;
 pub mod vault;
 pub mod version;
+pub mod window_state;
 
-pub use constants::*;
-pub use dialog::*;
-pub use logger::*;
-pub use paths::*;
-pub use shim::*;
-pub use window_state::*;
+pub use browser::*;
 #[cfg(feature = "desktop")]
 pub use commands::*;
-pub use browser::*;
+pub use constants::*;
 pub use crypto::*;
+pub use dialog::*;
+pub use logger::*;
 pub use models::*;
+pub use paths::*;
 pub use proxy::*;
 pub use server::*;
+pub use shim::*;
 pub use totp::*;
 pub use vault::*;
 pub use version::*;
-
+pub use window_state::*;

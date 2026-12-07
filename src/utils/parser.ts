@@ -85,7 +85,7 @@ export function normalizeDateStr(val: string, defaultYear?: number): string {
   const currentYear = defaultYear || new Date().getFullYear();
 
   // YYYY-MM-DD or YYYY/MM/DD or YYYY.MM.DD
-  const mFull = val.match(/^(\d{4})[-/\.](\d{1,2})[-/\.](\d{1,2})$/);
+  const mFull = val.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
   if (mFull) {
     const y = parseInt(mFull[1], 10);
     const m = parseInt(mFull[2], 10);
@@ -170,7 +170,7 @@ export function computeUsageInfo(
 }
 
 function isLikelyBase32Secret(val: string): boolean {
-  const cleaned = val.replace(/[\s\-]/g, '').toUpperCase();
+  const cleaned = val.replace(/[\s-]/g, '').toUpperCase();
   return cleaned.length >= MIN_BASE32_SECRET_LENGTH && /^[A-Z2-7]+=*$/.test(cleaned);
 }
 
@@ -180,7 +180,7 @@ function isLikelyYear(val: string): boolean {
 
 function isMmddOrDate(val: string): boolean {
   const s = val.trim();
-  if (/^\d{4}[-/\.]\d{1,2}[-/\.]\d{1,2}$/.test(s)) return true;
+  if (/^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$/.test(s)) return true;
   const m = s.match(/^(\d{2})(\d{2})$/);
   if (m) {
     const month = parseInt(m[1], 10);
@@ -224,8 +224,8 @@ function splitTokens(line: string): string[] {
     parts = line.split('\t').map((p) => p.trim());
   } else {
     const collapsed = line.replace(
-      /\b([A-Za-z2-7]{4})(?:[\s\-]+([A-Za-z2-7]{4})){3,}\b/g,
-      (m) => m.replace(/[\s\-]+/g, '').toUpperCase()
+      /\b([A-Za-z2-7]{4})(?:[\s-]+([A-Za-z2-7]{4})){3,}\b/g,
+      (m) => m.replace(/[\s-]+/g, '').toUpperCase()
     );
     parts = collapsed.split(/\s{2,}/).map((p) => p.trim());
   }
@@ -354,7 +354,7 @@ export function parseSingleLine(line: string, _defaultYear?: number): ParsedReco
 function stitchBrokenLines(rawLines: string[]): string[] {
   const stitched: string[] = [];
   for (const ln of rawLines) {
-    const isStandaloneDate = /^[-|]+\s*(\d{4}|\d{4}[-/\.]\d{1,2}[-/\.]\d{1,2})\s*$/.test(ln);
+    const isStandaloneDate = /^[-|]+\s*(\d{4}|\d{4}[-/.]\d{1,2}[-/.]\d{1,2})\s*$/.test(ln);
     const isNew2fa = /^(?:新2FA|new\s*2fa)\s*[-|]+/i.test(ln);
 
     if (isStandaloneDate || isNew2fa) {
@@ -375,14 +375,14 @@ function stitchBrokenLines(rawLines: string[]): string[] {
 
 function tryApplyDateBlock(ln: string, record: ParsedRecord, defaultYear?: number): boolean {
   // 独立停用日期行 (如 '----1029' 或 '|1029')
-  const mDeactOnly = ln.match(/^[-|]+\s*(\d{4}|\d{4}[-/\.]\d{1,2}[-/\.]\d{1,2})$/);
+  const mDeactOnly = ln.match(/^[-|]+\s*(\d{4}|\d{4}[-/.]\d{1,2}[-/.]\d{1,2})$/);
   if (mDeactOnly && isMmddOrDate(mDeactOnly[1])) {
     record.deactivated_date = normalizeDateStr(mDeactOnly[1], defaultYear);
     return true;
   }
 
   // 日期起止行 (如 '1021' 或 '1019----1029' 或 '1019|1029')
-  const mDates = ln.match(/^(\d{4}|\d{4}[-/\.]\d{1,2}[-/\.]\d{1,2})(?:\s*[-|]+\s*(\d{4}|\d{4}[-/\.]\d{1,2}[-/\.]\d{1,2}))?$/);
+  const mDates = ln.match(/^(\d{4}|\d{4}[-/.]\d{1,2}[-/.]\d{1,2})(?:\s*[-|]+\s*(\d{4}|\d{4}[-/.]\d{1,2}[-/.]\d{1,2}))?$/);
   if (mDates && isMmddOrDate(mDates[1])) {
     record.purchase_date = normalizeDateStr(mDates[1], defaultYear);
     if (mDates[2] && isMmddOrDate(mDates[2])) {

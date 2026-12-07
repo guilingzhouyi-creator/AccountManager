@@ -4,23 +4,25 @@
 //! Dependencies & Triggers:
 //!   - Invoked during browser launch and fingerprint synthesis.
 //!   - Queries HTTP proxy endpoint for GeoIP resolution or matches node names.
+//!
 //! Responsibilities:
 //!   - Map proxy node metadata or live egress IP to timezone, locale, and language lists.
 //!   - Provide fallback defaults for unmapped nodes.
+//!
 //! Exit Semantics & Design Rationale:
 //!   - Fails safely to default Asian/Pacific locale (Taipei) upon network timeout.
 //!   - Agent Quick Reference:
 //!     - Primary functions: `infer_geo_from_node()`, `probe_proxy_geo()`, `resolve_geo_profile()`
 
+use crate::log_info;
+use crate::models::AccountEntity;
+use crate::proxy::infer_country_code_from_node;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use serde::{Deserialize, Serialize};
-use crate::models::AccountEntity;
-use crate::proxy::infer_country_code_from_node;
-use crate::log_info;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GeoProfile {
@@ -181,10 +183,22 @@ fn parse_proxy_endpoint(proxy_url: &str) -> Option<(ProxyScheme, String, u16)> {
     (!host.is_empty() && port > 0).then_some((scheme, host, port))
 }
 
-fn fetch_json_via_http_proxy(addr: &SocketAddr, url: &str, host: &str) -> Option<serde_json::Value> {
-    let mut stream = TcpStream::connect_timeout(addr, Duration::from_millis(800)).ok()?;
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(1200)));
-    let _ = stream.set_write_timeout(Some(Duration::from_millis(800)));
+fn fetch_json_via_http_proxy(
+    addr: &SocketAddr,
+    url: &str,
+    host: &str,
+) -> Option<serde_json::Value> {
+    let mut stream = TcpStream::connect_timeout(
+        addr,
+        Duration::from_millis(crate::constants::DEFAULT_TCP_CONNECT_TIMEOUT_MS),
+    )
+    .ok()?;
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(
+        crate::constants::DEFAULT_TCP_READ_TIMEOUT_MS,
+    )));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(
+        crate::constants::DEFAULT_TCP_WRITE_TIMEOUT_MS,
+    )));
 
     let req = format!(
         "GET {url} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: curl/8.0\r\nConnection: close\r\n\r\n"
@@ -206,9 +220,17 @@ fn fetch_json_via_socks5_proxy(
     if host.len() > 250 {
         return None;
     }
-    let mut stream = TcpStream::connect_timeout(addr, Duration::from_millis(800)).ok()?;
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(1200)));
-    let _ = stream.set_write_timeout(Some(Duration::from_millis(800)));
+    let mut stream = TcpStream::connect_timeout(
+        addr,
+        Duration::from_millis(crate::constants::DEFAULT_TCP_CONNECT_TIMEOUT_MS),
+    )
+    .ok()?;
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(
+        crate::constants::DEFAULT_TCP_READ_TIMEOUT_MS,
+    )));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(
+        crate::constants::DEFAULT_TCP_WRITE_TIMEOUT_MS,
+    )));
 
     // RFC 1928 Greeting: VER=5, NMETHODS=1, NO AUTH=0
     stream.write_all(&[0x05, 0x01, 0x00]).ok()?;
@@ -308,7 +330,10 @@ pub fn probe_proxy_geo(proxy_url: &str) -> Option<GeoProfile> {
         }
         let timezone = v
             .get("timezone")
-            .and_then(|tz| tz.as_str().or_else(|| tz.get("id").and_then(|id| id.as_str())))
+            .and_then(|tz| {
+                tz.as_str()
+                    .or_else(|| tz.get("id").and_then(|id| id.as_str()))
+            })
             .unwrap_or("");
         let query_ip = v
             .get("query")
@@ -348,7 +373,9 @@ pub fn resolve_geo_profile(account: &AccountEntity) -> GeoProfile {
             return profile;
         }
     }
-    crate::log_debug!("[BROWSER] 代理节点名称与 GeoIP 均未解析出地域，使用默认区域配置 TW (Asia/Taipei)");
+    crate::log_debug!(
+        "[BROWSER] 代理节点名称与 GeoIP 均未解析出地域，使用默认区域配置 TW (Asia/Taipei)"
+    );
     geo_profile_for_country("TW", None)
 }
 
@@ -358,13 +385,34 @@ mod tests {
 
     #[test]
     fn test_infer_geo_from_node() {
-        assert_eq!(infer_geo_from_node("HK-01").unwrap().timezone, "Asia/Hong_Kong");
-        assert_eq!(infer_geo_from_node("日本东京-02").unwrap().timezone, "Asia/Tokyo");
-        assert_eq!(infer_geo_from_node("新加坡专线").unwrap().timezone, "Asia/Singapore");
-        assert_eq!(infer_geo_from_node("台湾-01").unwrap().timezone, "Asia/Taipei");
-        assert_eq!(infer_geo_from_node("英国伦敦").unwrap().timezone, "Europe/London");
-        assert_eq!(infer_geo_from_node("US-SiliconValley").unwrap().timezone, "America/Los_Angeles");
-        assert_eq!(infer_geo_from_node("Frankfurt-DE-01").unwrap().timezone, "Europe/Berlin");
+        assert_eq!(
+            infer_geo_from_node("HK-01").unwrap().timezone,
+            "Asia/Hong_Kong"
+        );
+        assert_eq!(
+            infer_geo_from_node("日本东京-02").unwrap().timezone,
+            "Asia/Tokyo"
+        );
+        assert_eq!(
+            infer_geo_from_node("新加坡专线").unwrap().timezone,
+            "Asia/Singapore"
+        );
+        assert_eq!(
+            infer_geo_from_node("台湾-01").unwrap().timezone,
+            "Asia/Taipei"
+        );
+        assert_eq!(
+            infer_geo_from_node("英国伦敦").unwrap().timezone,
+            "Europe/London"
+        );
+        assert_eq!(
+            infer_geo_from_node("US-SiliconValley").unwrap().timezone,
+            "America/Los_Angeles"
+        );
+        assert_eq!(
+            infer_geo_from_node("Frankfurt-DE-01").unwrap().timezone,
+            "Europe/Berlin"
+        );
         assert_eq!(infer_geo_from_node("lisa-vision"), None);
         assert_eq!(infer_geo_from_node("plus-premium"), None);
         assert_eq!(infer_geo_from_node(""), None);

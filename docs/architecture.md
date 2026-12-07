@@ -1,0 +1,48 @@
+# System Architecture
+
+> [English](architecture.md) · [简体中文](architecture.zh-CN.md) · [Docs Hub](README.md)
+
+`Google Account Manager` pairs a reactive **Vue 3 + TypeScript** frontend with a modular **Rust** backend compiled into two complementary binaries:
+
+1. **`GoogleAccountManager-w` / `GoogleAccountManager-m`** (`default = ["desktop"]`): Tauri 2.1 WebView desktop shell with native IPC, Win32/macOS window-state persistence, and single-instance mutex locking.
+2. **`Google-Account-Manager-w` / `Google-Account-Manager-m`** (`--no-default-features`): Standalone self-extracting bootstrapper (`src-tauri/src/bin/standalone.rs`) embedding compressed release payloads (`GAM_CORE_EXE_PATH`, `GAM_WEBVIEW2_LOADER_PATH`) with fast `--version` response.
+
+---
+
+## 1. Dual-Engine Frontend Communication (`src/api.ts`)
+
+```mermaid
+sequenceDiagram
+    participant Vue as Vue 3 Components / Composables
+    participant API as src/api.ts (Dual Engine)
+    participant Tauri as Tauri Native IPC (commands.rs)
+    participant HTTP as Loopback HTTP Gateway (127.0.0.1:28888)
+
+    Vue->>API: invoke action (vault / accounts / browser / logs)
+    alt Running inside Tauri WebView
+        API->>Tauri: @tauri-apps/api/core::invoke()
+        Tauri-->>API: JSON Result<T, String>
+    else Fallback to external browser / standalone HTTP
+        API->>HTTP: fetch + Authorization: Bearer <token>
+        HTTP-->>API: JSON response (Origin checked)
+    end
+```
+
+- **Frontend Modularity (`src/`)**:
+  - `src/App.vue`: Main workspace layout and modal orchestration.
+  - `src/composables/`: Reusable reactive state engines (`useVaultSettings`, `useAccountSelection`, `useAgyOAuthBridge`).
+  - `src/utils/`: Deterministic pure helpers (`parser`, `mask`, `sort`, `selection`, `popover`, `path`, `group-helper`, `group-color`, `clipboard`).
+  - `src/assets/cdp/`: Isolated Chrome extension scripts (`inject.js`, `autologin.js`).
+
+---
+
+## 2. Rust Core Subsystems (`src-tauri/src/`)
+
+| Subsystem | Files | Responsibilities |
+| :--- | :--- | :--- |
+| **Vault & Crypto** | `crypto.rs`, `vault.rs`, `totp.rs`, `models.rs` | `GACV` encrypted file IO, `Argon2id` + `AES-256-GCM`, schema migration (`V1 -> V2`), RFC 6238 TOTP |
+| **Paths & OS Integration** | `paths.rs`, `dialog.rs`, `window_state.rs`, `shim.rs` | `~/.google_account_manager/` path hierarchy, native file pickers, geometry restoration, Agy URL protocol shim |
+| **Browser Isolation** | `browser/{mod,detector,fingerprint,geo,launcher,session}.rs` | Chromium binary discovery, deterministic fingerprint/geo profiles, extension mounting, PID session tracking |
+| **Proxy Orchestrator** | `proxy/{mod,types,discovery,controller,parser,allocator}.rs` | Process/port sniffing (`proxy_db.json`), Clash/Mihomo HTTP/NamedPipe/UnixSocket controller switching |
+| **Logging & Diagnostics** | `logger/{mod,sanitizer,rotation,diagnostics}.rs` | Dual-sink `app.log` + `events.jsonl`, log coalescing, `.gz` rotation, `gam-agent-diagnostics/v1` export |
+| **IPC & Gateway** | `commands.rs`, `server.rs`, `main.rs`, `constants.rs`, `version.rs` | Tauri IPC commands, Bearer-protected loopback HTTP server, CLI `--oauth-proxy` / `--version` dispatch |

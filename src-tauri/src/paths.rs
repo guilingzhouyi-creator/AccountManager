@@ -4,10 +4,12 @@
 //! Dependencies & Triggers:
 //!   - Consumed across all subsystems (dialog, logger, shim, proxy, browser, server, window_state).
 //!   - Cross-platform resolution of user data, logs, database files, and locks.
+//!
 //! Responsibilities:
 //!   - Provide single source of truth for `~/.google_account_manager/` and its subdirectories.
 //!   - Standardize path normalization (slashes, relative resolution, extension enforcement).
 //!   - Implement high-performance natural alphanumeric collation for file names.
+//!
 //! Exit Semantics & Design Rationale:
 //!   - Guarantees directory creation when resolving standard data directories.
 //!   - Human-Recoverable Operations Protocol:
@@ -206,7 +208,8 @@ pub fn natural_sort_cmp(a: &str, b: &str) -> Ordering {
 pub fn sort_vault_metadata_list(files: &mut [crate::dialog::VaultFileMetadata]) {
     files.sort_by(|a, b| {
         // 1. 存在性比较：存在的排在前面
-        b.exists.cmp(&a.exists)
+        b.exists
+            .cmp(&a.exists)
             // 2. 修改时间倒序比较
             .then_with(|| match (&b.modified_at, &a.modified_at) {
                 (Some(mb), Some(ma)) => mb.cmp(ma),
@@ -254,10 +257,22 @@ mod tests {
 
     #[test]
     fn test_natural_sort_cmp_numbers() {
-        assert_eq!(natural_sort_cmp("accounts2.vault", "accounts10.vault"), Ordering::Less);
-        assert_eq!(natural_sort_cmp("accounts10.vault", "accounts2.vault"), Ordering::Greater);
-        assert_eq!(natural_sort_cmp("accounts.vault", "accounts.vault"), Ordering::Equal);
-        assert_eq!(natural_sort_cmp("accounts1.vault", "accounts2.vault"), Ordering::Less);
+        assert_eq!(
+            natural_sort_cmp("accounts2.vault", "accounts10.vault"),
+            Ordering::Less
+        );
+        assert_eq!(
+            natural_sort_cmp("accounts10.vault", "accounts2.vault"),
+            Ordering::Greater
+        );
+        assert_eq!(
+            natural_sort_cmp("accounts.vault", "accounts.vault"),
+            Ordering::Equal
+        );
+        assert_eq!(
+            natural_sort_cmp("accounts1.vault", "accounts2.vault"),
+            Ordering::Less
+        );
     }
 
     #[test]

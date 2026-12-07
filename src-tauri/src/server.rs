@@ -4,10 +4,12 @@
 //! Dependencies & Triggers:
 //!   - Spawns background thread listening on loopback TCP port (default 18923).
 //!   - Triggered when CLI `--oauth-proxy` forwards captured URLs from the browser shim.
+//!
 //! Responsibilities:
 //!   - Serve loopback HTTP endpoints (`/oauth/request`, `/oauth/pending`, `/status`).
 //!   - Coordinate pending OAuth redirect URLs between CLI instances and GUI windows.
 //!   - Provide non-blocking shutdown and graceful connection draining.
+//!
 //! Exit Semantics & Design Rationale:
 //!   - Bind error handling: If port 18923 is occupied, probes alternative ports or connects to existing server.
 //!   - Human-Recoverable Operations Protocol:
@@ -16,6 +18,7 @@
 //!     - Start server: `start_background_server()`
 //!     - OAuth state: `set_pending_oauth_url()`, `get_pending_oauth_url()`
 
+use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -23,7 +26,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
-use serde::{Deserialize, Serialize};
 
 use crate::models::GoogleAccount;
 use crate::totp::get_current_totp;
@@ -119,6 +121,7 @@ pub fn is_bearer_token_valid(auth_header: Option<&str>, expected_token: &str) ->
 }
 
 thread_local! {
+    #[allow(clippy::missing_const_for_thread_local)]
     static CURRENT_TRUSTED_ORIGIN: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
@@ -171,7 +174,7 @@ pub fn is_trusted_origin(origin: &str) -> bool {
         return after_bracket.is_empty()
             || after_bracket
                 .strip_prefix(':')
-                .map_or(false, |p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()));
+                .is_some_and(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()));
     }
 
     let host = if let Some((h, port)) = rest.split_once(':') {
@@ -246,7 +249,9 @@ pub fn notify_oauth_request(url: &str) {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
                 let should_be_maximized = window.is_maximized().unwrap_or(false)
-                    || crate::window_state::load_window_state().map(|s| s.is_maximized).unwrap_or(true);
+                    || crate::window_state::load_window_state()
+                        .map(|s| s.is_maximized)
+                        .unwrap_or(true);
                 if window.is_minimized().unwrap_or(false) {
                     let _ = window.unminimize();
                 }
@@ -263,7 +268,11 @@ pub fn get_default_vault_file_path() -> PathBuf {
     crate::paths::get_default_vault_path_buf()
 }
 
-pub fn start_http_server(vault: SharedVault, port: u16, static_dir: Option<PathBuf>) -> Result<(), String> {
+pub fn start_http_server(
+    vault: SharedVault,
+    port: u16,
+    static_dir: Option<PathBuf>,
+) -> Result<(), String> {
     let mut candidate_ports = vec![port];
     if port == 28888 {
         for p in 28889..=28898 {
@@ -303,21 +312,19 @@ pub fn start_http_server(vault: SharedVault, port: u16, static_dir: Option<PathB
     let dist_dir = static_dir.or_else(find_dist_dir);
 
     thread::spawn(move || {
-        for stream in listener.incoming() {
-            if let Ok(mut stream) = stream {
-                let prev = ACTIVE_HTTP_CONNS.fetch_add(1, Ordering::AcqRel);
-                if prev >= MAX_CONCURRENT_HTTP_CONNS {
-                    ACTIVE_HTTP_CONNS.fetch_sub(1, Ordering::AcqRel);
-                    send_error_response(&mut stream, 503, "Too many concurrent local connections");
-                    continue;
-                }
-                let v = Arc::clone(&vault);
-                let d = dist_dir.clone();
-                thread::spawn(move || {
-                    let _conn_guard = ActiveConnGuard;
-                    handle_client(stream, v, d.as_deref());
-                });
+        for mut stream in listener.incoming().flatten() {
+            let prev = ACTIVE_HTTP_CONNS.fetch_add(1, Ordering::AcqRel);
+            if prev >= MAX_CONCURRENT_HTTP_CONNS {
+                ACTIVE_HTTP_CONNS.fetch_sub(1, Ordering::AcqRel);
+                send_error_response(&mut stream, 503, "Too many concurrent local connections");
+                continue;
             }
+            let v = Arc::clone(&vault);
+            let d = dist_dir.clone();
+            thread::spawn(move || {
+                let _conn_guard = ActiveConnGuard;
+                handle_client(stream, v, d.as_deref());
+            });
         }
     });
 
@@ -415,7 +422,11 @@ fn handle_client(mut stream: TcpStream, vault: SharedVault, dist_dir: Option<&Pa
 
     if let Some(ref origin) = origin_header {
         if !is_trusted_origin(origin) {
-            log_warn!("[SERVER] 已拦截来自未授权跨域源的本地接口访问: origin={}, path={}", origin, url_path);
+            log_warn!(
+                "[SERVER] 已拦截来自未授权跨域源的本地接口访问: origin={}, path={}",
+                origin,
+                url_path
+            );
             send_error_response(&mut stream, 403, "Untrusted cross-origin request rejected");
             return;
         }
@@ -434,8 +445,15 @@ fn handle_client(mut stream: TcpStream, vault: SharedVault, dist_dir: Option<&Pa
     if url_path.starts_with("/api/") {
         let expected = get_or_init_gateway_token();
         if !is_bearer_token_valid(auth_header.as_deref(), expected) {
-            log_warn!("[SERVER] 拦截未携带有效会话 Bearer Token 的本地接口调用: path={}", url_path);
-            send_error_response(&mut stream, 401, "Missing or invalid local gateway authorization token");
+            log_warn!(
+                "[SERVER] 拦截未携带有效会话 Bearer Token 的本地接口调用: path={}",
+                url_path
+            );
+            send_error_response(
+                &mut stream,
+                401,
+                "Missing or invalid local gateway authorization token",
+            );
             return;
         }
     }
@@ -471,11 +489,15 @@ fn handle_client(mut stream: TcpStream, vault: SharedVault, dist_dir: Option<&Pa
     if let Some(dir) = dist_dir {
         serve_static_file(&mut stream, url_path, dir);
     } else {
-        send_json_response(&mut stream, 200, &serde_json::json!({
-            "service": "Google & ChatGPT Account Manager Native Backend",
-            "status": "running",
-            "api_prefix": "/api"
-        }));
+        send_json_response(
+            &mut stream,
+            200,
+            &serde_json::json!({
+                "service": "Google & ChatGPT Account Manager Native Backend",
+                "status": "running",
+                "api_prefix": "/api"
+            }),
+        );
     }
 }
 
@@ -509,7 +531,9 @@ fn handle_api_request(
 ) {
     match path {
         "/api/get_vault_status" => {
-            let Some(mgr) = lock_vault_or_500(stream, &vault) else { return; };
+            let Some(mgr) = lock_vault_or_500(stream, &vault) else {
+                return;
+            };
             send_json_response(stream, 200, &mgr.get_status());
         }
         "/api/get_default_vault_path" => {
@@ -552,7 +576,9 @@ fn handle_api_request(
             let p_str = val.get("path").and_then(|v| v.as_str()).unwrap_or("");
             let pwd = val.get("password").and_then(|v| v.as_str()).unwrap_or("");
             let p = crate::dialog::resolve_vault_path(p_str);
-            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
+            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else {
+                return;
+            };
             match mgr.create_vault(&p, pwd) {
                 Ok(()) => send_json_response(stream, 200, &mgr.get_status()),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -563,14 +589,18 @@ fn handle_api_request(
             let p_str = val.get("path").and_then(|v| v.as_str()).unwrap_or("");
             let pwd = val.get("password").and_then(|v| v.as_str()).unwrap_or("");
             let p = crate::dialog::resolve_vault_path(p_str);
-            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
+            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else {
+                return;
+            };
             match mgr.unlock_vault(&p, pwd) {
                 Ok(_) => send_json_response(stream, 200, &mgr.get_status()),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
             }
         }
         "/api/lock_vault" => {
-            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
+            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else {
+                return;
+            };
             mgr.lock_vault();
             crate::browser::scrub_inactive_profile_credentials(&crate::paths::get_app_home_dir());
             send_json_response(stream, 200, &mgr.get_status());
@@ -587,14 +617,18 @@ fn handle_api_request(
                 .or_else(|| val.get("new_password"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
+            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else {
+                return;
+            };
             match mgr.change_master_password(current_pwd, new_pwd) {
                 Ok(()) => send_json_response(stream, 200, &serde_json::json!({ "ok": true })),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
             }
         }
         "/api/list_accounts" => {
-            let Some(mgr) = lock_vault_or_500(stream, &vault) else { return; };
+            let Some(mgr) = lock_vault_or_500(stream, &vault) else {
+                return;
+            };
             match mgr.list_accounts() {
                 Ok(accs) => send_json_response(stream, 200, &accs),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -605,7 +639,9 @@ fn handle_api_request(
             let acc_val = val.get("account").unwrap_or(&val);
             match serde_json::from_value::<GoogleAccount>(acc_val.clone()) {
                 Ok(acc) => {
-                    let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
+                    let Some(mut mgr) = lock_vault_or_500(stream, &vault) else {
+                        return;
+                    };
                     match mgr.create_account(acc) {
                         Ok(saved) => send_json_response(stream, 200, &saved),
                         Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -619,7 +655,9 @@ fn handle_api_request(
             let acc_val = val.get("account").unwrap_or(&val);
             match serde_json::from_value::<GoogleAccount>(acc_val.clone()) {
                 Ok(acc) => {
-                    let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
+                    let Some(mut mgr) = lock_vault_or_500(stream, &vault) else {
+                        return;
+                    };
                     match mgr.update_account(acc) {
                         Ok(saved) => send_json_response(stream, 200, &saved),
                         Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -631,7 +669,9 @@ fn handle_api_request(
         "/api/delete_account" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let id = val.get("id").and_then(|v| v.as_str()).unwrap_or("");
-            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
+            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else {
+                return;
+            };
             match mgr.delete_account(id) {
                 Ok(()) => send_json_response(stream, 200, &serde_json::json!({ "ok": true })),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -642,7 +682,9 @@ fn handle_api_request(
             let records_val = val.get("records").unwrap_or(&val);
             match serde_json::from_value::<Vec<GoogleAccount>>(records_val.clone()) {
                 Ok(records) => {
-                    let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
+                    let Some(mut mgr) = lock_vault_or_500(stream, &vault) else {
+                        return;
+                    };
                     match mgr.batch_import_accounts(records) {
                         Ok(count) => send_json_response(stream, 200, &count),
                         Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -656,7 +698,9 @@ fn handle_api_request(
             let accounts_val = val.get("accounts").unwrap_or(&val);
             match serde_json::from_value::<Vec<GoogleAccount>>(accounts_val.clone()) {
                 Ok(records) => {
-                    let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
+                    let Some(mut mgr) = lock_vault_or_500(stream, &vault) else {
+                        return;
+                    };
                     match mgr.batch_update_accounts(records) {
                         Ok(count) => send_json_response(stream, 200, &count),
                         Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -667,12 +711,15 @@ fn handle_api_request(
         }
         "/api/batch_set_account_group" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
-            let ids: Vec<String> = val.get("account_ids")
+            let ids: Vec<String> = val
+                .get("account_ids")
                 .or_else(|| val.get("accountIds"))
                 .and_then(|v| serde_json::from_value(v.clone()).ok())
                 .unwrap_or_default();
             let group = val.get("group").and_then(|v| v.as_str()).unwrap_or("");
-            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
+            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else {
+                return;
+            };
             match mgr.batch_set_account_group(&ids, group) {
                 Ok(count) => send_json_response(stream, 200, &count),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -680,15 +727,19 @@ fn handle_api_request(
         }
         "/api/rename_account_group" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
-            let old_group = val.get("old_group")
+            let old_group = val
+                .get("old_group")
                 .or_else(|| val.get("oldGroup"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            let new_group = val.get("new_group")
+            let new_group = val
+                .get("new_group")
                 .or_else(|| val.get("newGroup"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
+            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else {
+                return;
+            };
             match mgr.rename_account_group(old_group, new_group) {
                 Ok(count) => send_json_response(stream, 200, &count),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -697,7 +748,9 @@ fn handle_api_request(
         "/api/delete_account_group" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let group = val.get("group").and_then(|v| v.as_str()).unwrap_or("");
-            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
+            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else {
+                return;
+            };
             match mgr.delete_account_group(group) {
                 Ok(count) => send_json_response(stream, 200, &count),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -706,14 +759,18 @@ fn handle_api_request(
         "/api/create_group" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let group = val.get("group").and_then(|v| v.as_str()).unwrap_or("");
-            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
+            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else {
+                return;
+            };
             match mgr.create_group(group) {
                 Ok(groups) => send_json_response(stream, 200, &groups),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
             }
         }
         "/api/list_groups" => {
-            let Some(mgr) = lock_vault_or_500(stream, &vault) else { return; };
+            let Some(mgr) = lock_vault_or_500(stream, &vault) else {
+                return;
+            };
             match mgr.list_groups() {
                 Ok(groups) => send_json_response(stream, 200, &groups),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -726,14 +783,18 @@ fn handle_api_request(
                 .or_else(|| val.get("account_type"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            let Some(mgr) = lock_vault_or_500(stream, &vault) else { return; };
+            let Some(mgr) = lock_vault_or_500(stream, &vault) else {
+                return;
+            };
             match mgr.export_accounts_text(acc_type) {
                 Ok(text) => send_json_response(stream, 200, &text),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
             }
         }
         "/api/export_accounts_json" => {
-            let Some(mgr) = lock_vault_or_500(stream, &vault) else { return; };
+            let Some(mgr) = lock_vault_or_500(stream, &vault) else {
+                return;
+            };
             match mgr.export_accounts_json() {
                 Ok(text) => send_json_response(stream, 200, &text),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -746,7 +807,9 @@ fn handle_api_request(
                 .or_else(|| val.get("json_content"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
+            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else {
+                return;
+            };
             match mgr.import_accounts_json(text) {
                 Ok(count) => send_json_response(stream, 200, &count),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -775,7 +838,12 @@ fn handle_api_request(
                     let dir = data_dir
                         .map(PathBuf::from)
                         .unwrap_or_else(crate::paths::get_app_home_dir);
-                    match crate::browser::launch_account_browser_with_options(&acc, &dir, target_url, sync_host_passwords) {
+                    match crate::browser::launch_account_browser_with_options(
+                        &acc,
+                        &dir,
+                        target_url,
+                        sync_host_passwords,
+                    ) {
                         Ok(res) => send_json_response(stream, 200, &res),
                         Err(e) => send_error_response(stream, 400, &e),
                     }
@@ -802,8 +870,14 @@ fn handle_api_request(
         }
         "/api/browser_oauth_finished" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
-            let profile = val.get("profile").and_then(|v| v.as_str()).unwrap_or("unknown");
-            log_info!("[OAUTH] 指纹浏览器完成 Agy Studio 认证, profile={}", profile);
+            let profile = val
+                .get("profile")
+                .and_then(|v| v.as_str())
+                .unwrap_or("unknown");
+            log_info!(
+                "[OAUTH] 指纹浏览器完成 Agy Studio 认证, profile={}",
+                profile
+            );
             clear_pending_oauth_url();
             #[cfg(feature = "desktop")]
             {
@@ -812,38 +886,53 @@ fn handle_api_request(
                     let _ = app.emit("oauth-finished", serde_json::json!({ "profile": profile }));
                 }
             }
-            send_json_response(stream, 200, &serde_json::json!({ "ok": true, "profile": profile }));
+            send_json_response(
+                stream,
+                200,
+                &serde_json::json!({ "ok": true, "profile": profile }),
+            );
         }
         "/api/check_agy_status" => {
             let is_running = crate::shim::is_agy_studio_running();
-            send_json_response(stream, 200, &serde_json::json!({
-                "agy_running": is_running,
-                "backend_port": 28888,
-                "has_pending_oauth": crate::server::get_pending_oauth_url().is_some()
-            }));
+            send_json_response(
+                stream,
+                200,
+                &serde_json::json!({
+                    "agy_running": is_running,
+                    "backend_port": 28888,
+                    "has_pending_oauth": crate::server::get_pending_oauth_url().is_some()
+                }),
+            );
         }
         "/api/get_app_version_info" | "/api/version" => {
             let info = crate::version::get_version_info();
-            send_json_response(stream, 200, &serde_json::to_value(&info).unwrap_or_default());
+            send_json_response(
+                stream,
+                200,
+                &serde_json::to_value(&info).unwrap_or_default(),
+            );
         }
-        "/api/register_url_shim" => {
-            match crate::shim::backup_and_set_as_default_browser() {
-                Ok(msg) => send_json_response(stream, 200, &msg),
-                Err(e) => send_error_response(stream, 500, &e),
-            }
-        }
-        "/api/unregister_url_shim" => {
-            match crate::shim::restore_default_browser() {
-                Ok(msg) => send_json_response(stream, 200, &msg),
-                Err(e) => send_error_response(stream, 500, &e),
-            }
-        }
+        "/api/register_url_shim" => match crate::shim::backup_and_set_as_default_browser() {
+            Ok(msg) => send_json_response(stream, 200, &msg),
+            Err(e) => send_error_response(stream, 500, &e),
+        },
+        "/api/unregister_url_shim" => match crate::shim::restore_default_browser() {
+            Ok(msg) => send_json_response(stream, 200, &msg),
+            Err(e) => send_error_response(stream, 500, &e),
+        },
         "/api/log" | "/api/log_from_frontend" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let level_str = val.get("level").and_then(|v| v.as_str()).unwrap_or("info");
             let msg = val.get("message").and_then(|v| v.as_str()).unwrap_or("");
-            let ctx = val.get("context").and_then(|v| v.as_str()).unwrap_or("frontend");
-            let full_msg = if ctx.is_empty() { msg.to_string() } else { format!("[{ctx}] {msg}") };
+            let ctx = val
+                .get("context")
+                .and_then(|v| v.as_str())
+                .unwrap_or("frontend");
+            let full_msg = if ctx.is_empty() {
+                msg.to_string()
+            } else {
+                format!("[{ctx}] {msg}")
+            };
             match level_str.to_lowercase().as_str() {
                 "error" => log_error!("[FE] {}", full_msg),
                 "warn" => log_warn!("[FE] {}", full_msg),
@@ -880,7 +969,9 @@ fn handle_api_request(
             let p_url = json_opt_str(&val, &["proxyUrl", "proxy_url"]).unwrap_or("");
             let p_node = json_opt_str(&val, &["proxyNode", "proxy_node"]).unwrap_or("");
             let locked = val.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
-            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
+            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else {
+                return;
+            };
             match mgr.bind_account_proxy_node(id, p_url, p_node, locked) {
                 Ok(acc) => {
                     if !p_node.trim().is_empty() {
@@ -895,7 +986,9 @@ fn handle_api_request(
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let id = json_opt_str(&val, &["accountId", "account_id"]).unwrap_or("");
             let locked = val.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
-            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
+            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else {
+                return;
+            };
             match mgr.set_account_node_lock(id, locked) {
                 Ok(acc) => send_json_response(stream, 200, &acc),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -913,28 +1006,22 @@ fn handle_api_request(
             let logs = crate::logger::read_recent_logs(lines);
             send_json_response(stream, 200, &logs);
         }
-        "/api/clear_logs" => {
-            match crate::logger::clear_all_logs() {
-                Ok(()) => send_json_response(stream, 200, &serde_json::json!({ "ok": true })),
-                Err(e) => send_error_response(stream, 500, &e),
-            }
-        }
-        "/api/open_logs_dir" => {
-            match crate::logger::open_log_directory() {
-                Ok(()) => send_json_response(stream, 200, &serde_json::json!({ "ok": true })),
-                Err(e) => send_error_response(stream, 500, &e),
-            }
-        }
+        "/api/clear_logs" => match crate::logger::clear_all_logs() {
+            Ok(()) => send_json_response(stream, 200, &serde_json::json!({ "ok": true })),
+            Err(e) => send_error_response(stream, 500, &e),
+        },
+        "/api/open_logs_dir" => match crate::logger::open_log_directory() {
+            Ok(()) => send_json_response(stream, 200, &serde_json::json!({ "ok": true })),
+            Err(e) => send_error_response(stream, 500, &e),
+        },
         "/api/get_log_stats" => {
             let stats = crate::logger::get_log_stats_snapshot();
             send_json_response(stream, 200, &stats);
         }
-        "/api/maintain_logs" => {
-            match crate::logger::run_log_maintenance() {
-                Ok(report) => send_json_response(stream, 200, &report),
-                Err(e) => send_error_response(stream, 500, &e),
-            }
-        }
+        "/api/maintain_logs" => match crate::logger::run_log_maintenance() {
+            Ok(report) => send_json_response(stream, 200, &report),
+            Err(e) => send_error_response(stream, 500, &e),
+        },
         "/api/export_diagnostic_report" => {
             let report = crate::logger::generate_diagnostic_report();
             send_json_response(stream, 200, &report);
@@ -951,12 +1038,10 @@ fn handle_api_request(
             let crash = crate::logger::read_crash_log();
             send_json_response(stream, 200, &crash);
         }
-        "/api/clear_crash_log" => {
-            match crate::logger::remove_crash_log_file() {
-                Ok(()) => send_json_response(stream, 200, &serde_json::json!({ "ok": true })),
-                Err(e) => send_error_response(stream, 500, &e),
-            }
-        }
+        "/api/clear_crash_log" => match crate::logger::remove_crash_log_file() {
+            Ok(()) => send_json_response(stream, 200, &serde_json::json!({ "ok": true })),
+            Err(e) => send_error_response(stream, 500, &e),
+        },
         "/api/get_log_level" => {
             let lvl = crate::logger::get_min_log_level().to_level_name();
             send_json_response(stream, 200, &lvl);
@@ -964,7 +1049,7 @@ fn handle_api_request(
         "/api/set_log_level" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             if let Some(lvl_str) = val.get("level").and_then(|v| v.as_str()) {
-                let lvl = crate::logger::LogLevel::from_str(lvl_str);
+                let lvl = crate::logger::LogLevel::parse(lvl_str);
                 crate::logger::set_min_log_level(lvl);
                 send_json_response(stream, 200, &serde_json::json!({ "ok": true }));
             } else {
@@ -1115,10 +1200,19 @@ mod tests {
     #[test]
     fn test_is_bearer_token_valid_constant_time() {
         let token = "abcdef0123456789";
-        assert!(is_bearer_token_valid(Some("Bearer abcdef0123456789"), token));
-        assert!(is_bearer_token_valid(Some("bearer   abcdef0123456789  "), token));
+        assert!(is_bearer_token_valid(
+            Some("Bearer abcdef0123456789"),
+            token
+        ));
+        assert!(is_bearer_token_valid(
+            Some("bearer   abcdef0123456789  "),
+            token
+        ));
         assert!(!is_bearer_token_valid(None, token));
-        assert!(!is_bearer_token_valid(Some("Basic abcdef0123456789"), token));
+        assert!(!is_bearer_token_valid(
+            Some("Basic abcdef0123456789"),
+            token
+        ));
         assert!(!is_bearer_token_valid(Some("Bearer wrong"), token));
         assert!(!is_bearer_token_valid(Some("Bearer "), token));
     }
@@ -1175,4 +1269,3 @@ mod tests {
         let _ = srv_handle.join();
     }
 }
-

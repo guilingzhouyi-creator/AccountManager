@@ -20,7 +20,7 @@
  */
 export function normalizeSecret(val: string): string {
   if (!val) return '';
-  const cleaned = val.replace(/[\s\-]/g, '').toUpperCase();
+  const cleaned = val.replace(/[\s-]/g, '').toUpperCase();
   const padLen = (8 - (cleaned.length % 8)) % 8;
   return cleaned + '='.repeat(padLen);
 }
@@ -62,7 +62,7 @@ export function maskPassword(password: string): string {
  */
 export function maskSecret(secret: string): string {
   if (!secret) return '';
-  const cleaned = secret.replace(/[\s\-]/g, '').toUpperCase();
+  const cleaned = secret.replace(/[\s-]/g, '').toUpperCase();
   if (cleaned.length > 8) {
     return `${cleaned.slice(0, 4)}****${cleaned.slice(-4)}`;
   }

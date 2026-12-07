@@ -5,11 +5,13 @@
 //!   - Invoked during Tauri setup (`setup` lifecycle hook) to apply saved geometry.
 //!   - Invoked on window events (`CloseRequested`, `Destroyed`, `Resized`, `Moved`).
 //!   - Coordinates with `paths::get_app_home_dir` to read/write `window_state.json`.
+//!
 //! Responsibilities:
 //!   - Persist window position, dimensions, and maximization state between user sessions.
 //!   - Guarantee first-launch default view is maximized (fullscreen desktop experience).
 //!   - Seamlessly restore previously adjusted window view on subsequent launches.
 //!   - Guard against invalid, off-screen, or zero-sized window coordinates.
+//!
 //! Exit Semantics & Design Rationale:
 //!   - Fails safely on filesystem or JSON errors by falling back to default maximized state.
 //!   - Human-Recoverable Operations Protocol:
@@ -131,11 +133,10 @@ pub fn save_window_state(state: &WindowState) -> Result<(), String> {
         let _ = std::fs::create_dir_all(parent);
     }
 
-    let json_bytes = serde_json::to_string_pretty(state)
-        .map_err(|e| format!("序列化窗口状态失败: {e}"))?;
+    let json_bytes =
+        serde_json::to_string_pretty(state).map_err(|e| format!("序列化窗口状态失败: {e}"))?;
 
-    std::fs::write(&path, json_bytes)
-        .map_err(|e| format!("写入 window_state.json 失败: {e}"))?;
+    std::fs::write(&path, json_bytes).map_err(|e| format!("写入 window_state.json 失败: {e}"))?;
 
     crate::log_debug!("[WINDOW] 窗口状态成功持久化: {state}");
     Ok(())
@@ -144,12 +145,16 @@ pub fn save_window_state(state: &WindowState) -> Result<(), String> {
 /// 运行时记录常规窗口（非最大化时）的尺寸与位置
 #[cfg(feature = "desktop")]
 pub fn track_window_geometry(window: &Window) {
-    let Ok(is_max) = window.is_maximized() else { return; };
+    let Ok(is_max) = window.is_maximized() else {
+        return;
+    };
     if is_max {
         return;
     }
 
-    let (Ok(pos), Ok(size)) = (window.outer_position(), window.outer_size()) else { return; };
+    let (Ok(pos), Ok(size)) = (window.outer_position(), window.outer_size()) else {
+        return;
+    };
     if size.width < MIN_WINDOW_WIDTH || size.height < MIN_WINDOW_HEIGHT {
         return;
     }
@@ -203,10 +208,20 @@ pub fn save_current_window_state(window: &Window) {
 
     let (x, y, width, height) = if is_max {
         let cached = LAST_NORMAL_GEOMETRY.lock().ok().and_then(|g| *g);
-        cached.unwrap_or((DEFAULT_NORMAL_X, DEFAULT_NORMAL_Y, DEFAULT_NORMAL_WIDTH, DEFAULT_NORMAL_HEIGHT))
+        cached.unwrap_or((
+            DEFAULT_NORMAL_X,
+            DEFAULT_NORMAL_Y,
+            DEFAULT_NORMAL_WIDTH,
+            DEFAULT_NORMAL_HEIGHT,
+        ))
     } else {
-        let pos = window.outer_position().unwrap_or(PhysicalPosition::new(DEFAULT_NORMAL_X, DEFAULT_NORMAL_Y));
-        let size = window.outer_size().unwrap_or(PhysicalSize::new(DEFAULT_NORMAL_WIDTH, DEFAULT_NORMAL_HEIGHT));
+        let pos = window
+            .outer_position()
+            .unwrap_or(PhysicalPosition::new(DEFAULT_NORMAL_X, DEFAULT_NORMAL_Y));
+        let size = window.outer_size().unwrap_or(PhysicalSize::new(
+            DEFAULT_NORMAL_WIDTH,
+            DEFAULT_NORMAL_HEIGHT,
+        ));
         (pos.x, pos.y, size.width, size.height)
     };
 

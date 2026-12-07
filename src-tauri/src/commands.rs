@@ -4,10 +4,12 @@
 //! Dependencies & Triggers:
 //!   - Invoked directly by Vue 3 frontend via `@tauri-apps/api/core::invoke`.
 //!   - Delegates to `vault`, `crypto`, `proxy`, `browser`, `dialog`, `logger`, `version`.
+//!
 //! Responsibilities:
 //!   - Validate incoming IPC arguments from the frontend UI.
 //!   - Manage thread-safe access to application state (`AppState = Arc<Mutex<VaultManager>>`).
 //!   - Provide file picker, vault management, TOTP, proxy detection, and diagnostic endpoints.
+//!
 //! Exit Semantics & Design Rationale:
 //!   - Every command returns `Result<T, String>` to conform to Tauri IPC serialization contract.
 //!   - Errors are stringified cleanly without exposing raw system pointers or unredacted keys.
@@ -41,12 +43,20 @@ pub fn get_default_vault_path() -> Result<String, String> {
 
 #[tauri::command]
 pub fn pick_vault_file(initial_dir: Option<String>) -> Result<Option<String>, String> {
-    Ok(crate::dialog::pick_vault_file_dialog(initial_dir.as_deref()))
+    Ok(crate::dialog::pick_vault_file_dialog(
+        initial_dir.as_deref(),
+    ))
 }
 
 #[tauri::command]
-pub fn save_vault_file(default_name: Option<String>, initial_dir: Option<String>) -> Result<Option<String>, String> {
-    Ok(crate::dialog::save_vault_file_dialog(default_name.as_deref(), initial_dir.as_deref()))
+pub fn save_vault_file(
+    default_name: Option<String>,
+    initial_dir: Option<String>,
+) -> Result<Option<String>, String> {
+    Ok(crate::dialog::save_vault_file_dialog(
+        default_name.as_deref(),
+        initial_dir.as_deref(),
+    ))
 }
 
 #[tauri::command]
@@ -155,7 +165,8 @@ pub fn batch_import_accounts(
     records: Vec<GoogleAccount>,
 ) -> Result<usize, String> {
     let mut mgr = state.lock().map_err(|e| e.to_string())?;
-    mgr.batch_import_accounts(records).map_err(|e| e.to_string())
+    mgr.batch_import_accounts(records)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -164,7 +175,8 @@ pub fn batch_update_accounts(
     accounts: Vec<GoogleAccount>,
 ) -> Result<usize, String> {
     let mut mgr = state.lock().map_err(|e| e.to_string())?;
-    mgr.batch_update_accounts(accounts).map_err(|e| e.to_string())
+    mgr.batch_update_accounts(accounts)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -190,28 +202,19 @@ pub fn rename_account_group(
 }
 
 #[tauri::command]
-pub fn delete_account_group(
-    state: State<'_, AppState>,
-    group: String,
-) -> Result<usize, String> {
+pub fn delete_account_group(state: State<'_, AppState>, group: String) -> Result<usize, String> {
     let mut mgr = state.lock().map_err(|e| e.to_string())?;
-    mgr.delete_account_group(&group)
-        .map_err(|e| e.to_string())
+    mgr.delete_account_group(&group).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn create_group(
-    state: State<'_, AppState>,
-    group: String,
-) -> Result<Vec<String>, String> {
+pub fn create_group(state: State<'_, AppState>, group: String) -> Result<Vec<String>, String> {
     let mut mgr = state.lock().map_err(|e| e.to_string())?;
     mgr.create_group(&group).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn list_groups(
-    state: State<'_, AppState>,
-) -> Result<Vec<String>, String> {
+pub fn list_groups(state: State<'_, AppState>) -> Result<Vec<String>, String> {
     let mgr = state.lock().map_err(|e| e.to_string())?;
     mgr.list_groups().map_err(|e| e.to_string())
 }
@@ -222,7 +225,8 @@ pub fn export_accounts_text(
     account_type: String,
 ) -> Result<String, String> {
     let mgr = state.lock().map_err(|e| e.to_string())?;
-    mgr.export_accounts_text(&account_type).map_err(|e| e.to_string())
+    mgr.export_accounts_text(&account_type)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -278,7 +282,11 @@ pub fn submit_oauth_request(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn log_from_frontend(level: String, message: String, context: Option<String>) -> Result<(), String> {
+pub fn log_from_frontend(
+    level: String,
+    message: String,
+    context: Option<String>,
+) -> Result<(), String> {
     let ctx = context.unwrap_or_else(|| "frontend".to_string());
     let full_msg = format!("[{ctx}] {message}");
     match level.to_lowercase().as_str() {
@@ -291,8 +299,12 @@ pub fn log_from_frontend(level: String, message: String, context: Option<String>
 }
 
 #[tauri::command]
-pub fn detect_proxy_environment(account_type: Option<String>) -> Result<crate::proxy::ProxyEnvironment, String> {
-    Ok(crate::proxy::probe_proxy_environment(account_type.as_deref()))
+pub fn detect_proxy_environment(
+    account_type: Option<String>,
+) -> Result<crate::proxy::ProxyEnvironment, String> {
+    Ok(crate::proxy::probe_proxy_environment(
+        account_type.as_deref(),
+    ))
 }
 
 #[tauri::command]
@@ -302,7 +314,12 @@ pub fn switch_clash_node(
     group: Option<String>,
     node: String,
 ) -> Result<(), String> {
-    crate::proxy::execute_switch_clash_node(controller_port, secret.as_deref(), group.as_deref(), &node)
+    crate::proxy::execute_switch_clash_node(
+        controller_port,
+        secret.as_deref(),
+        group.as_deref(),
+        &node,
+    )
 }
 
 #[tauri::command]
@@ -314,7 +331,8 @@ pub fn bind_account_proxy_node(
     locked: bool,
 ) -> Result<GoogleAccount, String> {
     let mut mgr = state.lock().map_err(|e| e.to_string())?;
-    let updated = mgr.bind_account_proxy_node(&account_id, &proxy_url, &proxy_node, locked)
+    let updated = mgr
+        .bind_account_proxy_node(&account_id, &proxy_url, &proxy_node, locked)
         .map_err(|e| e.to_string())?;
 
     // 自动联动并将 Clash 策略组切换映射到选定的目标节点
@@ -389,7 +407,8 @@ pub fn export_diagnostic_report() -> Result<String, String> {
 
 #[tauri::command]
 pub fn export_diagnostic_file(target_path: Option<String>) -> Result<String, String> {
-    let path = crate::logger::export_diagnostic_bundle_file(target_path.map(std::path::PathBuf::from))?;
+    let path =
+        crate::logger::export_diagnostic_bundle_file(target_path.map(std::path::PathBuf::from))?;
     Ok(path.to_string_lossy().to_string())
 }
 
@@ -405,12 +424,14 @@ pub fn clear_crash_log() -> Result<(), String> {
 
 #[tauri::command]
 pub fn get_log_level() -> Result<String, String> {
-    Ok(crate::logger::get_min_log_level().to_level_name().to_string())
+    Ok(crate::logger::get_min_log_level()
+        .to_level_name()
+        .to_string())
 }
 
 #[tauri::command]
 pub fn set_log_level(level: String) -> Result<(), String> {
-    let lvl = crate::logger::LogLevel::from_str(&level);
+    let lvl = crate::logger::LogLevel::parse(&level);
     crate::logger::set_min_log_level(lvl);
     Ok(())
 }
@@ -426,7 +447,8 @@ pub fn get_agent_diagnostics() -> Result<crate::logger::AgentDiagnosticReport, S
 }
 
 #[tauri::command]
-pub fn get_recent_events(max_events: Option<usize>) -> Result<Vec<crate::logger::LogEventRecord>, String> {
+pub fn get_recent_events(
+    max_events: Option<usize>,
+) -> Result<Vec<crate::logger::LogEventRecord>, String> {
     Ok(crate::logger::read_recent_events(max_events.unwrap_or(200)))
 }
-

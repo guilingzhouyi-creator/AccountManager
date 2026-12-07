@@ -2,6 +2,7 @@
 name = "google-account-manager-core"
 version = "0.2.3"
 edition = "2021"
+license = "MIT"
 default-run = "GoogleAccountManager-w"
 
 [lib]

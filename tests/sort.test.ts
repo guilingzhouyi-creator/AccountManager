@@ -133,13 +133,6 @@ test('oauth_authorized status flags and unauthenticated prioritization', () => {
     createMockAccount({ account_name: 'Pending 2', oauth_authorized: false }),
   ];
 
-  // Prioritize unauthenticated accounts to top
-  const prioritized = [...accounts].sort((a, b) => {
-    const aAuth = a.oauth_authorized ? 1 : 0;
-    const bAuth = b.oauth_authorized ? 1 : 0;
-    return aAuth - bAuth;
-  });
-
   // Test sortAccounts with oauth_unauth_first mode
   const sortedByOAuth = sortAccounts(accounts, 'oauth_unauth_first');
   assert.equal(sortedByOAuth[0].oauth_authorized, false);

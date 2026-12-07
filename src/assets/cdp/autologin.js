@@ -17,7 +17,7 @@
     if (typeof window !== 'undefined' && window.__KV_AUTH) {
       delete window.__KV_AUTH;
     }
-  } catch (_) {}
+  } catch {}
 
   // --- Pure synchronous RFC 6238 TOTP (SHA-1 HMAC + Base32) ---
   function base32ToBytes(b32) {
@@ -127,13 +127,12 @@
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
   try {
     if (window !== window.top) return;
-  } catch (_) {
+  } catch {
     return;
   }
   if (!/^https?:$/i.test(location.protocol || '')) return;
 
   // 避免全局污染：闭包私有状态维护，禁止挂载到 window (SEC-09)
-  let isAutologinActive = false;
   let ensureMounted = null;
 
   function hashStr(str) {
@@ -162,7 +161,7 @@
           }
         }
       });
-    } catch (_) {}
+    } catch {}
   }
 
   function safeGetSession(k) {
@@ -174,7 +173,7 @@
         memoryCache.set(k, val);
         return val;
       }
-    } catch (_) {}
+    } catch {}
     return null;
   }
 
@@ -184,12 +183,12 @@
     if (isChromeStorageSession) {
       try {
         chrome.storage.session.set({ [k]: val });
-      } catch (_) {}
+      } catch {}
     }
     try {
       const hashedKey = '_h_' + hashStr(k);
       sessionStorage.setItem(hashedKey, val);
-    } catch (_) {}
+    } catch {}
   }
 
   function resetStepCooldowns() {
@@ -197,12 +196,12 @@
       if (k.startsWith('step_')) {
         memoryCache.delete(k);
         if (isChromeStorageSession) {
-          try { chrome.storage.session.remove(k); } catch (_) {}
+          try { chrome.storage.session.remove(k); } catch {}
         }
         try {
           const hashedKey = '_h_' + hashStr(k);
           sessionStorage.removeItem(hashedKey);
-        } catch (_) {}
+        } catch {}
       }
     }
   }
@@ -249,7 +248,7 @@
     try {
       input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Process' }));
       input.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true, data: val }));
-    } catch (_) {}
+    } catch {}
     const proto = (typeof HTMLTextAreaElement !== 'undefined' && input instanceof HTMLTextAreaElement)
       ? HTMLTextAreaElement.prototype
       : (window.HTMLInputElement ? window.HTMLInputElement.prototype : null);
@@ -261,12 +260,12 @@
     }
     try {
       input.dispatchEvent(new InputEvent('input', { bubbles: true, cancelable: true, data: val }));
-    } catch (_) {
+    } catch {
       input.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
     }
     try {
       input.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, cancelable: true, key: 'Process' }));
-    } catch (_) {}
+    } catch {}
     input.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }));
     return true;
   }
@@ -282,7 +281,7 @@
         clientX = Math.round(rect.left + rect.width * (0.35 + Math.random() * 0.3));
         clientY = Math.round(rect.top + rect.height * (0.35 + Math.random() * 0.3));
       }
-    } catch (_) {}
+    } catch {}
     const mouseOpts = {
       bubbles: true,
       cancelable: true,
@@ -302,29 +301,29 @@
       pressure: 0.5,
     };
     if (hasPointer) {
-      try { btn.dispatchEvent(new PointerEvent('pointerover', pointerOpts)); } catch (_) {}
+      try { btn.dispatchEvent(new PointerEvent('pointerover', pointerOpts)); } catch {}
     }
     btn.dispatchEvent(new MouseEvent('mouseover', mouseOpts));
     if (hasPointer) {
-      try { btn.dispatchEvent(new PointerEvent('pointerenter', pointerOpts)); } catch (_) {}
+      try { btn.dispatchEvent(new PointerEvent('pointerenter', pointerOpts)); } catch {}
     }
     btn.dispatchEvent(new MouseEvent('mouseenter', mouseOpts));
     if (hasPointer) {
-      try { btn.dispatchEvent(new PointerEvent('pointermove', pointerOpts)); } catch (_) {}
+      try { btn.dispatchEvent(new PointerEvent('pointermove', pointerOpts)); } catch {}
     }
     btn.dispatchEvent(new MouseEvent('mousemove', mouseOpts));
     if (hasPointer) {
-      try { btn.dispatchEvent(new PointerEvent('pointerdown', pointerOpts)); } catch (_) {}
+      try { btn.dispatchEvent(new PointerEvent('pointerdown', pointerOpts)); } catch {}
     }
     btn.dispatchEvent(new MouseEvent('mousedown', mouseOpts));
     setTimeout(() => {
       try {
         if (hasPointer) {
-          try { btn.dispatchEvent(new PointerEvent('pointerup', pointerOpts)); } catch (_) {}
+          try { btn.dispatchEvent(new PointerEvent('pointerup', pointerOpts)); } catch {}
         }
         btn.dispatchEvent(new MouseEvent('mouseup', mouseOpts));
         btn.click();
-      } catch (_) {}
+      } catch {}
     }, 60 + Math.floor(Math.random() * 40));
     return true;
   }
@@ -369,23 +368,6 @@
       return true;
     }
     return false;
-  }
-
-  function findGoogleNextButton(selectorHint) {
-    if (selectorHint) {
-      const el = document.querySelector(selectorHint);
-      if (isVisible(el)) return el;
-    }
-    const candidates = Array.from(document.querySelectorAll('button, div[role="button"]')).filter(isVisible);
-    for (const b of candidates) {
-      const t = (b.textContent || '').trim();
-      if (/^(下一步|Next|Suivant|Weiter|Siguiente|Avanti|Próxima)$/i.test(t)) {
-        return b;
-      }
-    }
-    const v3Next = document.querySelector('#identifierNext, #passwordNext, button[jsname="LgbsSe"]');
-    if (isVisible(v3Next)) return v3Next;
-    return null;
   }
 
   function runGoogleFlow(force = false) {
@@ -559,7 +541,7 @@
     if (!rootTarget) return;
     if (mountedHostEl && mountedHostEl.isConnected) {
       if (document.body && mountedHostEl.parentElement !== document.body) {
-        try { document.body.appendChild(mountedHostEl); } catch (_) {}
+        try { document.body.appendChild(mountedHostEl); } catch {}
       }
       return;
     }
@@ -710,7 +692,7 @@
         const ok = document.execCommand('copy');
         ta.remove();
         return ok;
-      } catch (_) {
+      } catch {
         return false;
       }
     }
@@ -870,7 +852,7 @@
         }
 
         container.replaceChildren(head, row, statusEl, btns);
-      } catch (_) {}
+      } catch {}
     }
 
     statusUiUpdater = render;
@@ -941,7 +923,7 @@
         </div>
       `;
 
-      try { document.body.appendChild(banner); } catch (_) {}
+      try { document.body.appendChild(banner); } catch {}
 
       let remain = 3;
       const timer = setInterval(() => {
@@ -961,7 +943,7 @@
               headers,
               body: JSON.stringify({ profile: AUTH.profileCode || 'FP' })
             }).catch(() => {});
-          } catch (_) {}
+          } catch {}
           setTimeout(() => {
             window.close();
           }, 300);
@@ -978,12 +960,12 @@
       return;
     }
     ensureMounted = () => {
-      try { mountCapsule(); } catch (_) {}
+      try { mountCapsule(); } catch {}
       try {
         if (autoEnabled) {
           runAutoLoginTick(false);
         }
-      } catch (_) {}
+      } catch {}
     };
     ensureMounted();
     if (autologinPollTimer !== null) clearInterval(autologinPollTimer);

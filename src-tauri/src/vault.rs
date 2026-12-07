@@ -5,11 +5,13 @@
 //!   - Interacts with `crypto.rs` for AES-256-GCM / Argon2id encryption.
 //!   - Commanded by `commands.rs` for CRUD operations on Google accounts.
 //!   - Uses atomic file writes (temporary file + rename) for safe persistence.
+//!
 //! Responsibilities:
 //!   - Manage vault lifecycle: creation, unlock, lock, auto-lock timeouts, and persistence.
 //!   - Maintain thread-safe in-memory cache of decrypted `VaultData`.
 //!   - Enforce atomicity on disk writes to prevent partial-write file corruption.
 //!   - Clear memory encryption keys via zeroize upon lock or drop.
+//!
 //! Exit Semantics & Design Rationale:
 //!   - Operations fail with explicit `VaultError` enums without partial disk corruption.
 //!   - Human-Recoverable Operations Protocol:
@@ -29,8 +31,8 @@ use uuid::Uuid;
 use zeroize::Zeroize;
 
 use crate::crypto::{
-    decrypt_vault_and_extract_key, derive_key, encrypt_vault,
-    encrypt_vault_with_key, generate_salt, CryptoError,
+    decrypt_vault_and_extract_key, derive_key, encrypt_vault, encrypt_vault_with_key,
+    generate_salt, CryptoError,
 };
 use crate::models::{GoogleAccount, VaultData, VaultStatus};
 
@@ -143,7 +145,8 @@ pub fn migrate_vault_schema(raw: &mut serde_json::Value) -> Result<bool, VaultEr
                             acc_obj.insert("twofa_modified".to_string(), serde_json::json!(false));
                         }
                         if !acc_obj.contains_key("password_modified") {
-                            acc_obj.insert("password_modified".to_string(), serde_json::json!(false));
+                            acc_obj
+                                .insert("password_modified".to_string(), serde_json::json!(false));
                         }
                     }
                 }
@@ -171,8 +174,12 @@ impl VaultManager {
     /// 获取当前保险箱状态摘要
     pub fn get_status(&self) -> VaultStatus {
         VaultStatus {
-            is_unlocked: self.data.is_some() && (self.master_password.is_some() || self.master_key.is_some()),
-            vault_path: self.vault_path.as_ref().map(|p| p.to_string_lossy().to_string()),
+            is_unlocked: self.data.is_some()
+                && (self.master_password.is_some() || self.master_key.is_some()),
+            vault_path: self
+                .vault_path
+                .as_ref()
+                .map(|p| p.to_string_lossy().to_string()),
             account_count: self.data.as_ref().map(|d| d.accounts.len()).unwrap_or(0),
         }
     }
@@ -183,7 +190,9 @@ impl VaultManager {
             return Err(VaultError::EmptyPassword);
         }
         if path.exists() {
-            return Err(VaultError::FileAlreadyExists(path.to_string_lossy().to_string()));
+            return Err(VaultError::FileAlreadyExists(
+                path.to_string_lossy().to_string(),
+            ));
         }
 
         let initial_data = VaultData {
@@ -223,7 +232,8 @@ impl VaultManager {
         }
 
         let file_bytes = fs::read(path)?;
-        let (mut decrypted_bytes, key, salt) = decrypt_vault_and_extract_key(password, &file_bytes)?;
+        let (mut decrypted_bytes, key, salt) =
+            decrypt_vault_and_extract_key(password, &file_bytes)?;
         let raw_val_res = serde_json::from_slice::<serde_json::Value>(&decrypted_bytes);
         decrypted_bytes.zeroize();
         let mut raw_val = raw_val_res?;
@@ -238,7 +248,10 @@ impl VaultManager {
         self.data = Some(data);
 
         if migrated {
-            crate::log_info!("[VAULT] 保险箱已从旧版 Schema 自动升阶迁移至 v{}，正在无损持久化...", crate::models::CURRENT_VAULT_SCHEMA_VERSION);
+            crate::log_info!(
+                "[VAULT] 保险箱已从旧版 Schema 自动升阶迁移至 v{}，正在无损持久化...",
+                crate::models::CURRENT_VAULT_SCHEMA_VERSION
+            );
             let _ = self.persist();
         }
 
@@ -272,11 +285,18 @@ impl VaultManager {
     }
 
     /// 修改主密码并重加密整个保险箱（轮转随机盐与 Argon2id 主密钥，自动留存旧版加密快照）
-    pub fn change_master_password(&mut self, current_password: &str, new_password: &str) -> Result<(), VaultError> {
+    pub fn change_master_password(
+        &mut self,
+        current_password: &str,
+        new_password: &str,
+    ) -> Result<(), VaultError> {
         if new_password.trim().is_empty() {
             return Err(VaultError::EmptyPassword);
         }
-        let stored_pwd = self.master_password.as_deref().ok_or(VaultError::NotUnlocked)?;
+        let stored_pwd = self
+            .master_password
+            .as_deref()
+            .ok_or(VaultError::NotUnlocked)?;
         if !Self::constant_time_str_eq(stored_pwd, current_password) {
             return Err(VaultError::Crypto(CryptoError::DecryptionFailed));
         }
@@ -370,7 +390,10 @@ impl VaultManager {
     }
 
     /// 新建账号
-    pub fn create_account(&mut self, mut account: GoogleAccount) -> Result<GoogleAccount, VaultError> {
+    pub fn create_account(
+        &mut self,
+        mut account: GoogleAccount,
+    ) -> Result<GoogleAccount, VaultError> {
         let data = self.data.as_mut().ok_or(VaultError::NotUnlocked)?;
         let now = current_timestamp();
 
@@ -484,7 +507,10 @@ impl VaultManager {
     }
 
     /// 批量导入账号实体
-    pub fn batch_import_accounts(&mut self, records: Vec<GoogleAccount>) -> Result<usize, VaultError> {
+    pub fn batch_import_accounts(
+        &mut self,
+        records: Vec<GoogleAccount>,
+    ) -> Result<usize, VaultError> {
         let data = self.data.as_mut().ok_or(VaultError::NotUnlocked)?;
         let now = current_timestamp();
         let mut count = 0;
@@ -564,7 +590,11 @@ impl VaultManager {
         // 1. 金库中显式创建持久化的分组
         for g in &data.groups {
             let trimmed = g.trim();
-            if !trimmed.is_empty() && !result.iter().any(|existing: &String| existing.eq_ignore_ascii_case(trimmed)) {
+            if !trimmed.is_empty()
+                && !result
+                    .iter()
+                    .any(|existing: &String| existing.eq_ignore_ascii_case(trimmed))
+            {
                 result.push(trimmed.to_string());
             }
         }
@@ -572,7 +602,11 @@ impl VaultManager {
         // 2. 账号中已使用的分组（补充可能由导入带入但尚未显式注册的分组）
         for acc in &data.accounts {
             let trimmed = acc.group.trim();
-            if !trimmed.is_empty() && !result.iter().any(|existing: &String| existing.eq_ignore_ascii_case(trimmed)) {
+            if !trimmed.is_empty()
+                && !result
+                    .iter()
+                    .any(|existing: &String| existing.eq_ignore_ascii_case(trimmed))
+            {
                 result.push(trimmed.to_string());
             }
         }
@@ -590,7 +624,11 @@ impl VaultManager {
             )));
         }
 
-        if !data.groups.iter().any(|g| g.trim().eq_ignore_ascii_case(trimmed)) {
+        if !data
+            .groups
+            .iter()
+            .any(|g| g.trim().eq_ignore_ascii_case(trimmed))
+        {
             data.groups.push(trimmed.to_string());
             self.persist()?;
         }
@@ -624,7 +662,11 @@ impl VaultManager {
                 *g = new_name.clone();
             }
         }
-        if !data.groups.iter().any(|g| g.trim().eq_ignore_ascii_case(&new_name)) {
+        if !data
+            .groups
+            .iter()
+            .any(|g| g.trim().eq_ignore_ascii_case(&new_name))
+        {
             data.groups.push(new_name.clone());
         }
 
@@ -632,7 +674,11 @@ impl VaultManager {
         let mut deduped = Vec::new();
         for g in &data.groups {
             let trimmed = g.trim();
-            if !trimmed.is_empty() && !deduped.iter().any(|item: &String| item.eq_ignore_ascii_case(trimmed)) {
+            if !trimmed.is_empty()
+                && !deduped
+                    .iter()
+                    .any(|item: &String| item.eq_ignore_ascii_case(trimmed))
+            {
                 deduped.push(trimmed.to_string());
             }
         }
@@ -658,7 +704,8 @@ impl VaultManager {
         }
 
         // 从持久化分组列表中彻底移除
-        data.groups.retain(|g| !g.trim().eq_ignore_ascii_case(target));
+        data.groups
+            .retain(|g| !g.trim().eq_ignore_ascii_case(target));
 
         self.persist()?;
         Ok(count)
@@ -670,10 +717,15 @@ impl VaultManager {
         let mut lines = Vec::new();
 
         for acc in data.accounts.iter().rev() {
-            if !account_type.is_empty() && account_type != "All" && acc.account_type != account_type {
+            if !account_type.is_empty() && account_type != "All" && acc.account_type != account_type
+            {
                 continue;
             }
-            let mut line = if acc.account_type == "Google" || !acc.recovery_email.is_empty() || !acc.reg_year.is_empty() || !acc.reg_region.is_empty() {
+            let mut line = if acc.account_type == "Google"
+                || !acc.recovery_email.is_empty()
+                || !acc.reg_year.is_empty()
+                || !acc.reg_region.is_empty()
+            {
                 let mut parts = vec![
                     acc.account_email.clone(),
                     acc.password.clone(),
@@ -711,8 +763,12 @@ impl VaultManager {
 fn atomic_write_file(target_path: &Path, content: &[u8]) -> Result<(), std::io::Error> {
     if let Some(parent) = target_path.parent() {
         if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)
-                .map_err(|e| std::io::Error::new(e.kind(), format!("create_dir_all failed on {parent:?}: {e}")))?;
+            fs::create_dir_all(parent).map_err(|e| {
+                std::io::Error::new(
+                    e.kind(),
+                    format!("create_dir_all failed on {parent:?}: {e}"),
+                )
+            })?;
         }
     }
 
@@ -720,8 +776,12 @@ fn atomic_write_file(target_path: &Path, content: &[u8]) -> Result<(), std::io::
     let tmp_path = target_path.with_extension(format!("tmp_{uuid_str}"));
 
     {
-        let mut file = File::create(&tmp_path)
-            .map_err(|e| std::io::Error::new(e.kind(), format!("File::create failed on {tmp_path:?}: {e}")))?;
+        let mut file = File::create(&tmp_path).map_err(|e| {
+            std::io::Error::new(
+                e.kind(),
+                format!("File::create failed on {tmp_path:?}: {e}"),
+            )
+        })?;
         file.write_all(content)?;
         file.sync_all()?;
     }
@@ -731,8 +791,12 @@ fn atomic_write_file(target_path: &Path, content: &[u8]) -> Result<(), std::io::
         let _ = fs::remove_file(target_path);
     }
 
-    fs::rename(&tmp_path, target_path)
-        .map_err(|e| std::io::Error::new(e.kind(), format!("fs::rename failed from {tmp_path:?} to {target_path:?}: {e}")))?;
+    fs::rename(&tmp_path, target_path).map_err(|e| {
+        std::io::Error::new(
+            e.kind(),
+            format!("fs::rename failed from {tmp_path:?} to {target_path:?}: {e}"),
+        )
+    })?;
     Ok(())
 }
 
@@ -788,7 +852,9 @@ mod tests {
 
         // 5. 重新解锁 (Unlock)
         let mut mgr2 = VaultManager::new();
-        let count = mgr2.unlock_vault(&vault_file, password).expect("解锁应成功");
+        let count = mgr2
+            .unlock_vault(&vault_file, password)
+            .expect("解锁应成功");
         assert_eq!(count, 1);
         let list = mgr2.list_accounts().unwrap();
         assert_eq!(list[0].account_name, "Alice Pro");
@@ -823,10 +889,10 @@ mod tests {
         assert_eq!(data.accounts.len(), 1);
         let acc = &data.accounts[0];
         assert_eq!(acc.account_type, "Google");
-        assert_eq!(acc.password_modified, false);
-        assert_eq!(acc.twofa_modified, false);
+        assert!(!acc.password_modified);
+        assert!(!acc.twofa_modified);
         assert_eq!(acc.initial_two_factor_secret, "");
-        assert_eq!(acc.node_locked, false);
+        assert!(!acc.node_locked);
         assert_eq!(acc.group, "");
     }
 
@@ -871,12 +937,14 @@ mod tests {
         let created = mgr.create_account(acc).unwrap();
 
         // 1. 绑定并锁定节点
-        let locked_acc = mgr.bind_account_proxy_node(
-            &created.id,
-            "http://127.0.0.1:7890",
-            "🇸🇬 Singapore | 01",
-            true,
-        ).unwrap();
+        let locked_acc = mgr
+            .bind_account_proxy_node(
+                &created.id,
+                "http://127.0.0.1:7890",
+                "🇸🇬 Singapore | 01",
+                true,
+            )
+            .unwrap();
         assert_eq!(locked_acc.proxy_node, "🇸🇬 Singapore | 01");
         assert!(locked_acc.node_locked);
 
@@ -894,12 +962,14 @@ mod tests {
         assert!(!unlocked.node_locked);
 
         // 4. 再次切换 -> 成功
-        let changed = mgr.bind_account_proxy_node(
-            &created.id,
-            "http://127.0.0.1:7890",
-            "🇺🇸 United States | 01",
-            true,
-        ).unwrap();
+        let changed = mgr
+            .bind_account_proxy_node(
+                &created.id,
+                "http://127.0.0.1:7890",
+                "🇺🇸 United States | 01",
+                true,
+            )
+            .unwrap();
         assert_eq!(changed.proxy_node, "🇺🇸 United States | 01");
         assert!(changed.node_locked);
 
@@ -918,36 +988,56 @@ mod tests {
         mgr.create_vault(&vault_file, password).unwrap();
 
         // 插入3个无分组账号 (模拟已有持久化数据)
-        let acc1 = mgr.create_account(GoogleAccount {
-            account_email: "acc1@gmail.com".to_string(),
-            password: "p1".to_string(),
-            ..Default::default()
-        }).unwrap();
-        let acc2 = mgr.create_account(GoogleAccount {
-            account_email: "acc2@gmail.com".to_string(),
-            password: "p2".to_string(),
-            ..Default::default()
-        }).unwrap();
-        let acc3 = mgr.create_account(GoogleAccount {
-            account_email: "acc3@gmail.com".to_string(),
-            password: "p3".to_string(),
-            ..Default::default()
-        }).unwrap();
+        let acc1 = mgr
+            .create_account(GoogleAccount {
+                account_email: "acc1@gmail.com".to_string(),
+                password: "p1".to_string(),
+                ..Default::default()
+            })
+            .unwrap();
+        let acc2 = mgr
+            .create_account(GoogleAccount {
+                account_email: "acc2@gmail.com".to_string(),
+                password: "p2".to_string(),
+                ..Default::default()
+            })
+            .unwrap();
+        let acc3 = mgr
+            .create_account(GoogleAccount {
+                account_email: "acc3@gmail.com".to_string(),
+                password: "p3".to_string(),
+                ..Default::default()
+            })
+            .unwrap();
 
         // 1. 批量将 acc1 和 acc2 设为 "开发测试" 分组
-        let count = mgr.batch_set_account_group(&[acc1.id.clone(), acc2.id.clone()], "开发测试").unwrap();
+        let count = mgr
+            .batch_set_account_group(&[acc1.id.clone(), acc2.id.clone()], "开发测试")
+            .unwrap();
         assert_eq!(count, 2);
         let list = mgr.list_accounts().unwrap();
-        assert_eq!(list.iter().find(|a| a.id == acc1.id).unwrap().group, "开发测试");
-        assert_eq!(list.iter().find(|a| a.id == acc2.id).unwrap().group, "开发测试");
+        assert_eq!(
+            list.iter().find(|a| a.id == acc1.id).unwrap().group,
+            "开发测试"
+        );
+        assert_eq!(
+            list.iter().find(|a| a.id == acc2.id).unwrap().group,
+            "开发测试"
+        );
         assert_eq!(list.iter().find(|a| a.id == acc3.id).unwrap().group, "");
 
         // 2. 重命名分组 "开发测试" -> "研发专线"
         let renamed = mgr.rename_account_group("开发测试", "研发专线").unwrap();
         assert_eq!(renamed, 2);
         let list2 = mgr.list_accounts().unwrap();
-        assert_eq!(list2.iter().find(|a| a.id == acc1.id).unwrap().group, "研发专线");
-        assert_eq!(list2.iter().find(|a| a.id == acc2.id).unwrap().group, "研发专线");
+        assert_eq!(
+            list2.iter().find(|a| a.id == acc1.id).unwrap().group,
+            "研发专线"
+        );
+        assert_eq!(
+            list2.iter().find(|a| a.id == acc2.id).unwrap().group,
+            "研发专线"
+        );
 
         // 3. 解散/删除分组 "研发专线"
         let deleted = mgr.delete_account_group("研发专线").unwrap();
@@ -1085,7 +1175,8 @@ mod tests {
         assert!(bad.is_err());
 
         // Valid change must succeed and persist under new password
-        mgr.change_master_password("OldPass!123", "NewPass!789").unwrap();
+        mgr.change_master_password("OldPass!123", "NewPass!789")
+            .unwrap();
         mgr.lock_vault();
 
         let mut mgr_old = VaultManager::new();
@@ -1102,4 +1193,3 @@ mod tests {
         let _ = fs::remove_dir_all(&temp_dir);
     }
 }
-

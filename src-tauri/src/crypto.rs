@@ -5,10 +5,12 @@
 //!   - Invoked by `vault.rs` during vault creation, unlock, and re-encryption.
 //!   - Utilizes `aes-gcm` (AES-256-GCM) and `argon2` (Argon2id) algorithms.
 //!   - Direct platform entropy integration via Win32 `BCryptGenRandom` or `/dev/urandom`.
+//!
 //! Responsibilities:
 //!   - Secure key derivation from user master password with calibrated work factors.
 //!   - Authenticated encryption with associated data (AEAD) to detect payload tampering.
 //!   - Ephemeral memory hygiene using `zeroize` on key material upon disposal.
+//!
 //! Exit Semantics & Design Rationale:
 //!   - All cryptographic operations return strongly-typed `Result<T, CryptoError>`.
 //!   - Decryption failure never leaks timing information or specific internal errors.
@@ -25,11 +27,15 @@ use argon2::{Algorithm, Argon2, Params, Version};
 use thiserror::Error;
 use zeroize::Zeroize;
 
-pub const MAGIC_BYTES: &[u8; 4] = b"GACV";
+use crate::constants::{AES_GCM_NONCE_LENGTH, ARGON2_SALT_LENGTH, VAULT_MAGIC_BYTES};
+
+pub const MAGIC_BYTES: &[u8; 4] = VAULT_MAGIC_BYTES;
 pub const CURRENT_VERSION: u16 = 1;
-pub const SALT_LEN: usize = 32;
-pub const NONCE_LEN: usize = 12;
+pub const SALT_LEN: usize = ARGON2_SALT_LENGTH;
+pub const NONCE_LEN: usize = AES_GCM_NONCE_LENGTH;
 pub const HEADER_LEN: usize = 4 + 2 + SALT_LEN + NONCE_LEN; // 50 bytes
+
+pub type DecryptedVaultPayload = (Vec<u8>, [u8; 32], [u8; SALT_LEN]);
 
 #[derive(Error, Debug)]
 pub enum CryptoError {
@@ -88,8 +94,8 @@ pub fn fill_random_bytes(buf: &mut [u8]) -> Result<(), CryptoError> {
     {
         use std::fs::File;
         use std::io::Read;
-        let mut f = File::open("/dev/urandom")
-            .map_err(|e| CryptoError::EncryptionFailed(e.to_string()))?;
+        let mut f =
+            File::open("/dev/urandom").map_err(|e| CryptoError::EncryptionFailed(e.to_string()))?;
         f.read_exact(buf)
             .map_err(|e| CryptoError::EncryptionFailed(e.to_string()))?;
         Ok(())
@@ -176,7 +182,7 @@ pub fn decrypt_vault(password: &str, file_data: &[u8]) -> Result<Vec<u8>, Crypto
 pub fn decrypt_vault_and_extract_key(
     password: &str,
     file_data: &[u8],
-) -> Result<(Vec<u8>, [u8; 32], [u8; SALT_LEN]), CryptoError> {
+) -> Result<DecryptedVaultPayload, CryptoError> {
     if file_data.len() < HEADER_LEN {
         return Err(CryptoError::InvalidFileFormat);
     }
@@ -206,8 +212,8 @@ pub fn decrypt_vault_and_extract_key(
     let derived_key = derive_key(password, &salt)?;
 
     // 5. 执行解密与校验
-    let cipher = Aes256Gcm::new_from_slice(&derived_key)
-        .map_err(|_| CryptoError::DecryptionFailed)?;
+    let cipher =
+        Aes256Gcm::new_from_slice(&derived_key).map_err(|_| CryptoError::DecryptionFailed)?;
     let nonce = Nonce::from_slice(&nonce_bytes);
 
     let plaintext = cipher
@@ -269,4 +275,3 @@ mod tests {
         assert!(matches!(result, Err(CryptoError::DecryptionFailed)));
     }
 }
-

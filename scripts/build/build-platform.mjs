@@ -21,70 +21,98 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import {
+  ROOT_DIR,
+  UTF8_ENCODING,
+  formatSize,
+  getAppVersion,
+  getSha256,
+  safeRun,
+} from '../lib/common.mjs';
 import { checkVersionOverlap, formatOverlapWarning, recordBuild } from './version-tracker.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const ROOT_DIR = path.resolve(__dirname, '..', '..');
 
-const SSH_USER = 'ibssh_jgzat7ocfg4cmtio5kha7mkj2m';
-const SSH_HOST = 'ssh.instabox.sh';
-const SSH_PORT = 2222;
-const REMOTE_PROJECT_ROOT = '/data/workspace/google-account-manager';
-const REMOTE_DIR = `${REMOTE_PROJECT_ROOT}/source-macos`;
-const REMOTE_RELEASE_DIR = `${REMOTE_PROJECT_ROOT}/dist-release/macos`;
-
-const ZERO_SIZE_FORMATTED = '0 B';
 const PLATFORM_WINDOWS = 'windows';
 const PLATFORM_MACOS = 'macos';
-const UTF8_ENCODING = 'utf-8';
+const CARGO_CMD = 'cargo';
+const TARGET_DIR_NAME = 'target';
+const RELEASE_PROFILE_NAME = 'release';
+const RELEASE_FLAG = '--release';
+const BIN_FLAG = '--bin';
+const TARGET_FLAG = '--target';
+const NO_DEFAULT_FEATURES_FLAG = '--no-default-features';
+const MAC_ARM64_TARGET = 'aarch64-apple-darwin';
+const MAC_X64_TARGET = 'x86_64-apple-darwin';
+const UNIVERSAL_ARCH_LABEL = 'Universal (x86_64 + arm64)';
 
-function getAppVersion() {
+/**
+ * Guard build against unintended version overlap unless CI or explicit override flag is passed.
+ * @param {string} platform
+ * @param {string} version
+ */
+function assertBuildVersionAllowed(platform, version) {
+  const isCI = process.env.CI === 'true' || process.env.GITHUB_ACTIONS === 'true' || process.argv.includes('--ci');
+  const allowOverlap = process.argv.includes('--allow-overlap') || process.argv.includes('--force') || isCI;
+  const collision = checkVersionOverlap(platform, version);
+  if (!collision.hasOverlap) return;
+
+  console.warn(formatOverlapWarning(collision));
+  if (!allowOverlap) {
+    const scriptName = platform === PLATFORM_MACOS ? 'build:m' : 'build:w';
+    console.error(`\n❌ [构建中断] 版本号重叠保护生效：当前待构建版本 v${version} 与上次已发布产物版本相同！`);
+    console.error(`请执行「npm run version:bump」自增版本号，或使用「npm run ${scriptName} -- --allow-overlap」强制覆盖。\n`);
+    process.exit(1);
+  }
+
+  if (isCI) {
+    console.log(`ℹ️ [CI] 检测到自动化流水线构建环境 (CI=true)，自动放行当前版本构建。\n`);
+  } else {
+    console.log(`⚠️ 已显式声明 --allow-overlap，允许同版本覆盖历史构建。\n`);
+  }
+}
+
+/**
+ * Resolve candidate Cargo release output directories including custom Dev Drive build-dir overrides.
+ * @param {string} tauriDir
+ * @returns {string[]}
+ */
+function resolveWindowsReleaseDirs(tauriDir) {
+  const dirs = [path.join(tauriDir, TARGET_DIR_NAME, RELEASE_PROFILE_NAME)];
   try {
-    const pkgPath = path.join(ROOT_DIR, 'package.json');
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, UTF8_ENCODING));
-    return pkg.version || '0.1.0';
-  } catch {
-    return '0.1.0';
+    const metaProc = spawnSync(
+      CARGO_CMD,
+      ['metadata', '--no-deps', '--format-version=1', '--manifest-path', path.join(tauriDir, 'Cargo.toml')],
+      { encoding: UTF8_ENCODING, cwd: tauriDir },
+    );
+    if (metaProc.status !== 0 || !metaProc.stdout) return dirs;
+    const meta = JSON.parse(metaProc.stdout);
+    const buildRoot = meta.build_directory || meta.target_directory;
+    if (!buildRoot) return dirs;
+    const buildRelease = path.join(buildRoot, RELEASE_PROFILE_NAME);
+    if (!dirs.includes(buildRelease)) dirs.push(buildRelease);
+  } catch (err) {
+    console.warn(`⚠️ 读取 cargo metadata 构建目录失败，回退默认 target/release: ${err.message}`);
   }
+  return dirs;
 }
 
-function safeRun(cmd, args, options = {}) {
-  let executable = cmd;
-  let execArgs = args;
-
-  if (process.platform === 'win32' && (cmd.endsWith('.cmd') || cmd.endsWith('.bat') || cmd === 'npm' || cmd === 'npx')) {
-    executable = 'cmd.exe';
-    execArgs = ['/d', '/s', '/c', cmd, ...args];
+function buildMacUniversalBinary(tauriDir, releaseDist, binName) {
+  for (const target of [MAC_ARM64_TARGET, MAC_X64_TARGET]) {
+    safeRun(
+      CARGO_CMD,
+      ['build', RELEASE_FLAG, BIN_FLAG, binName, TARGET_FLAG, target, NO_DEFAULT_FEATURES_FLAG],
+      { cwd: tauriDir },
+    );
   }
-
-  const result = spawnSync(executable, execArgs, {
-    stdio: 'inherit',
-    cwd: ROOT_DIR,
-    ...options,
-  });
-  if (result.error) throw result.error;
-  if (result.status !== 0) {
-    throw new Error(`Command ${cmd} ${args.join(' ')} failed with exit code ${result.status}`);
-  }
-  return result;
-}
-
-function getSha256(filePath) {
-  if (!fs.existsSync(filePath)) return 'N/A';
-  const buffer = fs.readFileSync(filePath);
-  return crypto.createHash('sha256').update(buffer).digest('hex');
-}
-
-function formatSize(bytes) {
-  if (bytes === 0) return ZERO_SIZE_FORMATTED;
-  const k = 1024;
-  const sizes = ['B', 'KB', 'MB', 'GB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+  const armBin = path.join(tauriDir, TARGET_DIR_NAME, MAC_ARM64_TARGET, RELEASE_PROFILE_NAME, binName);
+  const x64Bin = path.join(tauriDir, TARGET_DIR_NAME, MAC_X64_TARGET, RELEASE_PROFILE_NAME, binName);
+  const universalBin = path.join(releaseDist, binName);
+  safeRun('lipo', ['-create', armBin, x64Bin, '-output', universalBin]);
+  return universalBin;
 }
 
 function createZipArchive(sourceDir, zipPath, filesToInclude) {
@@ -103,6 +131,63 @@ function createZipArchive(sourceDir, zipPath, filesToInclude) {
       safeRun('tar', ['-czf', zipPath, ...filesToInclude], { cwd: sourceDir });
     }
   }
+}
+
+/**
+ * Generate SHA256SUMS.txt, RELEASE_INFO.json, and record the build in global ledger.
+ * @param {object} opts
+ * @returns {{ files: string[], shaLines: string[], artifacts: object[] }}
+ */
+function writeReleaseManifest({
+  releaseDist,
+  platform,
+  platformSuffix,
+  version,
+  extraMetadata = {},
+  bundleDescriptions = {},
+}) {
+  const entries = fs
+    .readdirSync(releaseDist)
+    .filter((f) => f !== 'SHA256SUMS.txt' && !f.endsWith('.json'))
+    .sort();
+  const shaLines = [];
+  const artifacts = [];
+
+  for (const file of entries) {
+    const fullPath = path.join(releaseDist, file);
+    const stat = fs.statSync(fullPath);
+    if (stat.isFile()) {
+      const sha = getSha256(fullPath);
+      shaLines.push(`${sha}  ${file}`);
+      artifacts.push({
+        file,
+        sizeBytes: stat.size,
+        sizeFormatted: formatSize(stat.size),
+        sha256: sha,
+        ...bundleDescriptions[file],
+      });
+    } else if (stat.isDirectory() && bundleDescriptions[file]) {
+      artifacts.push({
+        file,
+        ...bundleDescriptions[file],
+      });
+    }
+  }
+
+  fs.writeFileSync(path.join(releaseDist, 'SHA256SUMS.txt'), shaLines.join('\n') + '\n', UTF8_ENCODING);
+
+  const info = {
+    platform,
+    platformSuffix,
+    version: `v${version}${platformSuffix}`,
+    builtAt: new Date().toISOString(),
+    ...extraMetadata,
+    artifacts,
+  };
+  fs.writeFileSync(path.join(releaseDist, 'RELEASE_INFO.json'), JSON.stringify(info, null, 2) + '\n', UTF8_ENCODING);
+
+  recordBuild(platform, version, entries);
+  return { files: entries, shaLines, artifacts };
 }
 
 function generateWindowsHelperFiles(targetDir, version) {
@@ -131,25 +216,7 @@ function generateWindowsHelperFiles(targetDir, version) {
 
 function buildWindows() {
   const version = getAppVersion();
-  const isCI = process.env.CI === 'true' || process.env.GITHUB_ACTIONS === 'true' || process.argv.includes('--ci');
-  const allowOverlap = process.argv.includes('--allow-overlap') || process.argv.includes('--force') || isCI;
-
-  // 版本追踪系统：检查本次构建是否与历史产物版本重叠
-  const collision = checkVersionOverlap(PLATFORM_WINDOWS, version);
-  if (collision.hasOverlap) {
-    console.warn(formatOverlapWarning(collision));
-    if (!allowOverlap) {
-      console.error(`\n❌ [构建中断] 版本号重叠保护生效：当前待构建版本 v${version} 与上次已发布产物版本相同！`);
-      console.error(`请执行「npm run version:bump」自增版本号，或使用「npm run build:w -- --allow-overlap」强制覆盖。\n`);
-      process.exit(1);
-    } else {
-      if (isCI) {
-        console.log(`ℹ️ [CI] 检测到自动化流水线构建环境 (CI=true)，自动放行当前版本构建。\n`);
-      } else {
-        console.log(`⚠️ 已显式声明 --allow-overlap，允许同版本覆盖历史构建。\n`);
-      }
-    }
-  }
+  assertBuildVersionAllowed(PLATFORM_WINDOWS, version);
 
   console.log(`\n========================================`);
   console.log(`🔨 [Windows] 开始全自动生产级构建、封装与安装包打包 (v${version}w)...`);
@@ -169,42 +236,20 @@ function buildWindows() {
 
   // 3. 构建 Tauri 核心应用与 NSIS 官方安装包
   console.log(`\n⚙️ [3/6] 构建 Windows 核心应用与 NSIS 安装包 (npx tauri build --bundles nsis)...`);
-  let nsisBuilt = false;
   try {
     safeRun(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['tauri', 'build', '--bundles', 'nsis', '--ci']);
-    nsisBuilt = true;
   } catch (e) {
     console.warn(`  ⚠️ NSIS 打包失败或受限，回退至纯 Cargo 编译: ${e.message}`);
-    safeRun('cargo', ['build', '--release', '--bin', 'GoogleAccountManager-w'], { cwd: tauriDir });
+    safeRun(CARGO_CMD, ['build', RELEASE_FLAG, BIN_FLAG, 'GoogleAccountManager-w'], { cwd: tauriDir });
   }
 
   // 4. 编译免安装独立启动器 Google-Account-Manager-w.exe
   console.log(`\n⚙️ [4/6] 编译免安装独立启动器 Google-Account-Manager-w.exe...`);
-  safeRun('cargo', ['build', '--release', '--bin', 'Google-Account-Manager-w', '--no-default-features'], { cwd: tauriDir });
+  safeRun(CARGO_CMD, ['build', RELEASE_FLAG, BIN_FLAG, 'Google-Account-Manager-w', NO_DEFAULT_FEATURES_FLAG], { cwd: tauriDir });
 
   // 5. 归档二进制产物并生成辅助脚本
   console.log(`\n🚚 [5/6] 归档封装产物至 dist-release/windows/...`);
-  const releaseCandidateDirs = [path.join(tauriDir, 'target', 'release')];
-  try {
-    const metaProc = spawnSync(
-      'cargo',
-      ['metadata', '--no-deps', '--format-version=1', '--manifest-path', path.join(tauriDir, 'Cargo.toml')],
-      { encoding: UTF8_ENCODING, cwd: tauriDir },
-    );
-    if (metaProc.status === 0 && metaProc.stdout) {
-      const meta = JSON.parse(metaProc.stdout);
-      const buildRoot = meta.build_directory || meta.target_directory;
-      if (buildRoot) {
-        const buildRelease = path.join(buildRoot, 'release');
-        if (!releaseCandidateDirs.includes(buildRelease)) {
-          releaseCandidateDirs.push(buildRelease);
-        }
-      }
-    }
-  } catch {
-    // Fallback to target/release only
-  }
-
+  const releaseCandidateDirs = resolveWindowsReleaseDirs(tauriDir);
   const targetRelease = releaseCandidateDirs[0];
   const resolveRealReleaseArtifact = (fileName) => {
     for (const dir of releaseCandidateDirs) {
@@ -218,14 +263,17 @@ function buildWindows() {
 
   const baseFiles = ['Google-Account-Manager-w.exe', 'GoogleAccountManager-w.exe', 'WebView2Loader.dll'];
 
+  const requiredWindowsBins = new Set(['Google-Account-Manager-w.exe', 'GoogleAccountManager-w.exe']);
   for (const item of baseFiles) {
     const srcPath = resolveRealReleaseArtifact(item);
     const destPath = path.join(releaseDist, item);
     if (srcPath) {
       fs.copyFileSync(srcPath, destPath);
       console.log(`  -> 写入: ${item} (${formatSize(fs.statSync(destPath).size)})`);
+    } else if (requiredWindowsBins.has(item)) {
+      throw new Error(`Missing required Windows release binary: ${item}`);
     } else {
-      console.warn(`  ⚠️ 未找到有效的 Release 产物: ${item}`);
+      console.warn(`  ⚠️ 未找到可选 Release 依赖: ${item}`);
     }
   }
 
@@ -269,54 +317,27 @@ function buildWindows() {
     console.log(`  -> 生成便携压缩包: ${zipFileName} (${formatSize(fs.statSync(zipDestPath).size)})`);
   }
 
-  // 生成 SHA256SUMS.txt 与 RELEASE_INFO.json
-  const allReleaseFiles = fs.readdirSync(releaseDist).filter(f => f !== 'SHA256SUMS.txt' && !f.endsWith('.json'));
-  const shaLines = [];
-  const artifacts = [];
-
-  for (const file of allReleaseFiles) {
-    const fullPath = path.join(releaseDist, file);
-    const stat = fs.statSync(fullPath);
-    if (!stat.isFile()) continue;
-    const sha = getSha256(fullPath);
-    shaLines.push(`${sha}  ${file}`);
-    artifacts.push({
-      file,
-      sizeBytes: stat.size,
-      sizeFormatted: formatSize(stat.size),
-      sha256: sha
-    });
-  }
-
-  fs.writeFileSync(path.join(releaseDist, 'SHA256SUMS.txt'), shaLines.join('\n') + '\n', UTF8_ENCODING);
-
-  const info = {
+  // 生成 SHA256SUMS.txt、RELEASE_INFO.json 并记录至版本追踪全局台账
+  writeReleaseManifest({
+    releaseDist,
     platform: PLATFORM_WINDOWS,
-    platformSuffix: "w",
-    version: `v${version}w`,
-    builtAt: new Date().toISOString(),
-    artifacts
-  };
-  fs.writeFileSync(path.join(releaseDist, 'RELEASE_INFO.json'), JSON.stringify(info, null, 2), UTF8_ENCODING);
-
-  // 记录至版本追踪全局台账
-  recordBuild(PLATFORM_WINDOWS, version, allReleaseFiles);
+    platformSuffix: 'w',
+    version,
+  });
 
   // 快速执行验证
   const standaloneExe = path.join(releaseDist, 'Google-Account-Manager-w.exe');
   if (fs.existsSync(standaloneExe)) {
-    try {
-      const verProc = spawnSync(standaloneExe, ['--version'], { encoding: UTF8_ENCODING });
-      const verOut = (verProc.stdout || '').trim();
-      console.log(`\n🔍 [自检] 独立启动器版本自检输出: [${verOut}]`);
-      if (verOut === `v${version}w`) {
-        console.log(`✨ 版本号精准符合规范: v${version}w`);
-      } else {
-        console.warn(`⚠️ 版本输出不符合预期: ${verOut}`);
-      }
-    } catch (e) {
-      console.warn(`⚠️ 无法执行版本验证: ${e.message}`);
+    const verProc = spawnSync(standaloneExe, ['--version'], { encoding: UTF8_ENCODING });
+    if (verProc.status !== 0) {
+      throw new Error(`Standalone binary self-check failed with status ${verProc.status}`);
     }
+    const verOut = (verProc.stdout || '').trim();
+    console.log(`\n🔍 [自检] 独立启动器版本自检输出: [${verOut}]`);
+    if (verOut !== `v${version}w`) {
+      throw new Error(`Standalone version mismatch: expected v${version}w, got "${verOut}"`);
+    }
+    console.log(`✨ 版本号精准符合规范: v${version}w`);
   }
 
   console.log(`\n🎉 Windows 产物封装大功告成！归档目录: ${releaseDist}`);
@@ -328,25 +349,7 @@ function buildWindows() {
 
 function buildMacOSNative() {
   const version = getAppVersion();
-  const isCI = process.env.CI === 'true' || process.env.GITHUB_ACTIONS === 'true' || process.argv.includes('--ci');
-  const allowOverlap = process.argv.includes('--allow-overlap') || process.argv.includes('--force') || isCI;
-
-  // 版本追踪系统：检查本次构建是否与历史产物版本重叠
-  const collision = checkVersionOverlap(PLATFORM_MACOS, version);
-  if (collision.hasOverlap) {
-    console.warn(formatOverlapWarning(collision));
-    if (!allowOverlap) {
-      console.error(`\n❌ [构建中断] 版本号重叠保护生效：当前待构建版本 v${version} 与上次已发布产物版本相同！`);
-      console.error(`请执行「npm run version:bump」自增版本号，或使用「npm run build:m -- --allow-overlap」强制覆盖。\n`);
-      process.exit(1);
-    } else {
-      if (isCI) {
-        console.log(`ℹ️ [CI] 检测到自动化流水线构建环境 (CI=true)，自动放行当前版本构建。\n`);
-      } else {
-        console.log(`⚠️ 已显式声明 --allow-overlap，允许同版本覆盖历史构建。\n`);
-      }
-    }
-  }
+  assertBuildVersionAllowed(PLATFORM_MACOS, version);
 
   console.log(`\n========================================`);
   console.log(`🍏 [macOS] 本地原生环境全自动双架构编译与打包 (v${version}m)...`);
@@ -360,25 +363,10 @@ function buildMacOSNative() {
   console.log(`\n🎨 [1/4] 构建 Vite 前端资源 (dist/)...`);
   safeRun('npm', ['run', 'build']);
 
-  // 2. 双架构编译
-  console.log(`\n⚙️ [2/4] 编译 Apple Silicon (aarch64) 与 Intel (x86_64) 二进制...`);
-  safeRun('cargo', ['build', '--release', '--bin', 'Google-Account-Manager-m', '--target', 'aarch64-apple-darwin', '--no-default-features'], { cwd: tauriDir });
-  safeRun('cargo', ['build', '--release', '--bin', 'Google-Account-Manager-m', '--target', 'x86_64-apple-darwin', '--no-default-features'], { cwd: tauriDir });
-  safeRun('cargo', ['build', '--release', '--bin', 'GoogleAccountManager-m', '--target', 'aarch64-apple-darwin', '--no-default-features'], { cwd: tauriDir });
-  safeRun('cargo', ['build', '--release', '--bin', 'GoogleAccountManager-m', '--target', 'x86_64-apple-darwin', '--no-default-features'], { cwd: tauriDir });
-
-  // 3. lipo 合并生成 Universal 2 镜像
-  console.log(`\n🔗 [3/4] lipo 合并生成 Universal 2 通用二进制...`);
-  const standaloneArm = path.join(tauriDir, 'target', 'aarch64-apple-darwin', 'release', 'Google-Account-Manager-m');
-  const standaloneX86 = path.join(tauriDir, 'target', 'x86_64-apple-darwin', 'release', 'Google-Account-Manager-m');
-  const standaloneUniv = path.join(releaseDist, 'Google-Account-Manager-m');
-  safeRun('lipo', ['-create', standaloneArm, standaloneX86, '-output', standaloneUniv]);
-
-  const coreArm = path.join(tauriDir, 'target', 'aarch64-apple-darwin', 'release', 'GoogleAccountManager-m');
-  const coreX86 = path.join(tauriDir, 'target', 'x86_64-apple-darwin', 'release', 'GoogleAccountManager-m');
-  const coreUniv = path.join(releaseDist, 'GoogleAccountManager-m');
-  safeRun('lipo', ['-create', coreArm, coreX86, '-output', coreUniv]);
-
+  // 2-3. 双架构编译并 lipo 合并 Universal 2 二进制
+  console.log(`\n⚙️ [2-3/4] 编译 Apple Silicon + Intel 二进制并合并 Universal 2...`);
+  const standaloneUniv = buildMacUniversalBinary(tauriDir, releaseDist, 'Google-Account-Manager-m');
+  const coreUniv = buildMacUniversalBinary(tauriDir, releaseDist, 'GoogleAccountManager-m');
   safeRun('chmod', ['+x', standaloneUniv, coreUniv]);
 
   // 4. 组装 .app 包与 tar.gz 分发包
@@ -428,170 +416,60 @@ function buildMacOSNative() {
 `;
   fs.writeFileSync(path.join(appBundle, 'Contents', 'Info.plist'), plist, UTF8_ENCODING);
 
-  // 打包 tar.gz
+  // 打包 tar.gz 与 macOS .app Zip 分发包
   const tarballPath = path.join(releaseDist, 'Google-Account-Manager-m.tar.gz');
   safeRun('tar', ['-czf', tarballPath, 'GoogleAccountManager-m', 'Google-Account-Manager-m', 'GoogleAccountManager-m.app'], { cwd: releaseDist });
 
-  // 生成 SHA256SUMS.txt
-  const shaLines = [
-    `${getSha256(coreUniv)}  GoogleAccountManager-m`,
-    `${getSha256(standaloneUniv)}  Google-Account-Manager-m`,
-    `${getSha256(tarballPath)}  Google-Account-Manager-m.tar.gz`
-  ];
-  fs.writeFileSync(path.join(releaseDist, 'SHA256SUMS.txt'), shaLines.join('\n') + '\n', UTF8_ENCODING);
+  const appZipPath = path.join(releaseDist, 'GoogleAccountManager-m-macOS.zip');
+  if (fs.existsSync(appZipPath)) {
+    fs.rmSync(appZipPath, { force: true });
+  }
+  safeRun('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', 'GoogleAccountManager-m.app', appZipPath], { cwd: releaseDist });
 
-  // 记录至版本追踪全局台账
-  const macFiles = fs.readdirSync(releaseDist).filter(f => f !== 'SHA256SUMS.txt' && !f.endsWith('.json'));
-  recordBuild(PLATFORM_MACOS, version, macFiles);
+  // 生成 SHA256SUMS.txt、RELEASE_INFO.json 并记录至版本追踪全局台账
+  writeReleaseManifest({
+    releaseDist,
+    platform: PLATFORM_MACOS,
+    platformSuffix: 'm',
+    version,
+    extraMetadata: {
+      architectures: ['x86_64', 'arm64'],
+      isUniversalBinary: true,
+    },
+    bundleDescriptions: {
+      'GoogleAccountManager-m.app': {
+        type: 'macOS Native Application Bundle',
+        architectures: UNIVERSAL_ARCH_LABEL,
+      },
+      'GoogleAccountManager-m-macOS.zip': {
+        type: 'macOS App Zip Archive',
+        architectures: UNIVERSAL_ARCH_LABEL,
+      },
+      'GoogleAccountManager-m': {
+        type: 'Mach-O Universal Executable',
+        architectures: UNIVERSAL_ARCH_LABEL,
+      },
+      'Google-Account-Manager-m': {
+        type: 'Mach-O Universal Executable',
+        architectures: UNIVERSAL_ARCH_LABEL,
+      },
+      'Google-Account-Manager-m.tar.gz': {
+        type: 'Gzip Compressed Tarball',
+        architectures: UNIVERSAL_ARCH_LABEL,
+      },
+    },
+  });
 
   console.log(`\n🎉 macOS 本地原生封装大功告成！归档目录: ${releaseDist}`);
 }
 
-function buildMacOSRemote() {
-  const version = getAppVersion();
-  console.log(`\n========================================`);
-  console.log(`🍏 [macOS] 开始自动化全流程构建与发布封装 (v${version}m, 远端构建集群)...`);
-  console.log(`========================================`);
-
-  // 1. 切分 macOS 源码包
-  console.log(`📦 [1/5] 执行平台切分，生成 macOS 专属纯净源码...`);
-  safeRun(process.execPath, [path.join(__dirname, 'slice-platform.mjs'), '--platform=macos']);
-
-  // 2. 同步源码至远端构建机
-  console.log(`\n🔄 [2/5] 同步切分源码至远端交叉编译构建集群...`);
-  safeRun(process.execPath, [path.join(__dirname, '..', 'qa', 'remote-verify.mjs'), 'sync']);
-
-  // 3. 在远端执行双架构编译与 Universal 2 二进制合并
-  console.log(`\n⚙️ [3/5] 云端编译 Apple Silicon (arm64) 与 Intel (x86_64) 二进制，并生成 Universal 2 镜像...`);
-  const remoteBuildCmd = [
-    `cd ${REMOTE_DIR}`,
-    `cargo zigbuild --release --bin Google-Account-Manager-m --target aarch64-apple-darwin --no-default-features --manifest-path src-tauri/Cargo.toml`,
-    `cargo zigbuild --release --bin Google-Account-Manager-m --target x86_64-apple-darwin --no-default-features --manifest-path src-tauri/Cargo.toml`,
-    `cargo zigbuild --release --bin GoogleAccountManager-m --target aarch64-apple-darwin --no-default-features --manifest-path src-tauri/Cargo.toml`,
-    `cargo zigbuild --release --bin GoogleAccountManager-m --target x86_64-apple-darwin --no-default-features --manifest-path src-tauri/Cargo.toml`,
-    `lipo -create src-tauri/target/aarch64-apple-darwin/release/Google-Account-Manager-m src-tauri/target/x86_64-apple-darwin/release/Google-Account-Manager-m -output src-tauri/target/release_universal_Google-Account-Manager-m`,
-    `lipo -create src-tauri/target/aarch64-apple-darwin/release/GoogleAccountManager-m src-tauri/target/x86_64-apple-darwin/release/GoogleAccountManager-m -output src-tauri/target/release_universal_GoogleAccountManager-m`
-  ].join(' && ');
-
-  safeRun('ssh', ['-p', String(SSH_PORT), '-o', 'StrictHostKeyChecking=no', `${SSH_USER}@${SSH_HOST}`, remoteBuildCmd]);
-
-  // 4. 组装 macOS 原生 .app 捆绑包与单文件归档
-  console.log(`\n📦 [4/5] 远端组装 GoogleAccountManager-m.app 捆绑包与 tar.gz 分发包...`);
-  const assembleCmd = [
-    `mkdir -p ${REMOTE_RELEASE_DIR}/GoogleAccountManager-m.app/Contents/MacOS ${REMOTE_RELEASE_DIR}/GoogleAccountManager-m.app/Contents/Resources`,
-    `cp ${REMOTE_DIR}/src-tauri/target/release_universal_GoogleAccountManager-m ${REMOTE_RELEASE_DIR}/GoogleAccountManager-m`,
-    `cp ${REMOTE_DIR}/src-tauri/target/release_universal_Google-Account-Manager-m ${REMOTE_RELEASE_DIR}/Google-Account-Manager-m`,
-    `cp ${REMOTE_RELEASE_DIR}/GoogleAccountManager-m ${REMOTE_RELEASE_DIR}/GoogleAccountManager-m.app/Contents/MacOS/GoogleAccountManager-m`,
-    `chmod +x ${REMOTE_RELEASE_DIR}/GoogleAccountManager-m ${REMOTE_RELEASE_DIR}/Google-Account-Manager-m ${REMOTE_RELEASE_DIR}/GoogleAccountManager-m.app/Contents/MacOS/GoogleAccountManager-m`,
-    `cp ${REMOTE_DIR}/src-tauri/icons/icon.ico ${REMOTE_RELEASE_DIR}/GoogleAccountManager-m.app/Contents/Resources/icon.ico`,
-    `cat << 'EOF' > ${REMOTE_RELEASE_DIR}/GoogleAccountManager-m.app/Contents/Info.plist
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundlePackageType</key>
-    <string>APPL</string>
-    <key>CFBundleName</key>
-    <string>GoogleAccountManager-m</string>
-    <key>CFBundleDisplayName</key>
-    <string>Google 账号管理保险箱</string>
-    <key>CFBundleIdentifier</key>
-    <string>com.local.googleaccountmanager.macos</string>
-    <key>CFBundleVersion</key>
-    <string>${version}</string>
-    <key>CFBundleShortVersionString</key>
-    <string>v${version}m</string>
-    <key>CFBundleExecutable</key>
-    <string>GoogleAccountManager-m</string>
-    <key>CFBundleIconFile</key>
-    <string>icon</string>
-    <key>LSMinimumSystemVersion</key>
-    <string>10.15.0</string>
-    <key>NSHighResolutionCapable</key>
-    <true/>
-    <key>NSSupportsAutomaticGraphicsSwitching</key>
-    <true/>
-</dict>
-</plist>
-EOF`,
-    `cd ${REMOTE_RELEASE_DIR} && tar -czf Google-Account-Manager-m.tar.gz GoogleAccountManager-m Google-Account-Manager-m GoogleAccountManager-m.app`
-  ].join(' && ');
-
-  safeRun('ssh', ['-p', String(SSH_PORT), '-o', 'StrictHostKeyChecking=no', `${SSH_USER}@${SSH_HOST}`, assembleCmd]);
-
-  // 5. 拉取封装产物回本地 dist-release/macos/
-  console.log(`\n🚚 [5/5] 回传 macOS 封装产物至本地 dist-release/macos/...`);
-  const releaseDist = path.join(ROOT_DIR, 'dist-release', PLATFORM_MACOS);
-  fs.mkdirSync(releaseDist, { recursive: true });
-
-  safeRun('scp', ['-P', String(SSH_PORT), '-r', '-o', 'StrictHostKeyChecking=no', `${SSH_USER}@${SSH_HOST}:${REMOTE_RELEASE_DIR}/*`, `${releaseDist}/`]);
-
-  // 更新本地 RELEASE_INFO.json 与 SHA256SUMS.txt
-  const artifacts = [
-    {
-      file: "GoogleAccountManager-m.app",
-      type: "macOS Native Application Bundle",
-      description: "macOS 原生双击运行应用包 (Aqua 主题/独立沙箱/带应用图标与 Info.plist)",
-      architectures: "Universal (x86_64 + arm64 Apple Silicon)"
-    },
-    {
-      file: "GoogleAccountManager-m",
-      sizeBytes: fs.existsSync(path.join(releaseDist, "GoogleAccountManager-m")) ? fs.statSync(path.join(releaseDist, "GoogleAccountManager-m")).size : 0,
-      sizeFormatted: fs.existsSync(path.join(releaseDist, "GoogleAccountManager-m")) ? formatSize(fs.statSync(path.join(releaseDist, "GoogleAccountManager-m")).size) : ZERO_SIZE_FORMATTED,
-      sha256: getSha256(path.join(releaseDist, "GoogleAccountManager-m")),
-      type: "Mach-O Universal Executable",
-      architectures: "Universal (x86_64 + arm64)"
-    },
-    {
-      file: "Google-Account-Manager-m",
-      sizeBytes: fs.existsSync(path.join(releaseDist, "Google-Account-Manager-m")) ? fs.statSync(path.join(releaseDist, "Google-Account-Manager-m")).size : 0,
-      sizeFormatted: fs.existsSync(path.join(releaseDist, "Google-Account-Manager-m")) ? formatSize(fs.statSync(path.join(releaseDist, "Google-Account-Manager-m")).size) : ZERO_SIZE_FORMATTED,
-      sha256: getSha256(path.join(releaseDist, "Google-Account-Manager-m")),
-      type: "Mach-O Universal Executable",
-      architectures: "Universal (x86_64 + arm64)"
-    },
-    {
-      file: "Google-Account-Manager-m.tar.gz",
-      sizeBytes: fs.existsSync(path.join(releaseDist, "Google-Account-Manager-m.tar.gz")) ? fs.statSync(path.join(releaseDist, "Google-Account-Manager-m.tar.gz")).size : 0,
-      sizeFormatted: fs.existsSync(path.join(releaseDist, "Google-Account-Manager-m.tar.gz")) ? formatSize(fs.statSync(path.join(releaseDist, "Google-Account-Manager-m.tar.gz")).size) : ZERO_SIZE_FORMATTED,
-      sha256: getSha256(path.join(releaseDist, "Google-Account-Manager-m.tar.gz")),
-      type: "Gzip Compressed Tarball",
-      description: "包含完整 .app 捆绑包与双架构二进制的单文件分发包"
-    }
-  ];
-
-  const info = {
-    platform: PLATFORM_MACOS,
-    platformSuffix: "m",
-    version: `v${version}m`,
-    builtAt: new Date().toISOString(),
-    architectures: ["x86_64", "arm64"],
-    isUniversalBinary: true,
-    artifacts
-  };
-  fs.writeFileSync(path.join(releaseDist, 'RELEASE_INFO.json'), JSON.stringify(info, null, 2), UTF8_ENCODING);
-
-  const shaLines = [
-    `${getSha256(path.join(releaseDist, "GoogleAccountManager-m"))}  GoogleAccountManager-m`,
-    `${getSha256(path.join(releaseDist, "Google-Account-Manager-m"))}  Google-Account-Manager-m`,
-    `${getSha256(path.join(releaseDist, "Google-Account-Manager-m.tar.gz"))}  Google-Account-Manager-m.tar.gz`
-  ];
-  fs.writeFileSync(path.join(releaseDist, 'SHA256SUMS.txt'), shaLines.join('\n') + '\n', UTF8_ENCODING);
-
-  console.log(`\n🎉 macOS 产物全自动封装大功告成！归档目录: ${releaseDist}`);
-  console.log(`已就绪产物:`);
-  console.log(`  🍏 GoogleAccountManager-m.app  (macOS 原生双击运行包)`);
-  console.log(`  🖥️ GoogleAccountManager-m      (Universal 2: x86_64 + arm64 二进制)`);
-  console.log(`  ⚙️ Google-Account-Manager-m    (Universal 2: x86_64 + arm64 独立启动器)`);
-  console.log(`  📦 Google-Account-Manager-m.tar.gz (单文件分发包)`);
-}
-
 function buildMacOS() {
-  if (process.platform === 'darwin') {
-    buildMacOSNative();
-  } else {
-    buildMacOSRemote();
+  if (process.platform !== 'darwin') {
+    throw new Error(
+      'macOS Universal 2 packaging requires a native macOS host or GitHub Actions (`macos-14`). Remote Linux cross-build support has been removed.'
+    );
   }
+  buildMacOSNative();
 }
 
 function main() {

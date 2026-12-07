@@ -558,11 +558,14 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
-import type { GoogleAccount, VaultStatus, ViewMode, SortMode, AppVersionInfo } from './types';
+import type { GoogleAccount, VaultStatus, AppVersionInfo } from './types';
 import { api } from './api';
 import { SORT_OPTIONS, sortAccounts } from './utils/sort';
 import { formatDisplayPath } from './utils/path';
 import { clearSensitiveClipboardNow } from './utils/clipboard';
+import { useVaultSettings } from './composables/useVaultSettings';
+import { useAccountSelection } from './composables/useAccountSelection';
+import { useAgyOAuthBridge } from './composables/useAgyOAuthBridge';
 import VaultUnlock from './components/VaultUnlock.vue';
 import AccountCard from './components/AccountCard.vue';
 import AccountTable from './components/AccountTable.vue';
@@ -575,11 +578,6 @@ import GroupManagerModal from './components/GroupManagerModal.vue';
 import GroupBadge from './components/GroupBadge.vue';
 import AccountGroupSelect from './components/AccountGroupSelect.vue';
 import BatchRenameModal from './components/BatchRenameModal.vue';
-import {
-  computeInvertedSelection,
-  pruneSelectedIds,
-  countHiddenSelected,
-} from './utils/selection';
 import { computePopoverPosition } from './utils/popover';
 import {
   normalizeGroupName,
@@ -591,29 +589,7 @@ const appVersion = ref<AppVersionInfo | null>(null);
 const showLogModal = ref(false);
 const showGroupManagerModal = ref(false);
 const showBatchRenameModal = ref(false);
-const selectedAccountIds = ref<Set<string>>(new Set());
-const selectionEpoch = ref(0);
 const persistentGroups = ref<string[]>([]);
-
-const AUTO_LOCK_STORAGE_KEY = 'vault_auto_lock_minutes';
-const DEFAULT_AUTO_LOCK_MINUTES = 15;
-const parsedAutoLock = Number.parseInt(localStorage.getItem(AUTO_LOCK_STORAGE_KEY) || '', 10);
-const autoLockMinutes = ref<number>(
-  Number.isFinite(parsedAutoLock) && [0, 15, 30, 60].includes(parsedAutoLock)
-    ? parsedAutoLock
-    : DEFAULT_AUTO_LOCK_MINUTES
-);
-let lastUserActivityAt = Date.now();
-let idleAutoLockTimer: number | null = null;
-
-watch(autoLockMinutes, (val) => {
-  localStorage.setItem(AUTO_LOCK_STORAGE_KEY, String(val));
-  lastUserActivityAt = Date.now();
-});
-
-function recordUserActivity() {
-  lastUserActivityAt = Date.now();
-}
 
 const vaultStatus = reactive<VaultStatus>({
   is_unlocked: false,
@@ -625,10 +601,6 @@ const accounts = ref<GoogleAccount[]>([]);
 const searchQuery = ref('');
 const selectedPlatform = ref('ALL');
 const selectedStatus = ref('ALL');
-const viewMode = ref<ViewMode>('compact');
-const selectedSortMode = ref<SortMode>(
-  (localStorage.getItem('preferred_sort_mode') as SortMode) || 'group'
-);
 const isSortMenuOpen = ref(false);
 const sortDropdownRef = ref<HTMLElement | null>(null);
 const sortMenuRef = ref<HTMLElement | null>(null);
@@ -636,15 +608,24 @@ const sortMenuStyle = ref<Record<string, string>>({});
 const agyPillRef = ref<HTMLElement | null>(null);
 const selectedOAuthFilter = ref<'ALL' | 'UNAUTH' | 'AUTHED'>('ALL');
 
-function setSortMode(mode: SortMode) {
-  selectedSortMode.value = mode;
-  localStorage.setItem('preferred_sort_mode', mode);
+const {
+  autoLockMinutes,
+  viewMode,
+  selectedSortMode,
+  currentSortOption,
+  setSortMode: applySortMode,
+  setViewMode,
+} = useVaultSettings({
+  isUnlocked: () => vaultStatus.is_unlocked,
+  onAutoLock: (notice) => {
+    void handleLogout(notice);
+  },
+});
+
+function setSortMode(mode: Parameters<typeof applySortMode>[0]) {
+  applySortMode(mode);
   isSortMenuOpen.value = false;
 }
-
-const currentSortOption = computed(() => {
-  return SORT_OPTIONS.find((o) => o.value === selectedSortMode.value) || SORT_OPTIONS[0];
-});
 
 function updateSortMenuPosition() {
   if (!sortDropdownRef.value) return;
@@ -720,10 +701,46 @@ function handleClickOutside(e: Event) {
 const showAccountModal = ref(false);
 const showExportModal = ref(false);
 const showProxyModal = ref(false);
-const showOAuthModal = ref(false);
 const accountModalBusy = ref(false);
 const batchRenameBusy = ref(false);
-const oauthLaunchBusy = ref(false);
+const selectedAccount = ref<GoogleAccount | null>(null);
+const proxyTargetAccount = ref<GoogleAccount | null>(null);
+
+const {
+  selectedAccountIds,
+  selectionEpoch,
+  hiddenSelectedCount,
+  handleToggleSelect,
+  handleSelectRange,
+  handleInvertSelection,
+  handleToggleSelectAll,
+  handleSelectAllFiltered,
+  clearSelection,
+  pruneAgainstAccounts,
+  deleteSelectedId,
+} = useAccountSelection(() => filteredAccounts.value);
+
+const {
+  showOAuthModal,
+  oauthLaunchBusy,
+  pendingOAuthUrl,
+  agyRunning,
+  showAgyMenu,
+  checkPendingOAuth,
+  handleRegisterShim,
+  handleUnregisterShim,
+  handleCloseOAuthModal,
+  handleLaunchOAuthFromModal,
+  handleToggleAccountOAuth,
+} = useAgyOAuthBridge({
+  isUnlocked: () => vaultStatus.is_unlocked,
+  getAccounts: () => accounts.value,
+  setAccountAt: (idx, updated) => {
+    accounts.value[idx] = updated;
+  },
+  loadAccounts,
+  showToast,
+});
 
 const isAnyModalOpen = computed(() => {
   return (
@@ -742,42 +759,6 @@ watch(isAnyModalOpen, (isOpen) => {
     document.body.style.overflow = isOpen ? 'hidden' : '';
   }
 });
-const pendingOAuthUrl = ref<string | null>(null);
-let oauthPollTimer: number | null = null;
-const selectedAccount = ref<GoogleAccount | null>(null);
-const proxyTargetAccount = ref<GoogleAccount | null>(null);
-
-const agyRunning = ref(false);
-const showAgyMenu = ref(false);
-let agyStatusTimer: number | null = null;
-
-async function refreshAgyStatus() {
-  try {
-    const res = await api.checkAgyStatus();
-    agyRunning.value = Boolean(res.agy_running);
-    if (res.has_pending_oauth && !pendingOAuthUrl.value) {
-      checkPendingOAuth();
-    }
-  } catch {}
-}
-
-async function handleRegisterShim() {
-  try {
-    const msg = await api.registerUrlShim();
-    showToast(msg || '已成功激活 Windows 分发器');
-  } catch (err: unknown) {
-    showToast(`注册失败: ${err instanceof Error ? err.message : String(err)}`);
-  }
-}
-
-async function handleUnregisterShim() {
-  try {
-    const msg = await api.unregisterUrlShim();
-    showToast(msg || '已注销 Windows 分发器');
-  } catch (err: unknown) {
-    showToast(`注销失败: ${err instanceof Error ? err.message : String(err)}`);
-  }
-}
 
 const toastMessage = ref('');
 let toastTimer: number | null = null;
@@ -841,13 +822,6 @@ const existingGroupNames = computed(() => {
   return customGroupsWithCounts.value.map((g) => g.name);
 });
 
-const hiddenSelectedCount = computed(() => {
-  return countHiddenSelected(
-    selectedAccountIds.value,
-    filteredAccounts.value.map((a) => a.id)
-  );
-});
-
 function handleFilterGroup(groupName: string) {
   selectedGroup.value = groupName;
   showToast(`已筛选分组: ${groupName === '__UNGROUPED__' ? '未分组' : groupName}`);
@@ -865,70 +839,6 @@ function resetAllFilters() {
   selectedGroup.value = 'ALL';
   selectedStatus.value = 'ALL';
   selectedOAuthFilter.value = 'ALL';
-}
-
-function handleToggleSelect(id: string) {
-  const next = new Set(selectedAccountIds.value);
-  if (next.has(id)) {
-    next.delete(id);
-  } else {
-    next.add(id);
-  }
-  selectedAccountIds.value = next;
-}
-
-function handleSelectRange(rangeIds: string[], willSelect: boolean) {
-  const next = new Set(selectedAccountIds.value);
-  for (const id of rangeIds) {
-    if (willSelect) {
-      next.add(id);
-    } else {
-      next.delete(id);
-    }
-  }
-  selectedAccountIds.value = next;
-}
-
-function handleInvertSelection() {
-  const currentFilteredIds = filteredAccounts.value.map((a) => a.id);
-  selectedAccountIds.value = computeInvertedSelection(
-    selectedAccountIds.value,
-    currentFilteredIds
-  );
-  selectionEpoch.value += 1;
-}
-
-function handleToggleSelectAll() {
-  const currentFilteredIds = filteredAccounts.value.map((a) => a.id);
-  const isAllSelected =
-    currentFilteredIds.length > 0 &&
-    currentFilteredIds.every((id) => selectedAccountIds.value.has(id));
-  const next = new Set(selectedAccountIds.value);
-  if (isAllSelected) {
-    for (const id of currentFilteredIds) {
-      next.delete(id);
-    }
-  } else {
-    for (const id of currentFilteredIds) {
-      next.add(id);
-    }
-  }
-  selectedAccountIds.value = next;
-  selectionEpoch.value += 1;
-}
-
-function handleSelectAllFiltered() {
-  const next = new Set(selectedAccountIds.value);
-  for (const a of filteredAccounts.value) {
-    next.add(a.id);
-  }
-  selectedAccountIds.value = next;
-  selectionEpoch.value += 1;
-}
-
-function clearSelection() {
-  selectedAccountIds.value = new Set();
-  selectionEpoch.value += 1;
 }
 
 async function handleBatchRenameApply(
@@ -1112,11 +1022,6 @@ const filteredAccounts = computed(() => {
   return sortAccounts(list, selectedSortMode.value);
 });
 
-function setViewMode(mode: ViewMode) {
-  viewMode.value = mode;
-  localStorage.setItem('preferred_view_mode', mode);
-}
-
 function showToast(msg: string) {
   toastMessage.value = msg;
   if (toastTimer) clearTimeout(toastTimer);
@@ -1133,16 +1038,11 @@ async function loadAccounts() {
     try {
       const groups = await api.listGroups();
       persistentGroups.value = groups;
-    } catch {}
-
-    const pruned = pruneSelectedIds(
-      selectedAccountIds.value,
-      list.map((a) => a.id)
-    );
-    if (pruned.size !== selectedAccountIds.value.size) {
-      selectedAccountIds.value = pruned;
-      selectionEpoch.value += 1;
+    } catch (groupErr) {
+      console.debug('[Groups] Skipped loading persistent groups:', groupErr);
     }
+
+    pruneAgainstAccounts(list);
 
     if (
       selectedGroup.value === '__UNGROUPED__' &&
@@ -1183,94 +1083,6 @@ function handleUnlocked(status: VaultStatus) {
   loadAccounts();
   showToast('保险箱已成功解锁');
   checkPendingOAuth();
-}
-
-async function checkPendingOAuth() {
-  try {
-    const url = await api.getPendingOAuth();
-    if (url) {
-      if (pendingOAuthUrl.value !== url) {
-        pendingOAuthUrl.value = url;
-        api.logFromFrontend('info', '前端捕获到待处理的 OAuth 认证请求: ' + url, 'App');
-      }
-      if (vaultStatus.is_unlocked && !showOAuthModal.value) {
-        showOAuthModal.value = true;
-      }
-    }
-  } catch {}
-}
-
-function handleCloseOAuthModal() {
-  showOAuthModal.value = false;
-  api.clearPendingOAuth();
-  pendingOAuthUrl.value = null;
-}
-
-async function handleLaunchOAuthFromModal(account: GoogleAccount, url: string) {
-  oauthLaunchBusy.value = true;
-  try {
-    const res = await api.launchBrowser(account, undefined, url);
-    if (!res || !res.ok) {
-      const errMsg = res?.error || '未能启动指纹浏览器';
-      showToast(`❌ 启动失败: ${errMsg}`);
-      api.logFromFrontend('error', `启动 OAuth 浏览器失败: ${errMsg}`, 'App');
-      return;
-    }
-    if (res.warning) {
-      showToast(res.warning);
-    }
-
-    // 标记账号为已完成 OAuth 认证并自动持久化
-    const updated: GoogleAccount = {
-      ...account,
-      oauth_authorized: true,
-      oauth_authorized_at: Date.now(),
-    };
-    try {
-      await api.updateAccount(updated);
-      const idx = accounts.value.findIndex((a) => a.id === account.id);
-      if (idx !== -1) {
-        accounts.value[idx] = updated;
-      }
-    } catch (saveErr) {
-      console.warn('持久化账号 OAuth 状态失败', saveErr);
-    }
-
-    showToast(`🚀 已为 [${account.account_email}] 启动独立指纹沙箱，并标记 OAuth 授权状态`);
-    showOAuthModal.value = false;
-    api.clearPendingOAuth();
-    pendingOAuthUrl.value = null;
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    showToast(`启动失败: ${msg}`);
-    api.logFromFrontend('error', `启动 OAuth 浏览器失败: ${msg}`, 'App');
-  } finally {
-    oauthLaunchBusy.value = false;
-  }
-}
-
-async function handleToggleAccountOAuth(account: GoogleAccount) {
-  try {
-    const nextState = !account.oauth_authorized;
-    const updated: GoogleAccount = {
-      ...account,
-      oauth_authorized: nextState,
-      oauth_authorized_at: nextState ? Date.now() : 0,
-    };
-    await api.updateAccount(updated);
-    const idx = accounts.value.findIndex((a) => a.id === account.id);
-    if (idx !== -1) {
-      accounts.value[idx] = updated;
-    }
-    const name = account.account_name || account.account_email;
-    if (nextState) {
-      showToast(`已标记 [${name}] 为「🛡️ 已完成 OAuth 认证」`);
-    } else {
-      showToast(`已将 [${name}] 恢复为「⚪ 待认证」`);
-    }
-  } catch (err: unknown) {
-    showToast(`更新 OAuth 状态失败: ${err instanceof Error ? err.message : String(err)}`);
-  }
 }
 
 async function handleLogout(customNotice?: string | Event) {
@@ -1409,12 +1221,7 @@ async function confirmDelete(id: string) {
   if (confirm(`确定要彻底删除账号「${name}」吗？此操作无法撤销！`)) {
     try {
       await api.deleteAccount(id);
-      if (selectedAccountIds.value.has(id)) {
-        const next = new Set(selectedAccountIds.value);
-        next.delete(id);
-        selectedAccountIds.value = next;
-        selectionEpoch.value += 1;
-      }
+      deleteSelectedId(id);
       showToast('账号已从保险箱删除');
       await loadAccounts();
     } catch (err: unknown) {
@@ -1497,37 +1304,7 @@ onMounted(() => {
     console.warn('Failed to load version info', e);
   });
 
-  const savedMode = localStorage.getItem('preferred_view_mode') as ViewMode | null;
-  if (savedMode && ['compact', 'full', 'table'].includes(savedMode)) {
-    viewMode.value = savedMode;
-  }
-
   checkStatus();
-  checkPendingOAuth();
-  oauthPollTimer = window.setInterval(checkPendingOAuth, 1500);
-
-  refreshAgyStatus();
-  agyStatusTimer = window.setInterval(refreshAgyStatus, 3000);
-
-  // 监听 Tauri 原生跨进程唤醒与认证完成事件
-  if (typeof window !== 'undefined' && ('__TAURI_INTERNALS__' in window || '__TAURI__' in window)) {
-    import('@tauri-apps/api/event').then(({ listen }) => {
-      listen<string>('oauth-request', (event) => {
-        if (event.payload) {
-          pendingOAuthUrl.value = event.payload;
-          if (vaultStatus.is_unlocked) {
-            showOAuthModal.value = true;
-          }
-        }
-      });
-      listen<{ profile: string }>('oauth-finished', () => {
-        showOAuthModal.value = false;
-        pendingOAuthUrl.value = null;
-        showToast('🎉 Agy Studio OAuth 认证成功完成！指纹沙箱已平稳退出');
-        loadAccounts();
-      });
-    }).catch(() => {});
-  }
 
   countdownTimer = window.setInterval(() => {
     const now = Math.floor(Date.now() / 1000);
@@ -1539,20 +1316,6 @@ onMounted(() => {
   window.addEventListener('scroll', handleSortScrollOrResize, true);
   window.addEventListener('resize', handleSortScrollOrResize);
   window.addEventListener('keydown', handleGlobalKeydown);
-
-  window.addEventListener('pointerdown', recordUserActivity, { passive: true });
-  window.addEventListener('keydown', recordUserActivity, { passive: true });
-  window.addEventListener('scroll', recordUserActivity, { passive: true, capture: true });
-  idleAutoLockTimer = window.setInterval(() => {
-    if (!vaultStatus.is_unlocked || autoLockMinutes.value <= 0) {
-      return;
-    }
-    const idleMs = autoLockMinutes.value * 60_000;
-    if (Date.now() - lastUserActivityAt >= idleMs) {
-      lastUserActivityAt = Date.now();
-      void handleLogout(`由于 ${autoLockMinutes.value} 分钟未操作，已自动锁定保险箱`);
-    }
-  }, 15_000);
 });
 
 onUnmounted(() => {
@@ -1561,14 +1324,8 @@ onUnmounted(() => {
   window.removeEventListener('scroll', handleSortScrollOrResize, true);
   window.removeEventListener('resize', handleSortScrollOrResize);
   window.removeEventListener('keydown', handleGlobalKeydown);
-  window.removeEventListener('pointerdown', recordUserActivity);
-  window.removeEventListener('keydown', recordUserActivity);
-  window.removeEventListener('scroll', recordUserActivity, true);
   if (countdownTimer !== null) clearInterval(countdownTimer);
   if (toastTimer !== null) clearTimeout(toastTimer);
-  if (oauthPollTimer !== null) clearInterval(oauthPollTimer);
-  if (agyStatusTimer !== null) clearInterval(agyStatusTimer);
-  if (idleAutoLockTimer !== null) clearInterval(idleAutoLockTimer);
 });
 </script>
 

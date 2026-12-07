@@ -4,9 +4,11 @@
 //! Dependencies & Triggers:
 //!   - Uses `hmac` (HMAC-SHA1) and `data-encoding` Base32.
 //!   - Invoked every second by UI and background auto-fill for active accounts.
+//!
 //! Responsibilities:
 //!   - Sanitize Base32 secrets (normalize case, remove spaces/dashes, pad '=').
 //!   - Calculate 6-digit TOTP code and remaining seconds in current 30s step.
+//!
 //! Exit Semantics & Design Rationale:
 //!   - Safe error handling: Returns `TotpError` rather than panicking on invalid secrets.
 //!   - Human-Recoverable Operations Protocol:
@@ -14,11 +16,11 @@
 //!   - Agent Quick Reference:
 //!     - Primary entrypoint: `get_current_totp(secret: &str) -> Result<TotpResult, TotpError>`
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use crate::models::TotpResult;
 use hmac::{Hmac, Mac};
 use sha1::Sha1;
+use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
-use crate::models::TotpResult;
 
 type HmacSha1 = Hmac<Sha1>;
 
@@ -80,17 +82,16 @@ pub fn compute_totp(
     let time_step = timestamp_secs / period_secs;
     let time_step_bytes = time_step.to_be_bytes();
 
-    let mut mac = HmacSha1::new_from_slice(&key_bytes)
-        .map_err(|_| TotpError::HmacError)?;
+    let mut mac = HmacSha1::new_from_slice(&key_bytes).map_err(|_| TotpError::HmacError)?;
     mac.update(&time_step_bytes);
     let hash = mac.finalize().into_bytes();
 
     // RFC 4226 动态截断 Dynamic Truncation
     let offset = (hash[19] & 0x0f) as usize;
     let binary_code = ((hash[offset] & 0x7f) as u32) << 24
-        | ((hash[offset + 1] & 0xff) as u32) << 16
-        | ((hash[offset + 2] & 0xff) as u32) << 8
-        | ((hash[offset + 3] & 0xff) as u32);
+        | (hash[offset + 1] as u32) << 16
+        | (hash[offset + 2] as u32) << 8
+        | (hash[offset + 3] as u32);
 
     let modulo = 10u32.pow(digits);
     let token_val = binary_code % modulo;
@@ -151,4 +152,3 @@ mod tests {
         assert!(res.remaining_seconds <= 30);
     }
 }
-

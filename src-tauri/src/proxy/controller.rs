@@ -4,23 +4,25 @@
 //! Dependencies & Triggers:
 //!   - Coordinates with local proxy daemon via HTTP, Windows Named Pipes, or Unix Sockets.
 //!   - Commanded by user node selector in UI or automated account launch orchestration.
+//!
 //! Responsibilities:
 //!   - Discover authentication secrets and active IPC controller pipes/sockets.
 //!   - Encode and decode HTTP 1.1 request/response frames including chunked transfer encoding.
 //!   - Dispatch group selection and active node switching commands to Clash/Mihomo cores.
+//!
 //! Exit Semantics & Design Rationale:
 //!   - Non-blocking fail-soft execution: returns informative diagnostics without halting app.
 //!   - Agent Quick Reference:
 //!     - Primary functions: `request_controller_channel()`, `execute_switch_clash_node_auto()`
 
-use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream};
-use std::time::Duration;
 use super::types::{
     is_builtin_clash_policy, load_proxy_database, resolve_path_template, ControllerChannel,
     ControllerRuntimeConfig, ProxyDatabase, ACTIVE_CONTROLLER,
 };
 use crate::{log_info, log_warn};
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::time::Duration;
 
 pub fn url_encode(input: &str) -> String {
     let mut out = String::new();
@@ -60,7 +62,8 @@ pub fn decode_chunked_body_bytes(raw: &[u8]) -> Vec<u8> {
                 if data_start + size <= rest.len() {
                     out.extend_from_slice(&rest[data_start..data_start + size]);
                     let next_start = data_start + size;
-                    if next_start + 2 <= rest.len() && &rest[next_start..next_start + 2] == b"\r\n" {
+                    if next_start + 2 <= rest.len() && &rest[next_start..next_start + 2] == b"\r\n"
+                    {
                         rest = &rest[next_start + 2..];
                     } else {
                         rest = &rest[next_start..];
@@ -114,8 +117,8 @@ pub fn find_clash_secrets(db: Option<&ProxyDatabase>) -> Vec<String> {
                         if let Ok(content) = std::fs::read_to_string(&full_path) {
                             for line in content.lines() {
                                 let trimmed = line.trim();
-                                if trimmed.starts_with("secret:") {
-                                    let sec = trimmed["secret:".len()..]
+                                if let Some(sec_raw) = trimmed.strip_prefix("secret:") {
+                                    let sec = sec_raw
                                         .trim()
                                         .trim_matches(|c| c == '\'' || c == '"')
                                         .to_string();
@@ -194,7 +197,11 @@ pub fn find_named_pipe_controllers(db: Option<&ProxyDatabase>) -> Vec<String> {
     }
 
     if prefixes.is_empty() {
-        prefixes = vec!["verge-mihomo".to_string(), "mihomo".to_string(), "clash-meta".to_string()];
+        prefixes = vec![
+            "verge-mihomo".to_string(),
+            "mihomo".to_string(),
+            "clash-meta".to_string(),
+        ];
     }
 
     let pattern: Vec<u16> = r"\\.\pipe\*".encode_utf16().chain(Some(0)).collect();
@@ -206,7 +213,11 @@ pub fn find_named_pipe_controllers(db: Option<&ProxyDatabase>) -> Vec<String> {
     let handle = unsafe { FindFirstFileW(pattern.as_ptr(), &mut find_data) };
     if handle != -1 && handle != 0 {
         loop {
-            let len = find_data.c_file_name.iter().position(|&c| c == 0).unwrap_or(260);
+            let len = find_data
+                .c_file_name
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(260);
             let name = String::from_utf16_lossy(&find_data.c_file_name[..len]);
             let lower = name.to_lowercase();
             if !lower.contains("service") {
@@ -237,8 +248,10 @@ pub fn find_named_pipe_controllers(db: Option<&ProxyDatabase>) -> Vec<String> {
                     if let Ok(content) = std::fs::read_to_string(&full_path) {
                         for line in content.lines() {
                             let trimmed = line.trim();
-                            if trimmed.starts_with("external-controller-pipe:") {
-                                let pipe = trimmed["external-controller-pipe:".len()..]
+                            if let Some(pipe_raw) =
+                                trimmed.strip_prefix("external-controller-pipe:")
+                            {
+                                let pipe = pipe_raw
                                     .trim()
                                     .trim_matches(|c| c == '\'' || c == '"')
                                     .to_string();
@@ -266,7 +279,13 @@ pub fn find_named_pipe_controllers(db: Option<&ProxyDatabase>) -> Vec<String> {
         }
     }
 
-    pipes.sort_by_key(|p| if p.contains("verge-mihomo-production") { 0 } else { 1 });
+    pipes.sort_by_key(|p| {
+        if p.contains("verge-mihomo-production") {
+            0
+        } else {
+            1
+        }
+    });
     pipes
 }
 
@@ -384,23 +403,25 @@ pub fn request_named_pipe_controller(
 
             if let Some(pos) = response.windows(4).position(|w| w == b"\r\n\r\n") {
                 let headers_str = String::from_utf8_lossy(&response[..pos]);
-                if let Some(cl_line) = headers_str.lines().find(|l| l.to_lowercase().starts_with("content-length:")) {
+                if let Some(cl_line) = headers_str
+                    .lines()
+                    .find(|l| l.to_lowercase().starts_with("content-length:"))
+                {
                     if let Ok(cl) = cl_line["content-length:".len()..].trim().parse::<usize>() {
                         if response.len() >= pos + 4 + cl {
                             break;
                         }
                     }
                 }
-                if headers_str.to_lowercase().contains("chunked") {
-                    if response.ends_with(b"0\r\n\r\n") || response.windows(5).any(|w| w == b"\r\n0\r\n\r\n") {
-                        break;
-                    }
+                if headers_str.to_lowercase().contains("chunked")
+                    && (response.ends_with(b"0\r\n\r\n")
+                        || response.windows(5).any(|w| w == b"\r\n0\r\n\r\n"))
+                {
+                    break;
                 }
             }
-        } else if !response.is_empty() {
-            if start.elapsed() > Duration::from_millis(25) {
-                break;
-            }
+        } else if !response.is_empty() && start.elapsed() > Duration::from_millis(25) {
+            break;
         }
 
         if start.elapsed() > timeout {
@@ -451,8 +472,8 @@ pub fn request_unix_socket_controller(
 ) -> Result<(u16, String), String> {
     use std::os::unix::net::UnixStream;
 
-    let mut stream = UnixStream::connect(socket_path)
-        .map_err(|e| format!("Unix socket connect error: {e}"))?;
+    let mut stream =
+        UnixStream::connect(socket_path).map_err(|e| format!("Unix socket connect error: {e}"))?;
     let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
     let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
 
@@ -468,7 +489,9 @@ pub fn request_unix_socket_controller(
         body_len = body_bytes.len()
     );
 
-    stream.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
+    stream
+        .write_all(req.as_bytes())
+        .map_err(|e| e.to_string())?;
     if !body_bytes.is_empty() {
         stream.write_all(body_bytes).map_err(|e| e.to_string())?;
     }
@@ -515,8 +538,12 @@ pub fn request_http_controller(
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(500))
         .map_err(|e| format!("Connection error: {e}"))?;
 
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(800)));
-    let _ = stream.set_write_timeout(Some(Duration::from_millis(800)));
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(
+        crate::constants::DEFAULT_TCP_WRITE_TIMEOUT_MS,
+    )));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(
+        crate::constants::DEFAULT_TCP_WRITE_TIMEOUT_MS,
+    )));
 
     let body_bytes = body.unwrap_or("").as_bytes();
     let auth_header = if secret.is_empty() {
@@ -530,7 +557,9 @@ pub fn request_http_controller(
         body_len = body_bytes.len()
     );
 
-    stream.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
+    stream
+        .write_all(req.as_bytes())
+        .map_err(|e| e.to_string())?;
     if !body_bytes.is_empty() {
         stream.write_all(body_bytes).map_err(|e| e.to_string())?;
     }
@@ -578,9 +607,10 @@ pub fn request_controller_channel(
             request_named_pipe_controller(pipe_path, method, path, secret, body)
         }
         #[cfg(target_os = "macos")]
-        ControllerChannel::UnixSocket { socket_path, secret } => {
-            request_unix_socket_controller(socket_path, method, path, secret, body)
-        }
+        ControllerChannel::UnixSocket {
+            socket_path,
+            secret,
+        } => request_unix_socket_controller(socket_path, method, path, secret, body),
         ControllerChannel::Http { port, secret } => {
             request_http_controller(*port, method, path, secret, body)
         }
@@ -594,7 +624,9 @@ pub fn invalidate_active_controller() {
 }
 
 /// 从在线 Clash/Mihomo 控制器拉取真实运行时配置（mode 与 mixed-port / port / socks-port）
-pub fn fetch_controller_runtime_config(channel: &ControllerChannel) -> Option<ControllerRuntimeConfig> {
+pub fn fetch_controller_runtime_config(
+    channel: &ControllerChannel,
+) -> Option<ControllerRuntimeConfig> {
     let (status, body) = request_controller_channel(channel, "GET", "/configs", None).ok()?;
     if status != 200 {
         return None;
@@ -675,7 +707,9 @@ fn switch_clash_node_on_channel(
         match request_controller_channel(channel, "PUT", &path, Some(&body)) {
             Ok((put_status, resp)) => {
                 if put_status == 200 || put_status == 204 {
-                    log_info!("[PROXIES] ✅ 成功将 Clash 策略组 [{grp}] 切换至目标节点: [{target_node}]");
+                    log_info!(
+                        "[PROXIES] ✅ 成功将 Clash 策略组 [{grp}] 切换至目标节点: [{target_node}]"
+                    );
                     switched = true;
                 } else {
                     last_err = format!("HTTP {put_status}: {resp}");
@@ -719,7 +753,9 @@ pub fn execute_switch_clash_node_auto(node: &str) -> Result<(), String> {
         match switch_clash_node_on_channel(&channel, target_node) {
             Ok(()) => return Ok(()),
             Err(first_err) => {
-                log_warn!("[PROXIES] 缓存控制器通道不可用 ({first_err})，清理陈旧缓存并重新探测...");
+                log_warn!(
+                    "[PROXIES] 缓存控制器通道不可用 ({first_err})，清理陈旧缓存并重新探测..."
+                );
                 invalidate_active_controller();
             }
         }
@@ -754,13 +790,8 @@ pub fn execute_switch_clash_node(
         let path = format!("/proxies/{encoded_grp}");
         let body = serde_json::json!({ "name": node }).to_string();
 
-        let (status, resp) = request_http_controller(
-            port,
-            "PUT",
-            &path,
-            secret.unwrap_or(""),
-            Some(&body),
-        )?;
+        let (status, resp) =
+            request_http_controller(port, "PUT", &path, secret.unwrap_or(""), Some(&body))?;
 
         if status == 200 || status == 204 {
             Ok(())
@@ -779,7 +810,10 @@ mod tests {
     #[test]
     fn test_url_encode() {
         assert_eq!(url_encode("GLOBAL"), "GLOBAL");
-        assert_eq!(url_encode("节点选择"), "%E8%8A%82%E7%82%B9%E9%80%89%E6%8B%A9");
+        assert_eq!(
+            url_encode("节点选择"),
+            "%E8%8A%82%E7%82%B9%E9%80%89%E6%8B%A9"
+        );
         assert_eq!(url_encode("Proxy 01"), "Proxy%2001");
     }
 
@@ -799,4 +833,3 @@ mod tests {
         assert!(execute_switch_clash_node_auto("COMPATIBLE").is_ok());
     }
 }
-

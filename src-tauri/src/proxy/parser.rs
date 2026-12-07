@@ -4,22 +4,24 @@
 //! Dependencies & Triggers:
 //!   - Reads local filesystem YAML and JSON configuration/profiles from disk.
 //!   - Interrogates active controller JSON payloads from `/proxies` endpoints.
+//!
 //! Responsibilities:
 //!   - Parse Clash and Mihomo YAML proxy definitions.
 //!   - Extract subscription node metadata from v2rayN and Sing-box JSON dumps.
 //!   - Deduplicate and normalize node titles with region classifications.
+//!
 //! Exit Semantics & Design Rationale:
 //!   - Lenient parsing skipping malformed lines without aborting the discovery scan.
 //!   - Agent Quick Reference:
 //!     - Primary functions: `scan_all_local_nodes()`, `parse_nodes_from_yaml_file()`
 
-use std::collections::HashSet;
-use std::path::Path;
 use super::controller::decode_chunked_body;
 use super::types::{
-    classify_node_region, is_builtin_clash_policy, is_valid_proxy_node_name,
-    load_proxy_database, resolve_path_template, ProxyDatabase, ProxyNode,
+    classify_node_region, is_builtin_clash_policy, is_valid_proxy_node_name, load_proxy_database,
+    resolve_path_template, ProxyDatabase, ProxyNode,
 };
+use std::collections::HashSet;
+use std::path::Path;
 
 fn extract_inline_yaml_field(obj_body: &str, key: &str) -> Option<String> {
     let trimmed = obj_body.trim();
@@ -28,10 +30,7 @@ fn extract_inline_yaml_field(obj_body: &str, key: &str) -> Option<String> {
         if let Some((k, v)) = s.split_once(':') {
             let clean_k = k.trim().trim_matches(|c| c == '\'' || c == '"');
             if clean_k.eq_ignore_ascii_case(key) {
-                let clean_v = v
-                    .trim()
-                    .trim_matches(|c| c == '\'' || c == '"')
-                    .to_string();
+                let clean_v = v.trim().trim_matches(|c| c == '\'' || c == '"').to_string();
                 if !clean_v.is_empty() {
                     return Some(clean_v);
                 }
@@ -58,7 +57,11 @@ pub fn parse_nodes_from_yaml_str(content: &str) -> Vec<ProxyNode> {
         if !name.is_empty() && is_valid_proxy_node_name(name, None) {
             out.push(ProxyNode {
                 name: name.clone(),
-                node_type: if ntype.is_empty() { "ss".into() } else { ntype.clone() },
+                node_type: if ntype.is_empty() {
+                    "ss".into()
+                } else {
+                    ntype.clone()
+                },
                 region: classify_node_region(name).to_string(),
                 delay: None,
             });
@@ -76,7 +79,8 @@ pub fn parse_nodes_from_yaml_str(content: &str) -> Vec<ProxyNode> {
             in_proxies = true;
             continue;
         }
-        if in_proxies && !line.starts_with(' ') && !line.starts_with('\t') && !line.starts_with('-') {
+        if in_proxies && !line.starts_with(' ') && !line.starts_with('\t') && !line.starts_with('-')
+        {
             break;
         }
         if !in_proxies {
@@ -115,8 +119,8 @@ pub fn parse_nodes_from_yaml_str(content: &str) -> Vec<ProxyNode> {
                 .trim_matches(|c| c == '\'' || c == '"')
                 .to_string();
             curr_type = "ss".to_string();
-        } else if trimmed.starts_with("type:") {
-            curr_type = trimmed["type:".len()..]
+        } else if let Some(type_raw) = trimmed.strip_prefix("type:") {
+            curr_type = type_raw
                 .trim()
                 .trim_matches(|c| c == '\'' || c == '"')
                 .to_string();
@@ -126,10 +130,15 @@ pub fn parse_nodes_from_yaml_str(content: &str) -> Vec<ProxyNode> {
     nodes
 }
 
-pub fn extract_nodes_from_json_val(val: &serde_json::Value, nodes: &mut Vec<ProxyNode>, seen: &mut HashSet<String>) {
+pub fn extract_nodes_from_json_val(
+    val: &serde_json::Value,
+    nodes: &mut Vec<ProxyNode>,
+    seen: &mut HashSet<String>,
+) {
     match val {
         serde_json::Value::Object(map) => {
-            let remark_opt = map.get("remarks")
+            let remark_opt = map
+                .get("remarks")
                 .or_else(|| map.get("remark"))
                 .or_else(|| map.get("ps"))
                 .or_else(|| map.get("name"))
@@ -144,20 +153,22 @@ pub fn extract_nodes_from_json_val(val: &serde_json::Value, nodes: &mut Vec<Prox
                 || map.contains_key("port");
 
             if let Some(name) = remark_opt {
-                if has_server_attrs && is_valid_proxy_node_name(name, None) {
-                    if seen.insert(name.to_string()) {
-                        let node_type = map.get("protocol")
-                            .or_else(|| map.get("type"))
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("proxy")
-                            .to_string();
-                        nodes.push(ProxyNode {
-                            name: name.to_string(),
-                            node_type,
-                            region: classify_node_region(name).to_string(),
-                            delay: None,
-                        });
-                    }
+                if has_server_attrs
+                    && is_valid_proxy_node_name(name, None)
+                    && seen.insert(name.to_string())
+                {
+                    let node_type = map
+                        .get("protocol")
+                        .or_else(|| map.get("type"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("proxy")
+                        .to_string();
+                    nodes.push(ProxyNode {
+                        name: name.to_string(),
+                        node_type,
+                        region: classify_node_region(name).to_string(),
+                        delay: None,
+                    });
                 }
             }
 
@@ -255,10 +266,23 @@ pub fn scan_local_clash_nodes() -> Vec<ProxyNode> {
 }
 
 const LEAF_PROXY_TYPES: [&str; 17] = [
-    "ss", "shadowsocks", "ssr", "shadowsocksr",
-    "vmess", "vless", "trojan", "hysteria", "hysteria2",
-    "tuic", "wireguard", "snell", "http", "socks5", "socks",
-    "anytls", "ssh",
+    "ss",
+    "shadowsocks",
+    "ssr",
+    "shadowsocksr",
+    "vmess",
+    "vless",
+    "trojan",
+    "hysteria",
+    "hysteria2",
+    "tuic",
+    "wireguard",
+    "snell",
+    "http",
+    "socks5",
+    "socks",
+    "anytls",
+    "ssh",
 ];
 
 const PRIORITY_SELECTOR_GROUPS: [&str; 9] = [
@@ -308,7 +332,10 @@ fn resolve_active_leaf_node(
     }
 
     if let Some(target_obj) = px_map.get(now) {
-        let target_type = target_obj.get("type").and_then(|t| t.as_str()).unwrap_or("");
+        let target_type = target_obj
+            .get("type")
+            .and_then(|t| t.as_str())
+            .unwrap_or("");
         if is_group_proxy_type(target_type) {
             return resolve_active_leaf_node(px_map, now, depth + 1);
         }
@@ -442,7 +469,11 @@ mod tests {
         let mut seen = HashSet::new();
         extract_nodes_from_json_val(&v2ray_json, &mut nodes, &mut seen);
 
-        assert_eq!(nodes.len(), 2, "Should extract valid nodes and skip invalid pattern Traffic");
+        assert_eq!(
+            nodes.len(),
+            2,
+            "Should extract valid nodes and skip invalid pattern Traffic"
+        );
         assert_eq!(nodes[0].name, "🇸🇬 新加坡 01 节点");
         assert_eq!(nodes[0].region, "🇸🇬 新加坡");
         assert_eq!(nodes[1].name, "US - Premium Line");
@@ -516,7 +547,10 @@ mod tests {
         let mut nodes2 = Vec::new();
         let mut active2 = String::new();
         parse_nodes_from_json(&all_direct_payload, &mut nodes2, &mut active2);
-        assert!(active2.is_empty(), "Must never report DIRECT as active proxy node");
+        assert!(
+            active2.is_empty(),
+            "Must never report DIRECT as active proxy node"
+        );
         assert_eq!(nodes2.len(), 1);
     }
 
@@ -568,4 +602,3 @@ rules:
         assert!(a_direct.is_empty());
     }
 }
-

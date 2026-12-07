@@ -27,8 +27,15 @@ cargo test --no-default-features --manifest-path src-tauri/Cargo.toml -- --quiet
   exit 1
 }
 
-# 3. Version overlap check
-echo "🏷️ [3/3] 校验版本号产物重叠状态..."
+# 3. Documentation & storefront contract check
+echo "📚 [3/4] 校验双语文档与门面契约 (docs:verify)..."
+node scripts/qa/docs-verify.mjs || {
+  echo "✖ [BLOCK] 文档门禁校验未通过，已拦截提交！"
+  exit 1
+}
+
+# 4. Version overlap check
+echo "🏷️ [4/4] 校验版本号产物重叠状态..."
 node scripts/build/version-tracker.mjs check || {
   echo "⚠️ [WARN] 版本号检查出现提示"
 }

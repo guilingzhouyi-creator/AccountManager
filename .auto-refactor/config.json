@@ -129,18 +129,6 @@
       "matchRule": "high-complexity",
       "downgradeTo": "warning",
       "reason": "Application bootstrap, argument handling, and event loop orchestration."
-    },
-    {
-      "matchFile": "src-tauri/src/proxy.rs",
-      "matchAnalyzer": "large-file",
-      "downgradeTo": "warning",
-      "reason": "Proxy database schemas, client port detection tables, and Clash node response decoders consolidated in domain module for locality of reference."
-    },
-    {
-      "matchFile": "src-tauri/src/browser.rs",
-      "matchAnalyzer": "large-file",
-      "downgradeTo": "warning",
-      "reason": "Chromium fingerprint profile tables and launch arguments consolidated to prevent cross-module dispersion."
     }
   ]
 }

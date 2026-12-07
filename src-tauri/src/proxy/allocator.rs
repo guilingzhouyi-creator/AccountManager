@@ -4,10 +4,12 @@
 //! Dependencies & Triggers:
 //!   - Combines discovery, controller, and parser to produce unified environment state.
 //!   - Triggered when launching accounts, configuring proxy settings, or polling health.
+//!
 //! Responsibilities:
 //!   - Concurrently probe candidate TCP ports, named pipes, and Unix sockets.
 //!   - Determine active egress proxy URL and associated node names for accounts.
 //!   - Fall back to standard local ports if no running client is detected.
+//!
 //! Exit Semantics & Design Rationale:
 //!   - Guaranteed completion within 1 second using fast-path caching and thread pools.
 //!   - Agent Quick Reference:
@@ -33,12 +35,7 @@ use super::controller::{find_named_pipe_controllers, request_named_pipe_controll
 #[cfg(target_os = "macos")]
 use super::controller::{find_unix_socket_controllers, request_unix_socket_controller};
 
-fn prepend_runtime_port(
-    ports: &mut Vec<ProxyPortInfo>,
-    port: u16,
-    scheme: &str,
-    label: String,
-) {
+fn prepend_runtime_port(ports: &mut Vec<ProxyPortInfo>, port: u16, scheme: &str, label: String) {
     if port == 0 || !is_local_port_open(port, 30) {
         return;
     }
@@ -149,7 +146,9 @@ pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment 
         let pipes = find_named_pipe_controllers(Some(&db));
         for pipe_path in pipes {
             for sec in &secrets {
-                if let Ok((status, body)) = request_named_pipe_controller(&pipe_path, "GET", "/proxies", sec, None) {
+                if let Ok((status, body)) =
+                    request_named_pipe_controller(&pipe_path, "GET", "/proxies", sec, None)
+                {
                     if status == 200 {
                         controller_online = true;
                         let matched_name = detected_clients
@@ -181,7 +180,9 @@ pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment 
         let sockets = find_unix_socket_controllers(Some(&db));
         for sock_path in sockets {
             for sec in &secrets {
-                if let Ok((status, body)) = request_unix_socket_controller(&sock_path, "GET", "/proxies", sec, None) {
+                if let Ok((status, body)) =
+                    request_unix_socket_controller(&sock_path, "GET", "/proxies", sec, None)
+                {
                     if status == 200 {
                         controller_online = true;
                         let matched_name = detected_clients
@@ -197,7 +198,9 @@ pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment 
                             });
                         }
                         proxies_body = Some(body);
-                        log_info!("[PROXY] 成功通过 Unix Socket 连接至 {matched_name}: {sock_path}");
+                        log_info!(
+                            "[PROXY] 成功通过 Unix Socket 连接至 {matched_name}: {sock_path}"
+                        );
                         break;
                     }
                 }
@@ -226,7 +229,9 @@ pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment 
         for cp in ctrl_ports {
             if is_local_port_open(cp, 30) {
                 for sec in &secrets {
-                    if let Ok((status, body)) = request_http_controller(cp, "GET", "/proxies", sec, None) {
+                    if let Ok((status, body)) =
+                        request_http_controller(cp, "GET", "/proxies", sec, None)
+                    {
                         if status == 200 {
                             controller_online = true;
                             let matched_name = detected_clients
@@ -234,7 +239,8 @@ pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment 
                                 .find(|c| c.is_running && c.category == "clash")
                                 .map(|c| c.name.as_str())
                                 .unwrap_or("Clash");
-                            client_name = format!("{matched_name} 控制器在线 (HTTP 127.0.0.1:{cp})");
+                            client_name =
+                                format!("{matched_name} 控制器在线 (HTTP 127.0.0.1:{cp})");
                             if let Ok(mut lock) = ACTIVE_CONTROLLER.lock() {
                                 *lock = Some(ControllerChannel::Http {
                                     port: cp,
@@ -255,7 +261,10 @@ pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment 
     }
 
     let runtime_cfg = if controller_online {
-        let ch = ACTIVE_CONTROLLER.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let ch = ACTIVE_CONTROLLER
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         ch.as_ref().and_then(fetch_controller_runtime_config)
     } else {
         None
@@ -291,7 +300,10 @@ pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment 
     if nodes.is_empty() {
         let local_nodes = scan_all_local_nodes(&db);
         if !local_nodes.is_empty() {
-            log_info!("[PROXY] 成功从本地配置文件中扫描到 {} 个可用节点", local_nodes.len());
+            log_info!(
+                "[PROXY] 成功从本地配置文件中扫描到 {} 个可用节点",
+                local_nodes.len()
+            );
             nodes = local_nodes;
             if client_name.is_empty() {
                 client_name = "本地代理订阅节点已同步".to_string();
@@ -300,7 +312,8 @@ pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment 
     }
 
     if client_name.is_empty() {
-        let running_clients: Vec<&DetectedClientInfo> = detected_clients.iter().filter(|c| c.is_running).collect();
+        let running_clients: Vec<&DetectedClientInfo> =
+            detected_clients.iter().filter(|c| c.is_running).collect();
         if !running_clients.is_empty() {
             let names: Vec<String> = running_clients.iter().map(|c| c.name.clone()).collect();
             let joined_names = names.join(", ");
@@ -373,4 +386,3 @@ mod tests {
         assert!(elapsed < std::time::Duration::from_millis(1000));
     }
 }
-

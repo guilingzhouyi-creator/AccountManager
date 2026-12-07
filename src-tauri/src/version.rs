@@ -4,10 +4,12 @@
 //! Dependencies & Triggers:
 //!   - Ingests compile-time environment variables (`CARGO_PKG_VERSION`, `GIT_HASH`, `BUILD_TIME`).
 //!   - Queried by diagnostics (`logger.rs`), UI version badge (`commands.rs`), and licensing.
+//!
 //! Responsibilities:
 //!   - Supply strongly-typed application version and platform-specific suffix (`-w` / `-m`).
 //!   - Provide container format version and vault schema migration markers.
 //!   - Enumerate platform capabilities (DPAPI, Keychain, Proxy Injection, WebKit/WebView2).
+//!
 //! Exit Semantics & Design Rationale:
 //!   - Pure metadata accessor functions with zero heap allocation on fast paths.
 //!   - Human-Recoverable Operations Protocol:
@@ -168,5 +170,3 @@ mod tests {
         assert!(!info.capabilities.is_empty());
     }
 }
-
-

@@ -2,60 +2,131 @@ name: Windows Build & Test CI
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [main, master]
   pull_request:
-    branches: [ main, master ]
+    branches: [main, master]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
 jobs:
-  test-and-build-windows:
-    name: Windows Quality Gate & Platform Verification
+  lint-and-test-windows:
+    name: Quality Gates, Linters & Unit Tests (Windows)
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
-      - name: Checkout Codebase
-        uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js (v22 for native TypeScript strip-types)
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: 'npm'
 
-      - name: Setup Rust Toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          components: rustfmt, clippy
+          targets: x86_64-pc-windows-msvc
+
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Verify bilingual docs & storefront contract
+        run: npm run docs:verify
+
+      - name: Run Oxlint across frontend, scripts, and tests
+        run: npx --yes oxlint src scripts tests
+
+      - name: Run frontend & TypeScript unit tests
+        run: npm test
+
+      - name: Build frontend production assets
+        run: npm run build
+
+      - name: Run Rust format, Clippy (-D warnings, core & desktop) and unit tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo fmt --manifest-path src-tauri/Cargo.toml --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo clippy --no-default-features --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --no-default-features --locked --manifest-path src-tauri/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value @"
+          ### Windows CI Quality Summary
+          - \`npm run docs:verify\`: PASS
+          - \`oxlint src scripts tests\`: PASS
+          - \`npm test\` & \`npm run build\`: PASS
+          - \`cargo fmt --check\`: PASS
+          - \`cargo clippy --no-default-features\` & default \`desktop\`: PASS
+          - \`cargo test --no-default-features\`: PASS
+          "@
+
+  slice-and-bundle-check:
+    name: Platform Slicing & Manifest Parity (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js (v22)
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: x86_64-pc-windows-msvc
 
-      - name: Install Frontend Dependencies
-        run: npm install
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
 
-      - name: Checkout Auto Review Engine (Optional / Non-blocking)
-        continue-on-error: true
+      - name: Install frontend dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Verify cross-manifest version parity
+        shell: pwsh
         run: |
-          git clone --depth 1 https://github.com/guilingzhouyi-creator/vscode-extensions.git ../vscode-extensions
-          cd ../vscode-extensions/auto-refactor
-          npm install
-          npm run build
-        shell: bash
+          $ErrorActionPreference = 'Stop'
+          $pkgVer = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          $tauriVer = (Get-Content -Raw src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          $cargoVer = (Select-String -Path src-tauri/Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          if ($pkgVer -ne $tauriVer -or $pkgVer -ne $cargoVer) {
+            throw "Manifest version mismatch: package.json=$pkgVer, tauri.conf.json=$tauriVer, Cargo.toml=$cargoVer"
+          }
+          Write-Output "Manifest parity verified: v$pkgVer"
 
-      - name: Run Auto Review Quality Gate
-        continue-on-error: true
-        run: npm run review:gate
-
-      - name: Run Frontend & Unit Tests
-        run: npm test
-
-      - name: Run Rust Core Tests on Real Windows
-        run: cargo test --no-default-features --manifest-path src-tauri/Cargo.toml
-
-      - name: Test Platform Slicing Engine
-        run: npm run slice:all
-
-      - name: Test Sliced Windows Source Package
-        run: cargo check --no-default-features --manifest-path dist-packages/source-windows/src-tauri/Cargo.toml
-
-      - name: Build Frontend Production Assets
-        run: npm run build
-
-      - name: Check Version Ledger Consistency
-        run: npm run version:check -- --strict
+      - name: Test platform slicing & isolated Windows crate
+        run: |
+          npm run slice:all
+          cargo check --no-default-features --manifest-path dist-packages/source-windows/src-tauri/Cargo.toml
+          node scripts/build/version-tracker.mjs check

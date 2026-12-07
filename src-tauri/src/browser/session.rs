@@ -4,16 +4,18 @@
 //! Dependencies & Triggers:
 //!   - Invoked during `launch_account_browser_with_url()` to detect proxy port contention.
 //!   - Consulted across multi-account concurrent operations to guard egress consistency.
+//!
 //! Responsibilities:
 //!   - Maintain thread-safe lightweight active browser process registry.
 //!   - Track PID, proxy_port, and active egress node per account.
 //!   - Inspect live OS process status and auto-prune terminated processes.
 //!   - Detect proxy collision when multiple accounts share proxy port with conflicting exit nodes.
+//!
 //! Exit Semantics & Design Rationale:
 //!   - Fail-safe: session tracking never blocks process spawning on inspection failure.
 
-use std::sync::{Mutex, OnceLock};
 use serde::{Deserialize, Serialize};
+use std::sync::{Mutex, OnceLock};
 
 /// 活跃浏览器会话记录（多账号并发与同端口防串号管理）
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -215,12 +217,30 @@ mod tests {
 
     #[test]
     fn test_extract_proxy_port() {
-        assert_eq!(extract_proxy_port("http://127.0.0.1:7890"), Some(TEST_PORT_PRIMARY));
-        assert_eq!(extract_proxy_port("socks5://127.0.0.1:10808"), Some(TEST_PORT_SOCKS));
-        assert_eq!(extract_proxy_port("socks5://user:pass@127.0.0.1:8330"), Some(TEST_PORT_SECONDARY));
-        assert_eq!(extract_proxy_port("127.0.0.1:7890"), Some(TEST_PORT_PRIMARY));
-        assert_eq!(extract_proxy_port("http://[::1]:9090/"), Some(TEST_PORT_IPV6));
-        assert_eq!(extract_proxy_port("http://[fe80::1%eth0]:9090"), Some(TEST_PORT_IPV6));
+        assert_eq!(
+            extract_proxy_port("http://127.0.0.1:7890"),
+            Some(TEST_PORT_PRIMARY)
+        );
+        assert_eq!(
+            extract_proxy_port("socks5://127.0.0.1:10808"),
+            Some(TEST_PORT_SOCKS)
+        );
+        assert_eq!(
+            extract_proxy_port("socks5://user:pass@127.0.0.1:8330"),
+            Some(TEST_PORT_SECONDARY)
+        );
+        assert_eq!(
+            extract_proxy_port("127.0.0.1:7890"),
+            Some(TEST_PORT_PRIMARY)
+        );
+        assert_eq!(
+            extract_proxy_port("http://[::1]:9090/"),
+            Some(TEST_PORT_IPV6)
+        );
+        assert_eq!(
+            extract_proxy_port("http://[fe80::1%eth0]:9090"),
+            Some(TEST_PORT_IPV6)
+        );
         assert_eq!(extract_proxy_port("http://[fe80::1%eth0]"), None);
         assert_eq!(extract_proxy_port("7890"), Some(TEST_PORT_PRIMARY));
         assert_eq!(extract_proxy_port(":7890"), Some(TEST_PORT_PRIMARY));
@@ -298,10 +318,18 @@ mod tests {
     #[test]
     fn test_active_session_registration_and_pruning() {
         let my_pid = std::process::id();
-        register_browser_session("test-acc-life", "test@live.com", my_pid, Some(TEST_PORT_PRIMARY), "Node-A");
+        register_browser_session(
+            "test-acc-life",
+            "test@live.com",
+            my_pid,
+            Some(TEST_PORT_PRIMARY),
+            "Node-A",
+        );
 
         let sessions = prune_and_get_active_sessions();
-        assert!(sessions.iter().any(|s| s.account_id == "test-acc-life" && s.pid == my_pid));
+        assert!(sessions
+            .iter()
+            .any(|s| s.account_id == "test-acc-life" && s.pid == my_pid));
 
         unregister_browser_session("test-acc-life");
         let after_unreg = prune_and_get_active_sessions();

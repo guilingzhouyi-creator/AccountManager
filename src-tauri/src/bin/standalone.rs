@@ -4,11 +4,13 @@
 //! Dependencies & Triggers:
 //!   - Executable entrypoint for `Google-Account-Manager-w` (Windows) / `Google-Account-Manager-m` (macOS).
 //!   - Embeds the core GUI binary and runtime assets.
+//!
 //! Responsibilities:
 //!   - Verify cache directory integrity and extract embedded payload on first run
 //!     or version update.
 //!   - Transparently forward command-line arguments to the underlying core binary.
 //!   - Supervise child process lifetime and propagate process exit status.
+//!
 //! Exit Semantics & Design Rationale:
 //!   - Directly inherits the core application's exit code upon child termination.
 //!   - Human-Recoverable Operations Protocol:
@@ -114,8 +116,14 @@ fn main() {
             &google_account_manager_core::version::get_formatted_version(),
         );
 
-        let target_exe_ready = target_exe.exists() && fs::metadata(&target_exe).map(|m| m.len() > 0).unwrap_or(false);
-        let target_dll_ready = target_dll.exists() && fs::metadata(&target_dll).map(|m| m.len() > 0).unwrap_or(false);
+        let target_exe_ready = target_exe.exists()
+            && fs::metadata(&target_exe)
+                .map(|m| m.len() > 0)
+                .unwrap_or(false);
+        let target_dll_ready = target_dll.exists()
+            && fs::metadata(&target_dll)
+                .map(|m| m.len() > 0)
+                .unwrap_or(false);
         let fingerprint_matches = stamp_file.exists()
             && fs::read_to_string(&stamp_file)
                 .map(|s| s.trim() == current_fingerprint)
@@ -146,10 +154,15 @@ fn main() {
     {
         // macOS 环境下的调度器：优先寻找同目录或 App 包内的 GoogleAccountManager-m
         let current_exe = env::current_exe().unwrap_or_default();
-        let parent = current_exe.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+        let parent = current_exe
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or_default();
         let sibling_core = parent.join("GoogleAccountManager-m");
         let app_bundle_core = parent.join("../MacOS/GoogleAccountManager-m");
-        let installed_app_core = PathBuf::from("/Applications/GoogleAccountManager-m.app/Contents/MacOS/GoogleAccountManager-m");
+        let installed_app_core = PathBuf::from(
+            "/Applications/GoogleAccountManager-m.app/Contents/MacOS/GoogleAccountManager-m",
+        );
 
         let target_bin = if sibling_core.exists() {
             sibling_core
@@ -174,4 +187,3 @@ fn main() {
         println!("Google Account Manager standalone launcher ({ver})");
     }
 }
-

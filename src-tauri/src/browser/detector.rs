@@ -4,25 +4,27 @@
 //! Dependencies & Triggers:
 //!   - Triggered during account browser launching and diagnosis.
 //!   - Inspects Windows Registry, macOS Launch Services, and standard installation paths.
+//!
 //! Responsibilities:
 //!   - Identify system default browser if Chromium-based (Edge, Chrome, Brave).
 //!   - Fall back to standard known Chromium installation directories.
 //!   - Produce informative recovery error messages if no supported browser is installed.
+//!
 //! Exit Semantics & Design Rationale:
 //!   - Returns `Option<PathBuf>`, returning `None` if no Chromium binary can be resolved.
 //!   - Agent Quick Reference:
 //!     - Primary functions: `find_chromium_executable()`, `get_system_default_browser()`
 
-use std::path::PathBuf;
+use crate::log_info;
 #[cfg(target_os = "macos")]
 use std::path::Path;
-use crate::log_info;
+use std::path::PathBuf;
 
 #[cfg(target_os = "windows")]
 pub fn extract_exe_path(cmd: &str) -> Option<PathBuf> {
     let trimmed = cmd.trim();
-    if trimmed.starts_with('"') {
-        if let Some(end_quote) = trimmed[1..].find('"') {
+    if let Some(stripped) = trimmed.strip_prefix('"') {
+        if let Some(end_quote) = stripped.find('"') {
             let path_str = &trimmed[1..=end_quote];
             return Some(PathBuf::from(path_str));
         }
@@ -40,7 +42,9 @@ pub fn get_windows_default_browser() -> Option<PathBuf> {
     use winreg::RegKey;
 
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-    if let Ok(user_choice) = hkcu.open_subkey(r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\http\UserChoice") {
+    if let Ok(user_choice) = hkcu.open_subkey(
+        r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\http\UserChoice",
+    ) {
         if let Ok(prog_id) = user_choice.get_value::<String, _>("ProgId") {
             let hkcr = RegKey::predef(HKEY_CLASSES_ROOT);
             let subkey = format!(r"{prog_id}\shell\open\command");
@@ -142,10 +146,10 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
 
     #[cfg(target_os = "windows")]
     {
-        let prog_files = std::env::var("ProgramFiles")
-            .unwrap_or_else(|_| r"C:\Program Files".into());
-        let prog_files_x86 = std::env::var("ProgramFiles(x86)")
-            .unwrap_or_else(|_| r"C:\Program Files (x86)".into());
+        let prog_files =
+            std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into());
+        let prog_files_x86 =
+            std::env::var("ProgramFiles(x86)").unwrap_or_else(|_| r"C:\Program Files (x86)".into());
         let local_app_data = std::env::var("LOCALAPPDATA").unwrap_or_default();
 
         // 优先使用 Edge：完整原生支持 --load-extension 扩展沙箱注入，
@@ -177,8 +181,11 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
 
         if let Some(default_browser) = get_windows_default_browser() {
             let lower = default_browser.to_string_lossy().to_lowercase();
-            if lower.contains("msedge") || lower.contains("edge") || lower.contains("chrome")
-                || lower.contains("brave") || lower.contains("chromium")
+            if lower.contains("msedge")
+                || lower.contains("edge")
+                || lower.contains("chrome")
+                || lower.contains("brave")
+                || lower.contains("chromium")
             {
                 log_info!(
                     "[BROWSER] 🎯 选用 Windows 系统默认 Chromium 浏览器: {path}",
@@ -237,9 +244,13 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
 
         if let Some(default_browser) = get_macos_default_browser() {
             let lower = default_browser.to_string_lossy().to_lowercase();
-            if lower.contains("chrome") || lower.contains("edge") || lower.contains("brave")
-                || lower.contains("arc") || lower.contains("chromium")
-                || lower.contains("vivaldi") || lower.contains("opera")
+            if lower.contains("chrome")
+                || lower.contains("edge")
+                || lower.contains("brave")
+                || lower.contains("arc")
+                || lower.contains("chromium")
+                || lower.contains("vivaldi")
+                || lower.contains("opera")
             {
                 log_info!(
                     "[BROWSER] 🎯 选用 macOS 默认 Chromium 浏览器: {path}",
@@ -273,12 +284,21 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
         for cand in &mac_candidates {
             let p = PathBuf::from(cand);
             if p.is_file() {
-                log_info!("[BROWSER] 选用 macOS Chromium 浏览器: {path}", path = p.display());
+                log_info!(
+                    "[BROWSER] 选用 macOS Chromium 浏览器: {path}",
+                    path = p.display()
+                );
                 return Some(p);
             }
         }
 
-        for bin in &["google-chrome", "chrome", "msedge", "brave-browser", "chromium"] {
+        for bin in &[
+            "google-chrome",
+            "chrome",
+            "msedge",
+            "brave-browser",
+            "chromium",
+        ] {
             if let Ok(out) = std::process::Command::new("which").arg(bin).output() {
                 if out.status.success() {
                     let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -295,7 +315,14 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
 
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
     {
-        for bin in &["msedge", "google-chrome", "google-chrome-stable", "chrome", "brave-browser", "chromium"] {
+        for bin in &[
+            "msedge",
+            "google-chrome",
+            "google-chrome-stable",
+            "chrome",
+            "brave-browser",
+            "chromium",
+        ] {
             if let Ok(out) = std::process::Command::new("which").arg(bin).output() {
                 if out.status.success() {
                     let s = String::from_utf8_lossy(&out.stdout).trim().to_string();

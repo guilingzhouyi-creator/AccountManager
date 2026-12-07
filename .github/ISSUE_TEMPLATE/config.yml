@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Usage Questions & Discussions
+    url: https://github.com/guilingzhouyi-creator/GoogleAccountManager/discussions
+    about: Ask workflow, browser profile, or proxy configuration questions.
+  - name: Security Vulnerability Disclosure
+    url: https://github.com/guilingzhouyi-creator/GoogleAccountManager/security/advisories/new
+    about: Privately report cryptographic, gateway, or credential isolation vulnerabilities.

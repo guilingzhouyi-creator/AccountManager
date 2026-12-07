@@ -5,10 +5,12 @@
 //!   - Entry point for desktop binary `GoogleAccountManager-w` (Windows) / `GoogleAccountManager-m` (macOS).
 //!   - Handles CLI arguments (`--register-shim`, `--oauth-proxy`, `--standalone`, `--browser-open`).
 //!   - Instantiates Tauri runtime, sets up IPC handlers, and orchestrates graceful termination.
+//!
 //! Responsibilities:
 //!   - Parse command line flags and determine operating mode (GUI vs CLI shim vs background OAuth relay).
 //!   - Register all Tauri IPC command handlers for secure frontend invocations.
 //!   - Ensure browser shim registry is cleanly restored on process exit (`RunEvent::Exit`).
+//!
 //! Exit Semantics & Design Rationale:
 //!   - Returns exit code 0 on clean exit, non-zero on fatal init failure.
 //!   - Human-Recoverable Operations Protocol:
@@ -17,8 +19,13 @@
 //!     - Primary entry point: `fn main()`
 //!     - IPC command registration: `tauri::generate_handler![...]`
 
-#![cfg_attr(all(not(debug_assertions), feature = "desktop"), windows_subsystem = "windows")]
+#![cfg_attr(
+    all(not(debug_assertions), feature = "desktop"),
+    windows_subsystem = "windows"
+)]
 
+#[cfg(feature = "desktop")]
+use google_account_manager_core::commands::*;
 use google_account_manager_core::{
     get_current_totp, init_logger, log_debug, log_error, log_info, log_warn,
     server::{read_runtime_gateway_info, set_pending_oauth_url},
@@ -28,8 +35,6 @@ use google_account_manager_core::{
 use std::env;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-#[cfg(feature = "desktop")]
-use google_account_manager_core::commands::*;
 
 fn post_local_http(port: u16, path: &str, body: &str) -> Result<String, String> {
     use std::io::{Read, Write};
@@ -46,8 +51,12 @@ fn post_local_http(port: u16, path: &str, body: &str) -> Result<String, String> 
         .map_err(|e| format!("Invalid addr: {e}"))?;
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(500))
         .map_err(|e| format!("Connect failed: {e}"))?;
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(1500)));
-    let _ = stream.set_write_timeout(Some(Duration::from_millis(1500)));
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(
+        google_account_manager_core::constants::CONTROLLER_HTTP_TIMEOUT_MS,
+    )));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(
+        google_account_manager_core::constants::CONTROLLER_HTTP_TIMEOUT_MS,
+    )));
     let body_len = body.len();
     let auth_line = match bearer_token {
         Some(tok) if !tok.is_empty() => format!("Authorization: Bearer {tok}\r\n"),
@@ -56,7 +65,9 @@ fn post_local_http(port: u16, path: &str, body: &str) -> Result<String, String> 
     let req = format!(
         "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{target_port}\r\nContent-Type: application/json\r\n{auth_line}Content-Length: {body_len}\r\nConnection: close\r\n\r\n{body}"
     );
-    stream.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
+    stream
+        .write_all(req.as_bytes())
+        .map_err(|e| e.to_string())?;
     let mut buf = Vec::new();
     let _ = stream.read_to_end(&mut buf);
     Ok(String::from_utf8_lossy(&buf).to_string())
@@ -66,7 +77,7 @@ fn post_local_http(port: u16, path: &str, body: &str) -> Result<String, String> 
 fn bring_main_window_to_front() {
     unsafe {
         #[repr(C)]
-        struct WINDOWPLACEMENT {
+        struct WindowPlacement {
             length: u32,
             flags: u32,
             show_cmd: u32,
@@ -76,14 +87,17 @@ fn bring_main_window_to_front() {
         }
 
         extern "system" {
-            fn EnumWindows(lpEnumFunc: unsafe extern "system" fn(isize, isize) -> i32, lParam: isize) -> i32;
+            fn EnumWindows(
+                lpEnumFunc: unsafe extern "system" fn(isize, isize) -> i32,
+                lParam: isize,
+            ) -> i32;
             fn GetWindowTextW(hWnd: isize, lpString: *mut u16, nMaxCount: i32) -> i32;
             fn SetForegroundWindow(hWnd: isize) -> i32;
             fn ShowWindow(hWnd: isize, nCmdShow: i32) -> i32;
             fn IsWindowVisible(hWnd: isize) -> i32;
             fn IsIconic(hWnd: isize) -> i32;
             fn IsZoomed(hWnd: isize) -> i32;
-            fn GetWindowPlacement(hWnd: isize, lpwndpl: *mut WINDOWPLACEMENT) -> i32;
+            fn GetWindowPlacement(hWnd: isize, lpwndpl: *mut WindowPlacement) -> i32;
         }
 
         unsafe extern "system" fn enum_window_proc(hwnd: isize, _lparam: isize) -> i32 {
@@ -94,8 +108,8 @@ fn bring_main_window_to_front() {
                     let title = String::from_utf16_lossy(&buf[..len as usize]);
                     if title.contains("Google 账号管理保险箱") {
                         // 探测窗口此前是否处于全屏/最大化状态，防止 SW_RESTORE 强行将最大化窗口缩小
-                        let mut wp = WINDOWPLACEMENT {
-                            length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
+                        let mut wp = WindowPlacement {
+                            length: std::mem::size_of::<WindowPlacement>() as u32,
                             flags: 0,
                             show_cmd: 0,
                             pt_min_position: [0; 2],
@@ -138,7 +152,10 @@ fn bring_main_window_to_front() {
         .spawn();
 }
 
-#[cfg(all(not(any(target_os = "windows", target_os = "macos")), feature = "desktop"))]
+#[cfg(all(
+    not(any(target_os = "windows", target_os = "macos")),
+    feature = "desktop"
+))]
 fn bring_main_window_to_front() {
     // Linux/X11/Wayland 通用静默占位
 }
@@ -164,13 +181,17 @@ fn setup_win_exit_handler() {
 
 fn passthrough_to_real_browser(url: &str) {
     if std::env::var("_GAM_SHIM_PASSTHROUGH").as_deref() == Ok("1") {
-        log_warn!("[SHIM] ⚠️ 检测到潜在的分发递归调用，直接终止本次透传: {}", url);
+        log_warn!(
+            "[SHIM] ⚠️ 检测到潜在的分发递归调用，直接终止本次透传: {}",
+            url
+        );
         return;
     }
 
     #[cfg(target_os = "windows")]
     {
-        if let Some((exe, args)) = google_account_manager_core::shim::find_real_browser_command(url) {
+        if let Some((exe, args)) = google_account_manager_core::shim::find_real_browser_command(url)
+        {
             log_info!("[SHIM] 毫秒级原生直传至系统浏览器: {} {:?}", exe, args);
             let mut cmd = std::process::Command::new(exe);
             cmd.args(&args);
@@ -226,7 +247,10 @@ fn run_shim(args: &[String]) {
             #[cfg(all(any(target_os = "windows", target_os = "macos"), feature = "desktop"))]
             bring_main_window_to_front();
         } else {
-            log_info!("[SHIM] 账号管理器当前未处于运行状态 ({:?})，正在级联唤醒主程序...", client_res.err());
+            log_info!(
+                "[SHIM] 账号管理器当前未处于运行状态 ({:?})，正在级联唤醒主程序...",
+                client_res.err()
+            );
             if let Ok(exe) = std::env::current_exe() {
                 #[cfg(any(test, debug_assertions))]
                 let is_test_runner = {
@@ -265,7 +289,9 @@ fn start_agy_process_watcher() {
                 if is_running {
                     log_info!("[WATCHER] 🟢 检测到 Agy Studio 正在运行中 (Antigravity Studio) - OAuth 监听套件已就绪");
                 } else {
-                    log_info!("[WATCHER] ⚪ Agy Studio 已退出运行 - OAuth 监听套件进入静默待命状态");
+                    log_info!(
+                        "[WATCHER] ⚪ Agy Studio 已退出运行 - OAuth 监听套件进入静默待命状态"
+                    );
                 }
             }
         }
@@ -283,7 +309,11 @@ impl SingleInstanceMutex {
         let wide_name: Vec<u16> = OsStr::new(name).encode_wide().chain(Some(0)).collect();
         unsafe {
             extern "system" {
-                fn CreateMutexW(lp_attrs: usize, b_initial_owner: i32, lp_name: *const u16) -> isize;
+                fn CreateMutexW(
+                    lp_attrs: usize,
+                    b_initial_owner: i32,
+                    lp_name: *const u16,
+                ) -> isize;
                 fn GetLastError() -> u32;
                 fn CloseHandle(h_object: isize) -> i32;
             }
@@ -356,7 +386,11 @@ fn show_message_dialog(title: &str, message: &str, is_error: bool) {
     use std::os::windows::ffi::OsStrExt;
     let wide_title: Vec<u16> = OsStr::new(title).encode_wide().chain(Some(0)).collect();
     let wide_msg: Vec<u16> = OsStr::new(message).encode_wide().chain(Some(0)).collect();
-    let icon_flag = if is_error { 0x10 /* MB_ICONERROR */ } else { 0x40 /* MB_ICONINFORMATION */ };
+    let icon_flag = if is_error {
+        0x10 /* MB_ICONERROR */
+    } else {
+        0x40 /* MB_ICONINFORMATION */
+    };
     unsafe {
         extern "system" {
             fn MessageBoxW(hwnd: isize, text: *const u16, caption: *const u16, u_type: u32) -> i32;
@@ -387,7 +421,10 @@ fn show_message_dialog(title: &str, message: &str, _is_error: bool) {
         .spawn();
 }
 
-#[cfg(all(not(any(target_os = "windows", target_os = "macos", target_os = "linux")), feature = "desktop"))]
+#[cfg(all(
+    not(any(target_os = "windows", target_os = "macos", target_os = "linux")),
+    feature = "desktop"
+))]
 fn show_message_dialog(title: &str, message: &str, _is_error: bool) {
     eprintln!("{}: {}", title, message);
 }
@@ -411,12 +448,17 @@ fn run_cli(args: &[String]) {
                 28888
             };
             let vault = Arc::new(Mutex::new(VaultManager::new()));
-            if let Err(e) = google_account_manager_core::server::start_http_server(vault, port, None) {
+            if let Err(e) =
+                google_account_manager_core::server::start_http_server(vault, port, None)
+            {
                 eprintln!("启动服务失败: {}", e);
                 return;
             }
             println!(">>> 本地持久化后端服务已就绪: http://127.0.0.1:{}", port);
-            println!(">>> 正在监听请求，请在浏览器中访问 http://127.0.0.1:{}", port);
+            println!(
+                ">>> 正在监听请求，请在浏览器中访问 http://127.0.0.1:{}",
+                port
+            );
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(3600));
             }
@@ -489,7 +531,11 @@ fn run_cli(args: &[String]) {
             }
             let acc = GoogleAccount {
                 id: String::new(),
-                account_type: if args.len() > 10 { args[10].clone() } else { "Google".to_string() },
+                account_type: if args.len() > 10 {
+                    args[10].clone()
+                } else {
+                    "Google".to_string()
+                },
                 account_email: args[4].clone(),
                 account_name: args[5].clone(),
                 password: args[6].clone(),
@@ -579,7 +625,21 @@ fn main() {
         set_pending_oauth_url(args[2].clone());
     }
 
-    if args.len() > 1 && matches!(args[1].as_str(), "totp" | "create" | "list" | "add" | "server" | "daemon" | "start" | "help" | "--help" | "-h") {
+    if args.len() > 1
+        && matches!(
+            args[1].as_str(),
+            "totp"
+                | "create"
+                | "list"
+                | "add"
+                | "server"
+                | "daemon"
+                | "start"
+                | "help"
+                | "--help"
+                | "-h"
+        )
+    {
         run_cli(&args);
         return;
     }
@@ -595,18 +655,29 @@ fn main() {
 
         // 2. 单实例互斥体检测：防止多开导致 WebView2 目录冲突与闪退 (0x800700AA)
         #[cfg(target_os = "windows")]
-        let _instance_guard = match SingleInstanceMutex::acquire("Global\\GoogleAccountManager_SingleInstance_Mutex_2026") {
+        let _instance_guard = match SingleInstanceMutex::acquire(
+            "Global\\GoogleAccountManager_SingleInstance_Mutex_2026",
+        ) {
             Some(guard) => guard,
             None => {
                 // 若本次启动携带了 --oauth-url，说明是外部唤醒传递 OAuth 请求
                 // 此时主进程已经在运行中，优先重试将请求投递至主进程端口并激活窗口，绝不弹出阻塞弹窗
-                let has_oauth_url = args.iter().position(|a| a == "--oauth-url").and_then(|idx| args.get(idx + 1));
+                let has_oauth_url = args
+                    .iter()
+                    .position(|a| a == "--oauth-url")
+                    .and_then(|idx| args.get(idx + 1));
                 if let Some(target_url) = has_oauth_url {
-                    log_info!("[MAIN] 辅助进程检测到主实例已运行，正在将 OAuth 请求重传至主进程: {}", target_url);
+                    log_info!(
+                        "[MAIN] 辅助进程检测到主实例已运行，正在将 OAuth 请求重传至主进程: {}",
+                        target_url
+                    );
                     let post_data = serde_json::json!({ "url": target_url }).to_string();
                     for attempt in 1..=3 {
                         if post_local_http(28888, "/api/oauth_request", &post_data).is_ok() {
-                            log_info!("[MAIN] ✅ 第 {} 次尝试成功将 OAuth 请求交接给主进程", attempt);
+                            log_info!(
+                                "[MAIN] ✅ 第 {} 次尝试成功将 OAuth 请求交接给主进程",
+                                attempt
+                            );
                             bring_main_window_to_front();
                             return;
                         }
@@ -679,7 +750,8 @@ fn main() {
         // 5. 同时启动本地 HTTP 守护服务（端口 28888），与桌面端共享同一个 VaultManager
         let shared_vault = Arc::new(Mutex::new(VaultManager::new()));
         let s_vault = Arc::clone(&shared_vault);
-        if let Err(e) = google_account_manager_core::server::start_http_server(s_vault, 28888, None) {
+        if let Err(e) = google_account_manager_core::server::start_http_server(s_vault, 28888, None)
+        {
             log_warn!("[WARN] 本地端口 28888 启动提示: {}", e);
         }
 
@@ -790,7 +862,9 @@ fn main() {
             Ok(app) => {
                 app.run(|_app_handle, event| {
                     if let tauri::RunEvent::Exit = event {
-                        log_info!("[INFO] Tauri RunEvent::Exit 触发，执行最终默认浏览器安全还原...");
+                        log_info!(
+                            "[INFO] Tauri RunEvent::Exit 触发，执行最终默认浏览器安全还原..."
+                        );
                         google_account_manager_core::server::cleanup_runtime_gateway_file();
                         let _ = google_account_manager_core::shim::restore_default_browser();
                     }
@@ -802,7 +876,10 @@ fn main() {
             Err(e) => {
                 let err_msg = format!("桌面程序启动遇到异常:\n{e}\n\n若提示资源在使用中，请检查任务管理器中是否有残留的 WebView2 或 GoogleAccountManager 进程。");
                 log_error!("[MAIN] {}", err_msg);
-                let _ = std::fs::write(google_account_manager_core::paths::get_crash_log_path(), &err_msg);
+                let _ = std::fs::write(
+                    google_account_manager_core::paths::get_crash_log_path(),
+                    &err_msg,
+                );
                 let _ = google_account_manager_core::shim::restore_default_browser();
                 #[cfg(target_os = "windows")]
                 show_message_dialog("Google 账号管理保险箱 - 启动失败", &err_msg, true);
@@ -863,4 +940,3 @@ mod tests {
         run_shim(&args);
     }
 }
-

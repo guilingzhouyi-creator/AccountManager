@@ -23,12 +23,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { ROOT_DIR, UTF8_ENCODING, getAppVersion } from '../lib/common.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const ROOT_DIR = path.resolve(__dirname, '..', '..');
 
-const UTF8_ENCODING = 'utf-8';
 const LEDGER_FILE_NAME = 'RELEASE_LEDGER.json';
 const RELEASE_INFO_NAME = 'RELEASE_INFO.json';
 
@@ -36,19 +34,7 @@ const PLATFORM_WINDOWS = 'windows';
 const PLATFORM_MACOS = 'macos';
 const PLATFORM_ALL = 'all';
 
-/**
- * Read the current root package.json version
- * @returns {string} Semver string (e.g. "0.1.0")
- */
-export function getAppVersion() {
-  try {
-    const pkgPath = path.join(ROOT_DIR, 'package.json');
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, UTF8_ENCODING));
-    return pkg.version || '0.1.0';
-  } catch {
-    return '0.1.0';
-  }
-}
+export { getAppVersion };
 
 /**
  * Get the ledger path in dist-release
@@ -87,8 +73,8 @@ export function readLedger() {
           builtAt: info.builtAt || new Date().toISOString(),
           artifacts: (info.artifacts || []).map(a => a.file)
         });
-      } catch {
-        // Ignore parsing errors for stub files
+      } catch (err) {
+        console.warn(`[version-tracker] Skipping invalid RELEASE_INFO.json for ${plat}: ${err.message}`);
       }
     }
   }
@@ -185,7 +171,9 @@ export function checkVersionOverlap(platform = PLATFORM_WINDOWS, targetVer = nul
           });
           if (!previousBuiltAt) previousBuiltAt = info.builtAt;
         }
-      } catch {}
+      } catch (err) {
+        console.warn(`[version-tracker] Ignoring unreadable manifest ${infoPath}: ${err.message}`);
+      }
     }
 
     // 2. Check for existing versioned bundle files (e.g. setup exe or zip)
@@ -316,7 +304,9 @@ export function setVersion(newVer) {
         lock.packages[''].version = cleanVer;
       }
       fs.writeFileSync(lockPath, JSON.stringify(lock, null, 2) + '\n', UTF8_ENCODING);
-    } catch {}
+    } catch (err) {
+      console.warn(`[version-tracker] Skipped package-lock.json sync: ${err.message}`);
+    }
   }
 
   // 3. Update src-tauri/Cargo.toml

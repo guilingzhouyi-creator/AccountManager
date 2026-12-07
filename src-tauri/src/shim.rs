@@ -4,10 +4,12 @@
 //! Dependencies & Triggers:
 //!   - Interacts with Windows Registry (`winreg`) / macOS `defaultbrowser` / Linux `xdg-settings`.
 //!   - Triggered during OAuth capture workflows when Antigravity Studio initiates authentication.
+//!
 //! Responsibilities:
 //!   - Save original default browser handler configuration in local backup state.
 //!   - Register Google Account Manager as default HTTP/HTTPS protocol handler temporarily.
 //!   - Cleanly restore original browser handler upon exit, unregistration, or crash recovery.
+//!
 //! Exit Semantics & Design Rationale:
 //!   - Idempotent and failsafe: system default browser is always restored on process exit.
 //!   - Human-Recoverable Operations Protocol:
@@ -22,14 +24,14 @@ use std::path::PathBuf;
 
 pub fn is_agy_oauth(url: &str) -> bool {
     let lower = url.to_lowercase();
-    lower.contains("accounts.google.com/o/oauth2") &&
-    (lower.contains("redirect_uri=http%3a%2f%2f127.0.0.1") ||
-     lower.contains("redirect_uri=http://127.0.0.1") ||
-     lower.contains("redirect_uri=http%3a%2f%2flocalhost") ||
-     lower.contains("redirect_uri=http://localhost") ||
-     lower.contains("redirect_uri=http%3a%2f%2f%5b%3a%3a1%5d") ||
-     lower.contains("redirect_uri=http://[::1]") ||
-     lower.contains("oauth2callback"))
+    lower.contains("accounts.google.com/o/oauth2")
+        && (lower.contains("redirect_uri=http%3a%2f%2f127.0.0.1")
+            || lower.contains("redirect_uri=http://127.0.0.1")
+            || lower.contains("redirect_uri=http%3a%2f%2flocalhost")
+            || lower.contains("redirect_uri=http://localhost")
+            || lower.contains("redirect_uri=http%3a%2f%2f%5b%3a%3a1%5d")
+            || lower.contains("redirect_uri=http://[::1]")
+            || lower.contains("oauth2callback"))
 }
 
 #[cfg(target_os = "windows")]
@@ -42,7 +44,9 @@ pub fn is_process_running_windows(target_name: &str) -> bool {
 
 #[cfg(target_os = "macos")]
 pub fn is_process_running_macos(target_name: &str) -> bool {
-    let clean_name = target_name.trim_end_matches(".app").trim_end_matches(".exe");
+    let clean_name = target_name
+        .trim_end_matches(".app")
+        .trim_end_matches(".exe");
     if let Ok(output) = std::process::Command::new("pgrep")
         .arg("-x")
         .arg(clean_name)
@@ -128,58 +132,88 @@ pub fn register_shim_protocol() -> Result<String, String> {
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
 
         // 1. HKCU\Software\Classes\GoogleAccountManager.Url
-        let (url_key, _) = hkcu.create_subkey(r#"Software\Classes\GoogleAccountManager.Url"#)
+        let (url_key, _) = hkcu
+            .create_subkey(r#"Software\Classes\GoogleAccountManager.Url"#)
             .map_err(|e| format!("创建 GoogleAccountManager.Url 失败: {}", e))?;
-        url_key.set_value("", &"Google Account Manager URL Handler")
+        url_key
+            .set_value("", &"Google Account Manager URL Handler")
             .map_err(|e| format!("设置 FriendlyName 失败: {}", e))?;
 
         // 2. HKCU\Software\Classes\GoogleAccountManager.Url\shell\open\command
-        let (cmd_key, _) = hkcu.create_subkey(r#"Software\Classes\GoogleAccountManager.Url\shell\open\command"#)
+        let (cmd_key, _) = hkcu
+            .create_subkey(r#"Software\Classes\GoogleAccountManager.Url\shell\open\command"#)
             .map_err(|e| format!("创建 shell open command 失败: {}", e))?;
-        cmd_key.set_value("", &shim_target)
+        cmd_key
+            .set_value("", &shim_target)
             .map_err(|e| format!("设置 command 失败: {}", e))?;
 
         // 3. HKCU\Software\Clients\StartMenuInternet\GoogleAccountManager
-        let (app_key, _) = hkcu.create_subkey(r#"Software\Clients\StartMenuInternet\GoogleAccountManager"#)
+        let (app_key, _) = hkcu
+            .create_subkey(r#"Software\Clients\StartMenuInternet\GoogleAccountManager"#)
             .map_err(|e| format!("创建 StartMenuInternet 键失败: {}", e))?;
-        app_key.set_value("", &"Google Account Manager")
+        app_key
+            .set_value("", &"Google Account Manager")
             .map_err(|e| format!("设置应用名称失败: {}", e))?;
 
         // 4. DefaultIcon
-        let (icon_key, _) = hkcu.create_subkey(r#"Software\Clients\StartMenuInternet\GoogleAccountManager\DefaultIcon"#)
+        let (icon_key, _) = hkcu
+            .create_subkey(r#"Software\Clients\StartMenuInternet\GoogleAccountManager\DefaultIcon"#)
             .map_err(|e| format!("创建 DefaultIcon 失败: {}", e))?;
-        icon_key.set_value("", &icon_target)
+        icon_key
+            .set_value("", &icon_target)
             .map_err(|e| format!("设置 DefaultIcon 失败: {}", e))?;
 
         // 5. StartMenuInternet shell open command
-        let (app_cmd_key, _) = hkcu.create_subkey(r#"Software\Clients\StartMenuInternet\GoogleAccountManager\shell\open\command"#)
+        let (app_cmd_key, _) = hkcu
+            .create_subkey(
+                r#"Software\Clients\StartMenuInternet\GoogleAccountManager\shell\open\command"#,
+            )
             .map_err(|e| format!("创建 App Command 失败: {}", e))?;
-        app_cmd_key.set_value("", &shim_target)
+        app_cmd_key
+            .set_value("", &shim_target)
             .map_err(|e| format!("设置 App Command 失败: {}", e))?;
 
         // 6. Capabilities
-        let (cap_key, _) = hkcu.create_subkey(r#"Software\Clients\StartMenuInternet\GoogleAccountManager\Capabilities"#)
+        let (cap_key, _) = hkcu
+            .create_subkey(
+                r#"Software\Clients\StartMenuInternet\GoogleAccountManager\Capabilities"#,
+            )
             .map_err(|e| format!("创建 Capabilities 失败: {}", e))?;
-        cap_key.set_value("ApplicationDescription", &"Google & ChatGPT Account Manager OAuth Shim")
+        cap_key
+            .set_value(
+                "ApplicationDescription",
+                &"Google & ChatGPT Account Manager OAuth Shim",
+            )
             .map_err(|e| format!("设置 Description 失败: {}", e))?;
-        cap_key.set_value("ApplicationName", &"GoogleAccountManager")
+        cap_key
+            .set_value("ApplicationName", &"GoogleAccountManager")
             .map_err(|e| format!("设置 AppName 失败: {}", e))?;
 
         // 7. URLAssociations (http / https)
         let (url_assoc_key, _) = hkcu.create_subkey(r#"Software\Clients\StartMenuInternet\GoogleAccountManager\Capabilities\URLAssociations"#)
             .map_err(|e| format!("创建 URLAssociations 失败: {}", e))?;
-        url_assoc_key.set_value("http", &"GoogleAccountManager.Url")
+        url_assoc_key
+            .set_value("http", &"GoogleAccountManager.Url")
             .map_err(|e| format!("设置 http 关联失败: {}", e))?;
-        url_assoc_key.set_value("https", &"GoogleAccountManager.Url")
+        url_assoc_key
+            .set_value("https", &"GoogleAccountManager.Url")
             .map_err(|e| format!("设置 https 关联失败: {}", e))?;
 
         // 8. RegisteredApplications
-        let (reg_apps_key, _) = hkcu.create_subkey(r#"Software\RegisteredApplications"#)
+        let (reg_apps_key, _) = hkcu
+            .create_subkey(r#"Software\RegisteredApplications"#)
             .map_err(|e| format!("创建 RegisteredApplications 失败: {}", e))?;
-        reg_apps_key.set_value("GoogleAccountManager", &r#"Software\Clients\StartMenuInternet\GoogleAccountManager\Capabilities"#)
+        reg_apps_key
+            .set_value(
+                "GoogleAccountManager",
+                &r#"Software\Clients\StartMenuInternet\GoogleAccountManager\Capabilities"#,
+            )
             .map_err(|e| format!("注册应用 Capabilities 失败: {}", e))?;
 
-        crate::log_info!("[SHIM] ✅ 已成功注册 URL 协议分发器与系统浏览器能力: {}", exe_str);
+        crate::log_info!(
+            "[SHIM] ✅ 已成功注册 URL 协议分发器与系统浏览器能力: {}",
+            exe_str
+        );
         Ok("URL 分发器已成功在当前用户注册表中激活".to_string())
     }
     #[cfg(not(target_os = "windows"))]
@@ -197,8 +231,11 @@ pub fn unregister_shim_protocol() -> Result<String, String> {
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
 
         let _ = hkcu.delete_subkey_all(r#"Software\Classes\GoogleAccountManager.Url"#);
-        let _ = hkcu.delete_subkey_all(r#"Software\Clients\StartMenuInternet\GoogleAccountManager"#);
-        if let Ok(reg_apps_key) = hkcu.open_subkey_with_flags(r#"Software\RegisteredApplications"#, KEY_SET_VALUE) {
+        let _ =
+            hkcu.delete_subkey_all(r#"Software\Clients\StartMenuInternet\GoogleAccountManager"#);
+        if let Ok(reg_apps_key) =
+            hkcu.open_subkey_with_flags(r#"Software\RegisteredApplications"#, KEY_SET_VALUE)
+        {
             let _ = reg_apps_key.delete_value("GoogleAccountManager");
         }
 
@@ -232,7 +269,10 @@ pub fn backup_and_set_as_default_browser() -> Result<String, String> {
         // 3. 读取 Windows 当前生效的 UserChoice ProgId (http 与 https)
         let mut progids = Vec::new();
         for proto in &["http", "https"] {
-            let key_path = format!(r#"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\{}\UserChoice"#, proto);
+            let key_path = format!(
+                r#"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\{}\UserChoice"#,
+                proto
+            );
             if let Ok(key) = hkcu.open_subkey(&key_path) {
                 if let Ok(progid) = key.get_value::<String, _>("ProgId") {
                     let trimmed = progid.trim().to_string();
@@ -260,7 +300,9 @@ pub fn backup_and_set_as_default_browser() -> Result<String, String> {
             // 检查 HKCU 中是否已经存在非本程序的自定义指令
             if let Ok(existing_key) = hkcu.open_subkey(&subkey_path) {
                 if let Ok(val) = existing_key.get_value::<String, _>("") {
-                    if !val.contains("GoogleAccountManager") && !val.contains("Google-Account-Manager") {
+                    if !val.contains("GoogleAccountManager")
+                        && !val.contains("Google-Account-Manager")
+                    {
                         previous_commands.insert(progid.clone(), val);
                     }
                 }
@@ -271,7 +313,11 @@ pub fn backup_and_set_as_default_browser() -> Result<String, String> {
                     if let Err(e) = cmd_key.set_value("", &shim_target) {
                         crate::log_warn!("[SHIM] 设置 ProgId [{}] 劫持分发指令失败: {}", progid, e);
                     } else {
-                        crate::log_info!("[SHIM] 🎯 成功自动接管 ProgId [{}] URL 调度至: {}", progid, shim_target);
+                        crate::log_info!(
+                            "[SHIM] 🎯 成功自动接管 ProgId [{}] URL 调度至: {}",
+                            progid,
+                            shim_target
+                        );
                         successfully_hijacked.push(progid.clone());
                     }
                 }
@@ -300,7 +346,10 @@ pub fn backup_and_set_as_default_browser() -> Result<String, String> {
             let _ = std::fs::write(&state_path, json_str);
         }
 
-        let msg = format!("✅ 成功将本程序注册为 Windows 默认浏览器 URL 调度器 (接管: {:?})", successfully_hijacked);
+        let msg = format!(
+            "✅ 成功将本程序注册为 Windows 默认浏览器 URL 调度器 (接管: {:?})",
+            successfully_hijacked
+        );
         crate::log_info!("[SHIM] {}", msg);
         Ok(msg)
     }
@@ -349,7 +398,11 @@ pub fn restore_default_browser() -> Result<String, String> {
                 let cmd_path = format!(r#"Software\Classes\{}\shell\open\command"#, progid);
                 if let Ok((cmd_key, _)) = hkcu.create_subkey(&cmd_path) {
                     let _ = cmd_key.set_value("", prev_cmd);
-                    crate::log_info!("[SHIM] 🔄 ProgId [{}] 已恢复为原有指定指令: {}", progid, prev_cmd);
+                    crate::log_info!(
+                        "[SHIM] 🔄 ProgId [{}] 已恢复为原有指定指令: {}",
+                        progid,
+                        prev_cmd
+                    );
                 }
             } else {
                 // 删除 HKCU 用户层覆盖项，系统 Shell 立刻无缝回退至 HKLM 原生系统默认 (Microsoft Edge)
@@ -398,14 +451,22 @@ pub fn find_real_browser_command(url: &str) -> Option<(String, Vec<String>)> {
         }
 
         // 2. 检查常见 Microsoft Edge 安装目录
-        let prog_files_x86 = std::env::var("ProgramFiles(x86)").unwrap_or_else(|_| r#"C:\Program Files (x86)"#.into());
-        let prog_files = std::env::var("ProgramFiles").unwrap_or_else(|_| r#"C:\Program Files"#.into());
+        let prog_files_x86 = std::env::var("ProgramFiles(x86)")
+            .unwrap_or_else(|_| r#"C:\Program Files (x86)"#.into());
+        let prog_files =
+            std::env::var("ProgramFiles").unwrap_or_else(|_| r#"C:\Program Files"#.into());
         let local_app_data = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| "".into());
 
         let edge_candidates = [
-            format!(r#"{}\Microsoft\Edge\Application\msedge.exe"#, prog_files_x86),
+            format!(
+                r#"{}\Microsoft\Edge\Application\msedge.exe"#,
+                prog_files_x86
+            ),
             format!(r#"{}\Microsoft\Edge\Application\msedge.exe"#, prog_files),
-            format!(r#"{}\Microsoft\Edge\Application\msedge.exe"#, local_app_data),
+            format!(
+                r#"{}\Microsoft\Edge\Application\msedge.exe"#,
+                local_app_data
+            ),
         ];
 
         for cand in &edge_candidates {
@@ -434,7 +495,9 @@ pub fn find_real_browser_command(url: &str) -> Option<(String, Vec<String>)> {
         }
 
         // 4. 从 HKLM 注册表提取系统级原生注册的 Edge 命令行
-        if let Ok(edge_cmd_key) = hklm.open_subkey(r#"Software\Classes\MSEdgeHTM\shell\open\command"#) {
+        if let Ok(edge_cmd_key) =
+            hklm.open_subkey(r#"Software\Classes\MSEdgeHTM\shell\open\command"#)
+        {
             if let Ok(raw_cmd) = edge_cmd_key.get_value::<String, _>("") {
                 if let Some(first_quote) = raw_cmd.find('"') {
                     if let Some(second_quote) = raw_cmd[first_quote + 1..].find('"') {
@@ -482,7 +545,9 @@ mod tests {
 
     #[test]
     fn test_is_agy_oauth() {
-        assert!(is_agy_oauth("https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http://127.0.0.1:8321/cb"));
+        assert!(is_agy_oauth(
+            "https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http://127.0.0.1:8321/cb"
+        ));
         assert!(is_agy_oauth("https://accounts.google.com/o/oauth2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A8321%2Fcb"));
         assert!(is_agy_oauth("https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F%5B%3A%3A1%5D%3A41321%2Foauth2callback"));
         assert!(!is_agy_oauth("https://google.com/search"));
@@ -507,16 +572,20 @@ mod tests {
     #[test]
     fn test_is_process_running_general() {
         // A non-existent bogus process name should safely return false without crashing
-        assert!(!is_process_running("non_existent_fake_process_xyz_12345.exe"));
+        assert!(!is_process_running(
+            "non_existent_fake_process_xyz_12345.exe"
+        ));
     }
 
     #[test]
     fn test_find_real_browser() {
         let found = find_real_browser_command("https://www.google.com");
         #[cfg(target_os = "windows")]
-        assert!(found.is_some(), "Windows 测试机应能找到 Edge 或 Chrome 浏览器");
+        assert!(
+            found.is_some(),
+            "Windows 测试机应能找到 Edge 或 Chrome 浏览器"
+        );
         #[cfg(not(target_os = "windows"))]
         assert!(found.is_none());
     }
 }
-

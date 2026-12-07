@@ -192,6 +192,7 @@ function sliceForWindows(outDir) {
 name = "google-account-manager-windows"
 version = "${appVersion}"
 edition = "2021"
+license = "MIT"
 default-run = "GoogleAccountManager-w"
 
 [lib]
@@ -381,6 +382,7 @@ function sliceForMacOS(outDir) {
 name = "google-account-manager-macos"
 version = "${appVersion}"
 edition = "2021"
+license = "MIT"
 default-run = "GoogleAccountManager-m"
 
 [lib]

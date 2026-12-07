@@ -1,0 +1,45 @@
+name: Bug Report
+description: Report a reproducible defect, browser launch error, or UI/vault regression
+title: "[Bug]: "
+labels: ["bug", "status: needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please attach a redacted diagnostic summary (`Log Viewer -> Export Diagnostic Bundle`) and **never** attach real `.vault` files or unredacted passwords/2FA secrets.
+  - type: input
+    id: version
+    attributes:
+      label: Application Version
+      placeholder: e.g. v0.2.3w / v0.2.3m
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Operating System & Runtime Mode
+      options:
+        - Windows 11 (Desktop Tauri)
+        - Windows 10 (Desktop Tauri)
+        - Windows (Standalone Launcher HTTP Mode)
+        - macOS (Apple Silicon / Universal 2)
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      placeholder: 1. Open vault... 2. Click...
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected vs Observed Behavior
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Redacted Diagnostic Excerpt
+      render: text

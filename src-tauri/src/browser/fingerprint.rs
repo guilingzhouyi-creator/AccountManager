@@ -4,10 +4,12 @@
 //! Dependencies & Triggers:
 //!   - Triggered when configuring isolated browser environments.
 //!   - Uses SHA-256 for deterministic pseudo-random hardware parameter sampling.
+//!
 //! Responsibilities:
 //!   - Deterministically map account ID and salt to hardware attributes (GPU, CPU, RAM).
 //!   - Generate Canvas, WebGL, AudioContext entropy seeds.
 //!   - Assemble consistent Chromium User-Agent and viewport combinations.
+//!
 //! Exit Semantics & Design Rationale:
 //!   - Strictly deterministic: identical inputs yield identical hardware fingerprints.
 //!   - Agent Quick Reference:
@@ -17,33 +19,129 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub const GPU_PROFILES: [(&str, &str, &str); 12] = [
-    ("Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11 vs_5_0 ps_5_0, D3D11)", "RTX 4070"),
-    ("Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Ti Direct3D11 vs_5_0 ps_5_0, D3D11)", "RTX 4060 Ti"),
-    ("Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 Direct3D11 vs_5_0 ps_5_0, D3D11)", "RTX 3080"),
-    ("Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 Direct3D11 vs_5_0 ps_5_0, D3D11)", "RTX 3070"),
-    ("Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 SUPER Direct3D11 vs_5_0 ps_5_0, D3D11)", "RTX 4080S"),
-    ("Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Ti Direct3D11 vs_5_0 ps_5_0, D3D11)", "RTX 3060 Ti"),
-    ("Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 SUPER Direct3D11 vs_5_0 ps_5_0, D3D11)", "RTX 4070S"),
-    ("Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce RTX 3090 Direct3D11 vs_5_0 ps_5_0, D3D11)", "RTX 3090"),
-    ("Google Inc. (AMD)", "ANGLE (AMD, AMD Radeon RX 7800 XT Direct3D11 vs_5_0 ps_5_0, D3D11)", "RX 7800 XT"),
-    ("Google Inc. (AMD)", "ANGLE (AMD, AMD Radeon RX 6800 XT Direct3D11 vs_5_0 ps_5_0, D3D11)", "RX 6800 XT"),
-    ("Google Inc. (AMD)", "ANGLE (AMD, AMD Radeon RX 7900 GRE Direct3D11 vs_5_0 ps_5_0, D3D11)", "RX 7900 GRE"),
-    ("Google Inc. (Intel)", "ANGLE (Intel, Intel(R) Arc(TM) A770 Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)", "Arc A770"),
+    (
+        "Google Inc. (NVIDIA)",
+        "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "RTX 4070",
+    ),
+    (
+        "Google Inc. (NVIDIA)",
+        "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Ti Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "RTX 4060 Ti",
+    ),
+    (
+        "Google Inc. (NVIDIA)",
+        "ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "RTX 3080",
+    ),
+    (
+        "Google Inc. (NVIDIA)",
+        "ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "RTX 3070",
+    ),
+    (
+        "Google Inc. (NVIDIA)",
+        "ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 SUPER Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "RTX 4080S",
+    ),
+    (
+        "Google Inc. (NVIDIA)",
+        "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Ti Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "RTX 3060 Ti",
+    ),
+    (
+        "Google Inc. (NVIDIA)",
+        "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 SUPER Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "RTX 4070S",
+    ),
+    (
+        "Google Inc. (NVIDIA)",
+        "ANGLE (NVIDIA, NVIDIA GeForce RTX 3090 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "RTX 3090",
+    ),
+    (
+        "Google Inc. (AMD)",
+        "ANGLE (AMD, AMD Radeon RX 7800 XT Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "RX 7800 XT",
+    ),
+    (
+        "Google Inc. (AMD)",
+        "ANGLE (AMD, AMD Radeon RX 6800 XT Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "RX 6800 XT",
+    ),
+    (
+        "Google Inc. (AMD)",
+        "ANGLE (AMD, AMD Radeon RX 7900 GRE Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "RX 7900 GRE",
+    ),
+    (
+        "Google Inc. (Intel)",
+        "ANGLE (Intel, Intel(R) Arc(TM) A770 Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "Arc A770",
+    ),
 ];
 
 pub const GPU_PROFILES_MACOS: [(&str, &str, &str); 12] = [
-    ("Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)", "Apple M1"),
-    ("Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Pro, Unspecified Version)", "Apple M1 Pro"),
-    ("Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)", "Apple M1 Max"),
-    ("Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)", "Apple M2"),
-    ("Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M2 Pro, Unspecified Version)", "Apple M2 Pro"),
-    ("Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M2 Max, Unspecified Version)", "Apple M2 Max"),
-    ("Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)", "Apple M3"),
-    ("Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)", "Apple M3 Pro"),
-    ("Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Max, Unspecified Version)", "Apple M3 Max"),
-    ("Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)", "Apple M4"),
-    ("Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)", "Apple M4 Pro"),
-    ("Google Inc. (Intel)", "ANGLE (Intel Inc., Intel(R) Iris(TM) Plus Graphics 655, OpenGL 4.1 Metal - 88)", "Iris Plus 655"),
+    (
+        "Google Inc. (Apple)",
+        "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)",
+        "Apple M1",
+    ),
+    (
+        "Google Inc. (Apple)",
+        "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Pro, Unspecified Version)",
+        "Apple M1 Pro",
+    ),
+    (
+        "Google Inc. (Apple)",
+        "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+        "Apple M1 Max",
+    ),
+    (
+        "Google Inc. (Apple)",
+        "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+        "Apple M2",
+    ),
+    (
+        "Google Inc. (Apple)",
+        "ANGLE (Apple, ANGLE Metal Renderer: Apple M2 Pro, Unspecified Version)",
+        "Apple M2 Pro",
+    ),
+    (
+        "Google Inc. (Apple)",
+        "ANGLE (Apple, ANGLE Metal Renderer: Apple M2 Max, Unspecified Version)",
+        "Apple M2 Max",
+    ),
+    (
+        "Google Inc. (Apple)",
+        "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+        "Apple M3",
+    ),
+    (
+        "Google Inc. (Apple)",
+        "ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)",
+        "Apple M3 Pro",
+    ),
+    (
+        "Google Inc. (Apple)",
+        "ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Max, Unspecified Version)",
+        "Apple M3 Max",
+    ),
+    (
+        "Google Inc. (Apple)",
+        "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "Apple M4",
+    ),
+    (
+        "Google Inc. (Apple)",
+        "ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)",
+        "Apple M4 Pro",
+    ),
+    (
+        "Google Inc. (Intel)",
+        "ANGLE (Intel Inc., Intel(R) Iris(TM) Plus Graphics 655, OpenGL 4.1 Metal - 88)",
+        "Iris Plus 655",
+    ),
 ];
 
 pub const CPU_OPTIONS: [u32; 5] = [8, 12, 16, 20, 24];
@@ -156,12 +254,29 @@ pub fn generate_fingerprint_config_for_os(
     hasher.update(seed_str.as_bytes());
     let digest = hasher.finalize();
 
-    let is_macos = target_os.eq_ignore_ascii_case("macos") || target_os.eq_ignore_ascii_case("darwin");
+    let is_macos =
+        target_os.eq_ignore_ascii_case("macos") || target_os.eq_ignore_ascii_case("darwin");
 
-    let gpu_pool = if is_macos { &GPU_PROFILES_MACOS[..] } else { &GPU_PROFILES[..] };
-    let cpu_pool = if is_macos { &CPU_OPTIONS_MACOS[..] } else { &CPU_OPTIONS[..] };
-    let mem_pool = if is_macos { &MEMORY_OPTIONS_MACOS[..] } else { &MEMORY_OPTIONS[..] };
-    let scr_pool = if is_macos { &SCREEN_OPTIONS_MACOS[..] } else { &SCREEN_OPTIONS[..] };
+    let gpu_pool = if is_macos {
+        &GPU_PROFILES_MACOS[..]
+    } else {
+        &GPU_PROFILES[..]
+    };
+    let cpu_pool = if is_macos {
+        &CPU_OPTIONS_MACOS[..]
+    } else {
+        &CPU_OPTIONS[..]
+    };
+    let mem_pool = if is_macos {
+        &MEMORY_OPTIONS_MACOS[..]
+    } else {
+        &MEMORY_OPTIONS[..]
+    };
+    let scr_pool = if is_macos {
+        &SCREEN_OPTIONS_MACOS[..]
+    } else {
+        &SCREEN_OPTIONS[..]
+    };
 
     let gpu_idx = (u16::from_be_bytes([digest[0], digest[1]]) as usize) % gpu_pool.len();
     let cpu_idx = (digest[2] as usize) % cpu_pool.len();
@@ -175,24 +290,38 @@ pub fn generate_fingerprint_config_for_os(
     let (scr_w, scr_h) = scr_pool[scr_idx];
     let chrome_ver = CHROME_VERSIONS[ver_idx];
 
-    let canvas_seed =
-        ((u32::from_be_bytes([digest[8], digest[9], digest[10], digest[11]]) as u64) % 900_000)
-            + 100_001;
+    let canvas_seed = ((u32::from_be_bytes([digest[8], digest[9], digest[10], digest[11]]) as u64)
+        % 900_000)
+        + 100_001;
     let audio_seed =
         ((u32::from_be_bytes([digest[12], digest[13], digest[14], digest[15]]) as u64) % 900_000)
             + 100_001;
 
     let (ua, platform, nav_platform, architecture) = if is_macos {
-        let arch = if gpu_short.starts_with("Apple") { "arm" } else { "x86" };
+        let arch = if gpu_short.starts_with("Apple") {
+            "arm"
+        } else {
+            "x86"
+        };
         let mac_ua = format!(
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{chrome_ver} Safari/537.36"
         );
-        (mac_ua, "macOS".to_string(), "MacIntel".to_string(), arch.to_string())
+        (
+            mac_ua,
+            "macOS".to_string(),
+            "MacIntel".to_string(),
+            arch.to_string(),
+        )
     } else {
         let win_ua = format!(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{chrome_ver} Safari/537.36"
         );
-        (win_ua, "Windows".to_string(), "Win32".to_string(), "x86".to_string())
+        (
+            win_ua,
+            "Windows".to_string(),
+            "Win32".to_string(),
+            "x86".to_string(),
+        )
     };
 
     let code_suffix = if let Ok(num) = account_id.parse::<u64>() {
@@ -275,7 +404,9 @@ mod tests {
         assert_eq!(fp_mac.platform, "macOS");
         assert_eq!(fp_mac.nav_platform, "MacIntel");
         assert_eq!(fp_mac.device_pixel_ratio, 2.0);
-        assert!(fp_mac.user_agent.contains("Macintosh; Intel Mac OS X 10_15_7"));
+        assert!(fp_mac
+            .user_agent
+            .contains("Macintosh; Intel Mac OS X 10_15_7"));
         assert!(!fp_mac.user_agent.contains("Windows NT"));
         assert!(fp_mac.webgl_vendor.contains("Apple") || fp_mac.webgl_vendor.contains("Intel"));
         assert!(fp_mac.webgl_renderer.contains("Metal") || fp_mac.webgl_renderer.contains("Apple"));

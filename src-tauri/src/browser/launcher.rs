@@ -4,10 +4,12 @@
 //! Dependencies & Triggers:
 //!   - Triggered via Tauri commands: `commands::launch_account_browser()`.
 //!   - Coordinates with `detector`, `fingerprint`, `geo`, and `proxy` subsystems.
+//!
 //! Responsibilities:
 //!   - Prepare sandbox directories with isolated profiles and embedded extensions.
 //!   - Mount local password database (Login Data / Web Data) for autofill support.
 //!   - Spawn Chromium child processes with hardened WebRTC and anti-tracking CLI flags.
+//!
 //! Exit Semantics & Design Rationale:
 //!   - Returns `Result<LaunchResult, String>` with process launch status.
 //!   - Human-Recoverable Operations Protocol:
@@ -15,13 +17,13 @@
 //!   - Agent Quick Reference:
 //!     - Primary functions: `launch_account_browser()`, `build_browser_launch_args()`
 
-use std::path::{Path, PathBuf};
-use serde::{Deserialize, Serialize};
-use crate::models::AccountEntity;
-use crate::{log_debug, log_error, log_info, log_warn};
 use super::detector::{find_chromium_executable, get_missing_browser_error_message};
 use super::fingerprint::generate_fingerprint_config;
 use super::geo::{resolve_geo_profile, GeoProfile};
+use crate::models::AccountEntity;
+use crate::{log_debug, log_error, log_info, log_warn};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LaunchResult {
@@ -139,10 +141,20 @@ pub fn resolve_macos_user_data(home: &Path, exe_name: &str) -> Option<PathBuf> {
 pub fn resolve_windows_user_data(local_app: &Path, exe_name: &str) -> Option<PathBuf> {
     let lower = exe_name.to_lowercase();
     if lower.contains("edge") || lower.contains("msedge") {
-        return Some(local_app.join(DIR_MICROSOFT).join(DIR_EDGE).join(DIR_USER_DATA));
+        return Some(
+            local_app
+                .join(DIR_MICROSOFT)
+                .join(DIR_EDGE)
+                .join(DIR_USER_DATA),
+        );
     }
     if lower.contains("brave") {
-        return Some(local_app.join(DIR_BRAVE_SOFTWARE).join(DIR_BRAVE_BROWSER).join(DIR_USER_DATA));
+        return Some(
+            local_app
+                .join(DIR_BRAVE_SOFTWARE)
+                .join(DIR_BRAVE_BROWSER)
+                .join(DIR_USER_DATA),
+        );
     }
     if lower.contains("chromium") {
         return Some(local_app.join(DIR_CHROMIUM).join(DIR_USER_DATA));
@@ -151,19 +163,38 @@ pub fn resolve_windows_user_data(local_app: &Path, exe_name: &str) -> Option<Pat
         return Some(local_app.join(DIR_VIVALDI).join(DIR_USER_DATA));
     }
     if lower.contains("chrome") {
-        return Some(local_app.join(DIR_GOOGLE).join(DIR_CHROME).join(DIR_USER_DATA));
+        return Some(
+            local_app
+                .join(DIR_GOOGLE)
+                .join(DIR_CHROME)
+                .join(DIR_USER_DATA),
+        );
     }
 
     let candidates = [
-        local_app.join(DIR_GOOGLE).join(DIR_CHROME).join(DIR_USER_DATA),
-        local_app.join(DIR_MICROSOFT).join(DIR_EDGE).join(DIR_USER_DATA),
-        local_app.join(DIR_BRAVE_SOFTWARE).join(DIR_BRAVE_BROWSER).join(DIR_USER_DATA),
+        local_app
+            .join(DIR_GOOGLE)
+            .join(DIR_CHROME)
+            .join(DIR_USER_DATA),
+        local_app
+            .join(DIR_MICROSOFT)
+            .join(DIR_EDGE)
+            .join(DIR_USER_DATA),
+        local_app
+            .join(DIR_BRAVE_SOFTWARE)
+            .join(DIR_BRAVE_BROWSER)
+            .join(DIR_USER_DATA),
         local_app.join(DIR_CHROMIUM).join(DIR_USER_DATA),
     ];
     if let Some(existing) = candidates.into_iter().find(|p| p.exists()) {
         return Some(existing);
     }
-    Some(local_app.join(DIR_GOOGLE).join(DIR_CHROME).join(DIR_USER_DATA))
+    Some(
+        local_app
+            .join(DIR_GOOGLE)
+            .join(DIR_CHROME)
+            .join(DIR_USER_DATA),
+    )
 }
 
 fn detect_host_user_data(exe_name: &str) -> Option<PathBuf> {
@@ -223,7 +254,9 @@ pub fn sync_browser_password_vault(profile_dir: &Path, exe_path: &Path) {
     let src_login_data = src_data.join("Default").join("Login Data");
     let dst_login_data = default_dir.join("Login Data");
     if src_login_data.exists() && dst_login_data.exists() {
-        log_debug!("[BROWSER] 沙箱已存在原生密码库 (Login Data)，跳过外部覆写以保护沙箱内凭据独立性");
+        log_debug!(
+            "[BROWSER] 沙箱已存在原生密码库 (Login Data)，跳过外部覆写以保护沙箱内凭据独立性"
+        );
     } else if src_login_data.exists() && std::fs::copy(&src_login_data, &dst_login_data).is_ok() {
         log_info!("[BROWSER] ✅ 成功将宿主浏览器密码库 (Login Data) 首次挂载至隔离沙箱，支持原生密码箱弹窗与自动填充");
     }
@@ -335,7 +368,13 @@ pub fn build_browser_launch_args_with_url(
     exe_path: &Path,
     target_url_override: Option<&str>,
 ) -> Vec<String> {
-    build_browser_launch_args_with_url_and_geo(account, profile_dir, exe_path, target_url_override, None)
+    build_browser_launch_args_with_url_and_geo(
+        account,
+        profile_dir,
+        exe_path,
+        target_url_override,
+        None,
+    )
 }
 
 pub fn build_browser_launch_args_with_url_and_geo(
@@ -349,8 +388,16 @@ pub fn build_browser_launch_args_with_url_and_geo(
     let fp = generate_fingerprint_config(
         &account.id,
         &account.account_email,
-        if account.proxy_url.is_empty() { None } else { Some(&account.proxy_url) },
-        if account.proxy_node.is_empty() { None } else { Some(&account.proxy_node) },
+        if account.proxy_url.is_empty() {
+            None
+        } else {
+            Some(&account.proxy_url)
+        },
+        if account.proxy_node.is_empty() {
+            None
+        } else {
+            Some(&account.proxy_node)
+        },
         account.node_locked,
         "",
     );
@@ -369,7 +416,9 @@ pub fn build_browser_launch_args_with_url_and_geo(
         .unwrap_or_else(|| get_target_url(&account.account_type).to_string());
 
     // 对 Google 登录与 OAuth 授权页面，若无 hl 参数则智能对齐出口语言 (例如 hl=zh-TW)，确保页面呈现原生繁体
-    if (target_url.contains("accounts.google.com") || target_url.contains("myaccount.google.com")) && !target_url.contains("hl=") {
+    if (target_url.contains("accounts.google.com") || target_url.contains("myaccount.google.com"))
+        && !target_url.contains("hl=")
+    {
         let sep = if target_url.contains('?') { "&" } else { "?" };
         let geo_lang = &geo.lang_code;
         target_url = format!("{target_url}{sep}hl={geo_lang}");
@@ -384,7 +433,9 @@ pub fn build_browser_launch_args_with_url_and_geo(
         let mut encoded = String::new();
         for b in account.account_email.trim().bytes() {
             match b {
-                b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' => encoded.push(b as char),
+                b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' => {
+                    encoded.push(b as char)
+                }
                 _ => encoded.push_str(&format!("%{b:02X}")),
             }
         }
@@ -406,8 +457,14 @@ pub fn build_browser_launch_args_with_url_and_geo(
         "--disable-component-update".to_string(),
         "--disable-domain-reliability".to_string(),
         "--disable-blink-features=AutomationControlled".to_string(),
-        "--disk-cache-size=52428800".to_string(),
-        "--media-cache-size=20971520".to_string(),
+        format!(
+            "--disk-cache-size={}",
+            crate::constants::DISK_CACHE_SIZE_BYTES
+        ),
+        format!(
+            "--media-cache-size={}",
+            crate::constants::MEDIA_CACHE_SIZE_BYTES
+        ),
         "--disable-infobars".to_string(),
         // WebRTC 强防护（防止真实 IP / 局域网 IP 穿透代理泄漏）
         "--force-webrtc-ip-handling-policy=disable_non_proxied_udp".to_string(),
@@ -416,7 +473,8 @@ pub fn build_browser_launch_args_with_url_and_geo(
         // WebRTC 局域网 IP 防泄漏纠偏 (SEC-02)：启用 mDNS 混淆隐藏真实内网私网 IP，绝不禁用
         "--enable-features=WebRtcHideLocalIpsWithMdns".to_string(),
         // DNS 远程解析、局域网广播与 DoH 穿透防护：禁用 MediaRouter (Chromecast LAN 嗅探)、AsyncDns、DoH，并关闭 QUIC 防止 UDP 绕行代理
-        "--disable-features=OptimizationHints,Translate,DnsOverHttps,AsyncDns,MediaRouter".to_string(),
+        "--disable-features=OptimizationHints,Translate,DnsOverHttps,AsyncDns,MediaRouter"
+            .to_string(),
         "--disable-quic".to_string(),
     ];
 
@@ -471,8 +529,16 @@ pub fn prepare_profile_dir_with_geo(
     let fp = generate_fingerprint_config(
         &account.id,
         &account.account_email,
-        if account.proxy_url.is_empty() { None } else { Some(&account.proxy_url) },
-        if account.proxy_node.is_empty() { None } else { Some(&account.proxy_node) },
+        if account.proxy_url.is_empty() {
+            None
+        } else {
+            Some(&account.proxy_url)
+        },
+        if account.proxy_node.is_empty() {
+            None
+        } else {
+            Some(&account.proxy_node)
+        },
         account.node_locked,
         "",
     );
@@ -501,13 +567,19 @@ pub fn prepare_profile_dir_with_geo(
     };
 
     if let Some(obj) = prefs.as_object_mut() {
-        obj.insert("webrtc".to_string(), serde_json::json!({
-            "ip_handling_policy": "disable_non_proxied_udp"
-        }));
-        obj.insert("intl".to_string(), serde_json::json!({
-            "accept_languages": &geo.accept_languages,
-            "selected_languages": &geo.lang_code
-        }));
+        obj.insert(
+            "webrtc".to_string(),
+            serde_json::json!({
+                "ip_handling_policy": "disable_non_proxied_udp"
+            }),
+        );
+        obj.insert(
+            "intl".to_string(),
+            serde_json::json!({
+                "accept_languages": &geo.accept_languages,
+                "selected_languages": &geo.lang_code
+            }),
+        );
     }
 
     if let Ok(prefs_str) = serde_json::to_string(&prefs) {
@@ -628,7 +700,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     Ok(profile_dir)
 }
 
-pub fn launch_account_browser(account: &AccountEntity, data_dir: &Path) -> Result<LaunchResult, String> {
+pub fn launch_account_browser(
+    account: &AccountEntity,
+    data_dir: &Path,
+) -> Result<LaunchResult, String> {
     launch_account_browser_with_options(account, data_dir, None, true)
 }
 
@@ -650,7 +725,8 @@ pub fn launch_account_browser_with_options(
     let needs_proxy_url = effective_acc.proxy_url.trim().is_empty();
     let has_builtin_policy_node = crate::proxy::is_builtin_clash_policy(&effective_acc.proxy_node);
     if needs_proxy_url || has_builtin_policy_node {
-        let (alloc_url, alloc_node) = crate::proxy::auto_allocate_proxy(Some(&effective_acc.account_type));
+        let (alloc_url, alloc_node) =
+            crate::proxy::auto_allocate_proxy(Some(&effective_acc.account_type));
         if needs_proxy_url {
             effective_acc.proxy_url = alloc_url;
         }
@@ -673,12 +749,11 @@ pub fn launch_account_browser_with_options(
         target_url_override.is_some()
     );
 
-    let exe = find_chromium_executable()
-        .ok_or_else(|| {
-            let msg = get_missing_browser_error_message();
-            log_error!("[BROWSER] {}", msg);
-            msg
-        })?;
+    let exe = find_chromium_executable().ok_or_else(|| {
+        let msg = get_missing_browser_error_message();
+        log_error!("[BROWSER] {}", msg);
+        msg
+    })?;
 
     // 单一解析 GeoIP 特征并复用，杜绝重复外部网络探测
     let geo = resolve_geo_profile(&effective_acc);
@@ -688,13 +763,27 @@ pub fn launch_account_browser_with_options(
     } else {
         log_info!("[BROWSER] 用户已禁用宿主浏览器密码库同步，保持沙箱完全隔离");
     }
-    let args = build_browser_launch_args_with_url_and_geo(&effective_acc, &profile_dir, &exe, target_url_override, Some(&geo));
+    let args = build_browser_launch_args_with_url_and_geo(
+        &effective_acc,
+        &profile_dir,
+        &exe,
+        target_url_override,
+        Some(&geo),
+    );
 
     let fp = generate_fingerprint_config(
         &effective_acc.id,
         &effective_acc.account_email,
-        if effective_acc.proxy_url.is_empty() { None } else { Some(&effective_acc.proxy_url) },
-        if effective_acc.proxy_node.is_empty() { None } else { Some(&effective_acc.proxy_node) },
+        if effective_acc.proxy_url.is_empty() {
+            None
+        } else {
+            Some(&effective_acc.proxy_url)
+        },
+        if effective_acc.proxy_node.is_empty() {
+            None
+        } else {
+            Some(&effective_acc.proxy_node)
+        },
         effective_acc.node_locked,
         "",
     );
@@ -732,7 +821,9 @@ pub fn launch_account_browser_with_options(
     if collision_warning.is_none() && can_auto_switch_node {
         let _ = crate::proxy::execute_switch_clash_node_auto(&effective_acc.proxy_node);
     } else if collision_warning.is_some() && can_auto_switch_node {
-        log_warn!("[BROWSER] ⚠️ 检测到代理端口冲突，已主动阻断 Clash 节点切换，保全后台在线账号连接");
+        log_warn!(
+            "[BROWSER] ⚠️ 检测到代理端口冲突，已主动阻断 Clash 节点切换，保全后台在线账号连接"
+        );
     }
 
     let mut cmd = std::process::Command::new(&exe);
@@ -810,17 +901,30 @@ mod tests {
         assert_eq!(args[0], exe.to_string_lossy());
         assert!(args.iter().any(|a| a.starts_with("--user-data-dir=")));
         assert!(args.iter().any(|a| a.starts_with("--load-extension=")));
-        assert!(args.iter().any(|a| a == "--disable-blink-features=AutomationControlled"));
-        assert!(args.iter().any(|a| a == "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"));
-        assert!(args.iter().any(|a| a == "--enable-features=WebRtcHideLocalIpsWithMdns"));
-        assert!(!args.iter().any(|a| a.contains("disable-features=WebRtcHideLocalIpsWithMdns")));
-        assert!(args.iter().any(|a| a == "--proxy-server=http://127.0.0.1:7890"));
+        assert!(args
+            .iter()
+            .any(|a| a == "--disable-blink-features=AutomationControlled"));
+        assert!(args
+            .iter()
+            .any(|a| a == "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"));
+        assert!(args
+            .iter()
+            .any(|a| a == "--enable-features=WebRtcHideLocalIpsWithMdns"));
+        assert!(!args
+            .iter()
+            .any(|a| a.contains("disable-features=WebRtcHideLocalIpsWithMdns")));
+        assert!(args
+            .iter()
+            .any(|a| a == "--proxy-server=http://127.0.0.1:7890"));
         let bypass_rule = "--proxy-bypass-list=127.0.0.1;[::1];localhost;*.local;<local>";
         assert!(args.iter().any(|a| a == bypass_rule));
         // 确保不携带未经支持的诊断参数，杜绝顶部警告黄条
         assert!(!args.iter().any(|a| a.starts_with("--host-resolver-rules=")));
         assert!(args.iter().any(|a| a.starts_with("--user-agent=")));
-        assert!(args.last().unwrap().starts_with("https://accounts.google.com/"));
+        assert!(args
+            .last()
+            .unwrap()
+            .starts_with("https://accounts.google.com/"));
     }
 
     #[test]
@@ -837,11 +941,17 @@ mod tests {
         let profile_dir = PathBuf::from("C:\\temp\\acc_43");
         let exe = PathBuf::from("C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe");
         let oauth_url = "https://accounts.google.com/o/oauth2/v2/auth?client_id=123&redirect_uri=http://127.0.0.1:8321/cb";
-        let args = build_browser_launch_args_with_url(&account, &profile_dir, &exe, Some(oauth_url));
+        let args =
+            build_browser_launch_args_with_url(&account, &profile_dir, &exe, Some(oauth_url));
 
-        assert!(args.last().unwrap().starts_with("https://accounts.google.com/o/oauth2/v2/auth"));
+        assert!(args
+            .last()
+            .unwrap()
+            .starts_with("https://accounts.google.com/o/oauth2/v2/auth"));
         assert!(args.last().unwrap().contains("hl=en-US"));
-        assert!(args.iter().any(|a| a == "--proxy-server=http://127.0.0.1:8330"));
+        assert!(args
+            .iter()
+            .any(|a| a == "--proxy-server=http://127.0.0.1:8330"));
         let bypass_rule = "--proxy-bypass-list=127.0.0.1;[::1];localhost;*.local;<local>";
         assert!(args.iter().any(|a| a == bypass_rule));
         assert!(args.iter().any(|a| a == "--timezone=America/Los_Angeles"));
@@ -913,9 +1023,13 @@ mod tests {
         assert!(!args.iter().any(|a| a == "--password-store=basic"));
         assert!(!args.iter().any(|a| a == "--use-mock-keychain"));
         assert!(!args.iter().any(|a| a == "--disable-speech-api"));
-        assert!(!args.iter().any(|a| a == "--disable-client-side-phishing-detection"));
+        assert!(!args
+            .iter()
+            .any(|a| a == "--disable-client-side-phishing-detection"));
         assert!(!args.iter().any(|a| a == "--disable-breakpad"));
-        assert!(!args.iter().any(|a| a == "--disable-component-extensions-with-background-pages"));
+        assert!(!args
+            .iter()
+            .any(|a| a == "--disable-component-extensions-with-background-pages"));
     }
 
     #[test]
@@ -930,18 +1044,22 @@ mod tests {
         let dummy_exe = Path::new("C:\\dummy\\msedge.exe");
         let oauth_url = "https://accounts.google.com/o/oauth2/v2/auth?client_id=123&redirect_uri=http://127.0.0.1:41321/cb&response_type=code";
 
-        let args = build_browser_launch_args_with_url(&account, dummy_profile, dummy_exe, Some(oauth_url));
+        let args =
+            build_browser_launch_args_with_url(&account, dummy_profile, dummy_exe, Some(oauth_url));
         let final_url = args.last().unwrap();
 
         assert!(final_url.contains("accounts.google.com/o/oauth2/v2/auth"));
         assert!(final_url.contains("login_hint=developer.test%40gmail.com"));
         assert!(final_url.contains("hl="));
-        assert!(args.iter().any(|a| a.starts_with("--user-agent=") && a.contains("Edg/")));
+        assert!(args
+            .iter()
+            .any(|a| a.starts_with("--user-agent=") && a.contains("Edg/")));
     }
 
     #[test]
     fn test_sync_browser_password_vault_protects_existing_data() {
-        let temp_dir = std::env::temp_dir().join(format!("test_vault_prot_{}", uuid::Uuid::new_v4()));
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_vault_prot_{}", uuid::Uuid::new_v4()));
         let default_dir = temp_dir.join("Default");
         std::fs::create_dir_all(&default_dir).unwrap();
 
@@ -1004,7 +1122,10 @@ mod tests {
 
         // Brave
         let brave = resolve_macos_user_data(&temp_home, "brave");
-        assert_eq!(brave, Some(app_support.join("BraveSoftware").join("Brave-Browser")));
+        assert_eq!(
+            brave,
+            Some(app_support.join("BraveSoftware").join("Brave-Browser"))
+        );
 
         // Arc
         let arc = resolve_macos_user_data(&temp_home, "arc");
@@ -1039,7 +1160,9 @@ mod tests {
         assert!(args.iter().any(|a| a.starts_with("--window-size=")));
 
         // 验证代理服务器参数注入且不携带触发警告条的 --host-resolver-rules
-        assert!(args.iter().any(|a| a == "--proxy-server=http://hk-proxy.example.com:8080"));
+        assert!(args
+            .iter()
+            .any(|a| a == "--proxy-server=http://hk-proxy.example.com:8080"));
         assert!(!args.iter().any(|a| a.starts_with("--host-resolver-rules=")));
         assert!(args.iter().any(|a| a == "--disable-quic"));
     }

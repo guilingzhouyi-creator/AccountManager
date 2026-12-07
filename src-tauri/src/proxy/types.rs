@@ -3,19 +3,21 @@
 //! Architecture Role: Domain Models & Node Region Rules
 //! Dependencies & Triggers:
 //!   - Foundation models for proxy detection, node switching, and classification.
+//!
 //! Responsibilities:
 //!   - Define client signatures, proxy ports, nodes, and controller channels.
 //!   - Implement keyword and flag-based geographical region classification.
 //!   - Manage embedded proxy client definitions and path template expansions.
+//!
 //! Exit Semantics & Design Rationale:
 //!   - Robust error handling returning typed fallback values on invalid input.
 //!   - Agent Quick Reference:
 //!     - Primary functions: `classify_node_region()`, `load_proxy_database()`
 
+use crate::{log_info, log_warn};
+use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Mutex;
-use serde::{Deserialize, Serialize};
-use crate::{log_info, log_warn};
 
 pub const INVALID_NODE_PATTERNS: [&str; 13] = [
     "traffic:",
@@ -168,10 +170,19 @@ pub struct ControllerRuntimeConfig {
 #[derive(Debug, Clone)]
 pub enum ControllerChannel {
     #[cfg(target_os = "windows")]
-    NamedPipe { pipe_path: String, secret: String },
+    NamedPipe {
+        pipe_path: String,
+        secret: String,
+    },
     #[cfg(target_os = "macos")]
-    UnixSocket { socket_path: String, secret: String },
-    Http { port: u16, secret: String },
+    UnixSocket {
+        socket_path: String,
+        secret: String,
+    },
+    Http {
+        port: u16,
+        secret: String,
+    },
 }
 
 pub static ACTIVE_CONTROLLER: Mutex<Option<ControllerChannel>> = Mutex::new(None);
@@ -271,25 +282,115 @@ const FLAG_REGION_RULES: [(&str, &str, &str); 25] = [
 const KEYWORD_REGION_RULES: &[(&[&str], &str, &str)] = &[
     (&["singapore", "新加坡", "狮城", "sg"], "🇸🇬 新加坡", "SG"),
     (&["hong kong", "hongkong", "香港", "hk"], "🇭🇰 香港", "HK"),
-    (&["taiwan", "taipei", "台湾", "台北", "新北", "tw"], "🇨🇳 台湾", "TW"),
-    (&["japan", "tokyo", "osaka", "日本", "东京", "大阪", "jp"], "🇯🇵 日本", "JP"),
-    (&["united states", "america", "美国", "洛杉矶", "圣何塞", "西雅图", "硅谷", "us"], "🇺🇸 美国", "US"),
+    (
+        &["taiwan", "taipei", "台湾", "台北", "新北", "tw"],
+        "🇨🇳 台湾",
+        "TW",
+    ),
+    (
+        &["japan", "tokyo", "osaka", "日本", "东京", "大阪", "jp"],
+        "🇯🇵 日本",
+        "JP",
+    ),
+    (
+        &[
+            "united states",
+            "america",
+            "美国",
+            "洛杉矶",
+            "圣何塞",
+            "西雅图",
+            "硅谷",
+            "us",
+        ],
+        "🇺🇸 美国",
+        "US",
+    ),
     (&["korea", "seoul", "韩国", "首尔", "kr"], "🇰🇷 韩国", "KR"),
-    (&["united kingdom", "london", "britain", "英国", "伦敦", "uk", "gb"], "🇬🇧 英国", "GB"),
-    (&["germany", "frankfurt", "德国", "法兰克福", "de"], "🇩🇪 德国", "DE"),
+    (
+        &[
+            "united kingdom",
+            "london",
+            "britain",
+            "英国",
+            "伦敦",
+            "uk",
+            "gb",
+        ],
+        "🇬🇧 英国",
+        "GB",
+    ),
+    (
+        &["germany", "frankfurt", "德国", "法兰克福", "de"],
+        "🇩🇪 德国",
+        "DE",
+    ),
     (&["france", "paris", "法国", "巴黎", "fr"], "🇫🇷 法国", "FR"),
-    (&["canada", "toronto", "vancouver", "加拿大", "多伦多", "温哥华", "ca"], "🇨🇦 加拿大", "CA"),
-    (&["australia", "sydney", "melbourne", "澳大利亚", "澳洲", "悉尼", "墨尔本", "au"], "🇦🇺 澳大利亚", "AU"),
-    (&["russia", "moscow", "俄罗斯", "莫斯科", "ru"], "🇷🇺 俄罗斯", "RU"),
+    (
+        &[
+            "canada",
+            "toronto",
+            "vancouver",
+            "加拿大",
+            "多伦多",
+            "温哥华",
+            "ca",
+        ],
+        "🇨🇦 加拿大",
+        "CA",
+    ),
+    (
+        &[
+            "australia",
+            "sydney",
+            "melbourne",
+            "澳大利亚",
+            "澳洲",
+            "悉尼",
+            "墨尔本",
+            "au",
+        ],
+        "🇦🇺 澳大利亚",
+        "AU",
+    ),
+    (
+        &["russia", "moscow", "俄罗斯", "莫斯科", "ru"],
+        "🇷🇺 俄罗斯",
+        "RU",
+    ),
     (&["india", "mumbai", "印度", "孟买", "in"], "🇮🇳 印度", "IN"),
-    (&["malaysia", "kuala lumpur", "马来西亚", "吉隆坡", "my"], "🇲🇾 马来西亚", "MY"),
-    (&["thailand", "bangkok", "泰国", "曼谷", "th"], "🇹🇭 泰国", "TH"),
-    (&["philippines", "manila", "菲律宾", "马尼拉", "ph"], "🇵🇭 菲律宾", "PH"),
-    (&["vietnam", "hanoi", "ho chi minh", "越南", "河内", "vn"], "🇻🇳 越南", "VN"),
+    (
+        &["malaysia", "kuala lumpur", "马来西亚", "吉隆坡", "my"],
+        "🇲🇾 马来西亚",
+        "MY",
+    ),
+    (
+        &["thailand", "bangkok", "泰国", "曼谷", "th"],
+        "🇹🇭 泰国",
+        "TH",
+    ),
+    (
+        &["philippines", "manila", "菲律宾", "马尼拉", "ph"],
+        "🇵🇭 菲律宾",
+        "PH",
+    ),
+    (
+        &["vietnam", "hanoi", "ho chi minh", "越南", "河内", "vn"],
+        "🇻🇳 越南",
+        "VN",
+    ),
     (&["argentina", "阿根廷", "ar"], "🇦🇷 阿根廷", "AR"),
-    (&["turkey", "istanbul", "土耳其", "伊斯坦布尔", "tr"], "🇹🇷 土耳其", "TR"),
+    (
+        &["turkey", "istanbul", "土耳其", "伊斯坦布尔", "tr"],
+        "🇹🇷 土耳其",
+        "TR",
+    ),
     (&["brazil", "巴西", "br"], "🇧🇷 巴西", "BR"),
-    (&["netherlands", "amsterdam", "荷兰", "阿姆斯特丹", "nl"], "🇳🇱 荷兰", "NL"),
+    (
+        &["netherlands", "amsterdam", "荷兰", "阿姆斯特丹", "nl"],
+        "🇳🇱 荷兰",
+        "NL",
+    ),
 ];
 
 /// 按统一词边界规则推断节点 ISO 国家/地区代码（供 GeoIP 时区与语言映射复用）
@@ -406,7 +507,10 @@ pub fn load_proxy_database() -> ProxyDatabase {
                         db.clients.push(client);
                     }
                 }
-                log_info!("[PROXY] 成功加载外部 proxy_db 扩充库: {path}", path = custom_path.display());
+                log_info!(
+                    "[PROXY] 成功加载外部 proxy_db 扩充库: {path}",
+                    path = custom_path.display()
+                );
             }
         }
     }
@@ -461,8 +565,14 @@ mod tests {
     #[test]
     fn test_proxy_database_loading() {
         let db = load_proxy_database();
-        assert!(!db.clients.is_empty(), "Proxy database should load embedded signatures");
-        assert!(db.clients.len() >= 10, "Should have at least 10 client signatures");
+        assert!(
+            !db.clients.is_empty(),
+            "Proxy database should load embedded signatures"
+        );
+        assert!(
+            db.clients.len() >= 10,
+            "Should have at least 10 client signatures"
+        );
 
         let categories: HashSet<String> = db.clients.iter().map(|c| c.category.clone()).collect();
         assert!(categories.contains("clash"));
@@ -478,14 +588,20 @@ mod tests {
             let resolved = resolve_path_template("%APPDATA%/clash-verge");
             assert!(resolved.is_some());
             let path_str = resolved.unwrap().to_string_lossy().to_string();
-            assert!(!path_str.contains("%APPDATA%"), "Template variable should be resolved");
+            assert!(
+                !path_str.contains("%APPDATA%"),
+                "Template variable should be resolved"
+            );
         }
         #[cfg(not(target_os = "windows"))]
         {
             let resolved = resolve_path_template("%HOME%/.config/clash-verge");
             assert!(resolved.is_some());
             let path_str = resolved.unwrap().to_string_lossy().to_string();
-            assert!(!path_str.contains("%HOME%"), "Template variable should be resolved");
+            assert!(
+                !path_str.contains("%HOME%"),
+                "Template variable should be resolved"
+            );
         }
 
         let unknown = resolve_path_template("%NONEXISTENT_VAR_XYZ%/folder");
@@ -505,13 +621,18 @@ mod tests {
     fn test_clashx_and_verge_unix_sockets_in_database() {
         let db = load_proxy_database();
         let clashx = db.clients.iter().find(|c| c.id == "clashx");
-        assert!(clashx.is_some(), "ClashX signature should exist in proxy_db.json");
+        assert!(
+            clashx.is_some(),
+            "ClashX signature should exist in proxy_db.json"
+        );
         let cx = clashx.unwrap();
         assert!(cx.processes.contains(&"ClashX".to_string()));
 
         let verge = db.clients.iter().find(|c| c.id == "clash-verge-rev");
         assert!(verge.is_some());
         let vr = verge.unwrap();
-        assert!(vr.unix_sockets.contains(&"/tmp/verge-mihomo.sock".to_string()));
+        assert!(vr
+            .unix_sockets
+            .contains(&"/tmp/verge-mihomo.sock".to_string()));
     }
 }

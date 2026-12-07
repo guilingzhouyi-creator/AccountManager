@@ -1,0 +1,81 @@
+# Changelog
+
+> [English](CHANGELOG.md) · [简体中文更新日志](CHANGELOG.zh-CN.md) · [README](README.md) · [简体中文简介](README.zh-CN.md)
+
+All notable user-facing improvements, security hardenings, and architectural milestones in **Google Account Manager** are documented in this file.
+Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Individual release manifests and checksum archives live under [`docs/releases/`](docs/releases/).
+
+## [Unreleased]
+
+### Added
+- **Bilingual Storefront, Documentation Hub & Release Dossiers**: Added paired English/Simplified Chinese `README*.md`, `CHANGELOG*.md`, `CONTRIBUTING*.md`, `SECURITY*.md`, `SUPPORT*.md`, `CODE_OF_CONDUCT*.md`, `LICENSE`, `deny.toml`, [`docs/`](docs/README.md) guides, [`docs/releases/`](docs/releases/v0.2.3.md), and automated `npm run docs:verify` documentation contract validation.
+- **Unified Dev Drive Workspace & Portable Shortcut Tooling**: Migrated workspace configuration to ReFS Dev Drive standards (`.editorconfig`, `.vscode/settings.json`, `AGENTS.md`, `src-tauri/.cargo/config.toml`), added `npm run shortcut:update`, and refactored `scripts/ops/update-desktop-shortcut.ps1` to resolve paths dynamically without hardcoded drive letters.
+- **Maint-Aligned CI/CD, Security Audit & Provenance Release Pipeline**: Added `.github/workflows/security-audit.yml` (`cargo-audit`, `cargo-deny`, `zizmor`, commit/hygiene gates) and `scripts/build/generate-sbom.mjs` (CycloneDX 1.5), and upgraded `windows-ci.yml`, `macos-ci.yml`, and `release.yml` with SHA-pinned Actions, least-privilege permissions, tag/manifest/changelog parity checks, draft-first immutable releases, and SLSA build provenance attestations.
+
+### Changed
+- **Modularization, Native-Only macOS CI & Static Gate Hardening**: Split monolithic `src-tauri/src/logger.rs` into `logger/{mod,sanitizer,rotation,diagnostics}.rs`, extracted Vue 3 composables (`useVaultSettings`, `useAccountSelection`, `useAgyOAuthBridge`) from `src/App.vue`, consolidated shared helpers into `scripts/lib/common.mjs`, removed obsolete remote Linux SSH verification/cross-build tooling (`remote-verify.mjs`, `remote:*` scripts, `buildMacOSRemote`), added `license = "MIT"` to `src-tauri/Cargo.toml`, wired unused constants in `src-tauri/src/constants.rs` and `src/constants/index.ts`, and eliminated all Clippy `-D warnings` and Oxlint warnings.
+
+---
+
+## [0.2.3] - 2026-11-20
+
+### Added
+- **Workspace Script Taxonomy & Log Viewer Diagnostics**: Reorganized operational scripts under `scripts/{build,ops,qa}/`, added `scripts/ops/clean-cache.mjs` for incremental/target cache hygiene, and expanded `LogViewerModal.vue` with structured Agent diagnostic bundle export and log maintenance actions (`1cb93cc`).
+
+### Fixed
+- **Clipboard Auto-Clear, Server Gateway & Vault Durability**: Hardened loopback HTTP gateway authentication (`server.rs`), enhanced sensitive clipboard clearing (`clipboard.ts`), and strengthened browser/proxy session synchronization (`vault.rs`, `browser/launcher.rs`).
+
+## [0.2.2] - 2026-11-11
+
+### Added
+- **Batch Selection UX & Teleported Popovers**: Added Shift-click range selection, `Ctrl+I` / UI invert selection (`selection.ts`), viewport-clamped teleported sort/group popovers (`popover.ts`), and synchronized hidden-selection count indicators (`1942387`, `612db6c`).
+
+## [0.2.1] - 2026-11-06
+
+### Added
+- **Dense Table Notes Column & UI Refinements**: Added inline `notes` column display and quick inspection in `AccountTable.vue` alongside updated Windows installer/portable release packages (`025b650`).
+
+## [0.2.0] - 2026-11-06
+
+### Added
+- **OAuth Modal Fuzzy Search & Compact Layout**: Added instant fuzzy filtering across email, alias, proxy node, and notes in `OAuthModal.vue` with prioritized unauthenticated account sorting (`ba57e95`).
+
+## [0.1.7] - 2026-11-06
+
+### Fixed
+- **Smart Fill Assistant via Edge Compatibility**: Restored smart fill assistant behavior for Microsoft Edge profiles and removed conflicting Chromium startup warning flags (`a4ecacb`).
+
+## [0.1.6] - 2026-11-06
+
+### Added
+- **Manual-by-Default Smart Fill Assistant**: Re-introduced safe, explicit manual-trigger credential fill controls in `autologin.js` without automatic unprompted submission (`fe5bd35`).
+
+## [0.1.5] - 2026-11-06
+
+### Fixed
+- **Google Sign-In & OAuth Botguard Resilience**: Hardened browser launch arguments and CDP injection heuristics to prevent Google Botguard rejections during OAuth sign-in (`c99057e`, `f47108f`).
+
+## [0.1.4] - 2026-11-06
+
+### Added
+- **Batch Rename, Group Increment Rules & Desktop Shortcut Helper**: Added sequential group alias generation (`XX1`, `XX2`...) and `BatchRenameModal.vue`, fixed startup window stretch flicker, and added `update-desktop-shortcut.ps1` (`2803578`, `96c521d`, `1a94ce7`, `f753443`).
+
+## [0.1.3] - 2026-11-06
+
+### Security
+- **Deep Browser Fingerprint & Stealth Hardening (`inject.js`)**: Added WebGL `readPixels`, OffscreenCanvas, AudioContext, ClientRects, TextMetrics, Keyboard/Font/SpeechSynthesis probes, WebGPU Metal alignment on macOS, dynamic iframe realm synchronization, and worker scope parity (`8e670db`, `4f3d376`, `3b3722b`, `90ea793`, `0959fa9`, `6f361b1`, `fddccdc`).
+
+## [0.1.2] - 2026-11-05
+
+### Security
+- **DNS Leak Prevention, Closure Isolation & Structured Dual-Sink Logging**: Blocked non-proxied UDP/QUIC DNS leaks, removed global `window` credential exposure, added `events.jsonl` companion logs with UTF-8 safe redaction, and added WebRTC/Win32 timezone alignment (`b24dd66`, `46744c8`, `e3b971b`, `34b1b00`, `a44f547`, `4da6095`, `cb54d62`).
+
+## [0.1.1] - 2026-11-05
+
+### Added
+- **Version Collision Guard & macOS CI Alignment**: Added 4-dimension release collision detection (`version-tracker.mjs`, `RELEASE_LEDGER.json`), fixed NSIS bundle version matching, and stabilized macOS Universal 2 CI (`d0ae6f2`, `5b3fa49`, `eccab6f`).
+
+## [0.1.0] - 2026-11-04
+
+### Added
+- **Initial Production Release**: Launched offline `.vault` encrypted storage (`Argon2id` + `AES-256-GCM` + `zeroize`), RFC 6238 TOTP generator, multi-format clipboard parser, Clash/Mihomo proxy discovery, modularized `browser/` and `proxy/` Rust subsystems, Agy Studio OAuth URL shim, Windows NSIS/portable packaging, and macOS source slicing (`ef36852`, `ec834fd`, `66ec7db`, `da60eed`).

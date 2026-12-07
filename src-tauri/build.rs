@@ -4,10 +4,12 @@
 //! Dependencies & Triggers:
 //!   - Executed automatically by Cargo prior to compiling `google-account-manager-core`.
 //!   - Queries git CLI for commit hash and reads target architecture.
+//!
 //! Responsibilities:
 //!   - Inject compile-time metadata (`GAM_BUILD_GIT_HASH`, `GAM_BUILD_TIME`, `GAM_TARGET_TRIPLE`).
 //!   - Compile Windows resources (.rc/.res) including application icon and PE version headers.
 //!   - Generate dummy binary stubs for cross-compilation target compatibility.
+//!
 //! Exit Semantics & Design Rationale:
 //!   - Fail-soft fallback: defaults to fallback git hash and system epoch if git command is absent.
 //!   - Human-Recoverable Operations Protocol:
@@ -34,7 +36,11 @@ fn is_leap_year(year: i64) -> bool {
 fn compute_calendar_date(mut remaining_days: i64) -> (i64, u32, u32) {
     let mut year = EPOCH_START_YEAR;
     loop {
-        let days_in_year = if is_leap_year(year) { DAYS_LEAP_YEAR } else { DAYS_NORMAL_YEAR };
+        let days_in_year = if is_leap_year(year) {
+            DAYS_LEAP_YEAR
+        } else {
+            DAYS_NORMAL_YEAR
+        };
         if remaining_days >= days_in_year {
             remaining_days -= days_in_year;
             year += 1;
@@ -133,9 +139,8 @@ fn main() {
     #[cfg(feature = "desktop")]
     tauri_build::build();
 
-    let out_dir = std::path::PathBuf::from(
-        std::env::var("OUT_DIR").unwrap_or_else(|_| ".".to_string()),
-    );
+    let out_dir =
+        std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap_or_else(|_| ".".to_string()));
     let manifest_dir = std::path::PathBuf::from(
         std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| ".".to_string()),
     );
@@ -146,7 +151,9 @@ fn main() {
         let target_release_dir = manifest_dir.join("target").join("release");
 
         let is_real_binary = |p: &std::path::Path| -> bool {
-            std::fs::metadata(p).map(|m| m.is_file() && m.len() > 1024).unwrap_or(false)
+            std::fs::metadata(p)
+                .map(|m| m.is_file() && m.len() > 1024)
+                .unwrap_or(false)
         };
 
         // Remove any legacy 17-byte GAM_PREBUILD_STUB files that block real builds/packaging
@@ -174,20 +181,24 @@ fn main() {
 
         let core_candidates: Vec<std::path::PathBuf> = [
             Some(target_release_dir.join("GoogleAccountManager-w.exe")),
-            out_profile_dir
-                .as_ref()
-                .and_then(|d| d.parent().map(|p| p.join("release").join("GoogleAccountManager-w.exe"))),
+            out_profile_dir.as_ref().and_then(|d| {
+                d.parent()
+                    .map(|p| p.join("release").join("GoogleAccountManager-w.exe"))
+            }),
         ]
         .into_iter()
         .flatten()
         .collect();
 
         let dll_candidates: Vec<std::path::PathBuf> = [
+            out_profile_dir.as_ref().and_then(|d| {
+                d.parent()
+                    .map(|p| p.join("release").join("WebView2Loader.dll"))
+            }),
+            Some(target_release_dir.join("WebView2Loader.dll")),
             out_profile_dir
                 .as_ref()
-                .and_then(|d| d.parent().map(|p| p.join("release").join("WebView2Loader.dll"))),
-            Some(target_release_dir.join("WebView2Loader.dll")),
-            out_profile_dir.as_ref().map(|d| d.join("WebView2Loader.dll")),
+                .map(|d| d.join("WebView2Loader.dll")),
             Some(target_profile_dir.join("WebView2Loader.dll")),
         ]
         .into_iter()
@@ -200,7 +211,10 @@ fn main() {
         let core_path = match resolved_core {
             Some(p) => p,
             None => {
-                if profile == "release" && std::env::var_os("CARGO_BIN_NAME").as_deref() == Some(std::ffi::OsStr::new("Google-Account-Manager-w")) {
+                if profile == "release"
+                    && std::env::var_os("CARGO_BIN_NAME").as_deref()
+                        == Some(std::ffi::OsStr::new("Google-Account-Manager-w"))
+                {
                     println!("cargo:warning=GoogleAccountManager-w.exe not yet built; build core desktop binary before standalone release packaging.");
                 }
                 let stub = out_dir.join("gam_prebuild_stub_core.exe");
@@ -214,7 +228,10 @@ fn main() {
         let dll_path = match resolved_dll {
             Some(p) => p,
             None => {
-                if profile == "release" && std::env::var_os("CARGO_BIN_NAME").as_deref() == Some(std::ffi::OsStr::new("Google-Account-Manager-w")) {
+                if profile == "release"
+                    && std::env::var_os("CARGO_BIN_NAME").as_deref()
+                        == Some(std::ffi::OsStr::new("Google-Account-Manager-w"))
+                {
                     println!("cargo:warning=WebView2Loader.dll not found in build output; build desktop target first.");
                 }
                 let stub = out_dir.join("gam_prebuild_stub_webview2.dll");
@@ -231,7 +248,10 @@ fn main() {
         compress_payload_zlib(&dll_path, &dll_zlib);
 
         println!("cargo:rustc-env=GAM_CORE_EXE_PATH={}", core_zlib.display());
-        println!("cargo:rustc-env=GAM_WEBVIEW2_LOADER_PATH={}", dll_zlib.display());
+        println!(
+            "cargo:rustc-env=GAM_WEBVIEW2_LOADER_PATH={}",
+            dll_zlib.display()
+        );
         println!("cargo:rerun-if-changed={}", core_path.display());
         println!("cargo:rerun-if-changed={}", dll_path.display());
     } else {
@@ -240,13 +260,19 @@ fn main() {
             let _ = std::fs::write(&stub, b"");
         }
         println!("cargo:rustc-env=GAM_CORE_EXE_PATH={}", stub.display());
-        println!("cargo:rustc-env=GAM_WEBVIEW2_LOADER_PATH={}", stub.display());
+        println!(
+            "cargo:rustc-env=GAM_WEBVIEW2_LOADER_PATH={}",
+            stub.display()
+        );
     }
 
     #[cfg(not(feature = "desktop"))]
     if target.contains("windows") {
         let pkg_version = env!("CARGO_PKG_VERSION");
-        let parts: Vec<u64> = pkg_version.split('.').filter_map(|s| s.parse().ok()).collect();
+        let parts: Vec<u64> = pkg_version
+            .split('.')
+            .filter_map(|s| s.parse().ok())
+            .collect();
         let major = parts.first().copied().unwrap_or(0);
         let minor = parts.get(1).copied().unwrap_or(1);
         let patch = parts.get(2).copied().unwrap_or(0);
@@ -255,7 +281,10 @@ fn main() {
         let mut res = tauri_winres::WindowsResource::new();
         res.set_icon("icons/icon.ico");
         res.set("ProductName", "Google Account Manager");
-        res.set("FileDescription", "Google & ChatGPT Account Manager (Windows)");
+        res.set(
+            "FileDescription",
+            "Google & ChatGPT Account Manager (Windows)",
+        );
         res.set("OriginalFilename", "GoogleAccountManager-w.exe");
         res.set("InternalName", "GoogleAccountManager-w");
         res.set("LegalCopyright", "Copyright (c) 2026");
@@ -269,4 +298,3 @@ fn main() {
         }
     }
 }
-

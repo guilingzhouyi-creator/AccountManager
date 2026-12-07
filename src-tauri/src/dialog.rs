@@ -4,10 +4,12 @@
 //! Dependencies & Triggers:
 //!   - Interacts with Win32 `comdlg32` / macOS AppKit NSOpenPanel / POSIX zenity.
 //!   - Triggered by file selection, save dialogs, and vault auto-discovery.
+//!
 //! Responsibilities:
 //!   - Present native file pickers and directory choosers without heavy GUI dependencies.
 //!   - Resolve absolute vs relative vault paths with fallback to `~/.google_account_manager/`.
 //!   - Inspect file headers and discover existing `.vault` databases across standard directories.
+//!
 //! Exit Semantics & Design Rationale:
 //!   - Returns `Option<String>`: `None` if user canceled dialog, `Some(path)` on valid selection.
 //!   - Human-Recoverable Operations Protocol:
@@ -16,8 +18,8 @@
 //!     - File pickers: `pick_vault_file_dialog()`, `save_vault_file_dialog()`
 //!     - Discovery: `discover_vault_files()`
 
-use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct VaultFileMetadata {
@@ -42,10 +44,12 @@ pub fn resolve_vault_path(input: &str) -> PathBuf {
 pub fn get_vault_file_metadata(path_str: &str) -> VaultFileMetadata {
     let resolved = resolve_vault_path(path_str);
     let abs_str = resolved.to_string_lossy().to_string();
-    let file_name = resolved.file_name()
+    let file_name = resolved
+        .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "accounts.vault".to_string());
-    let parent_dir = resolved.parent()
+    let parent_dir = resolved
+        .parent()
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_default();
 
@@ -144,9 +148,7 @@ pub fn reveal_in_explorer(path_str: &str) -> Result<(), String> {
                 .arg(format!("/select,\"{}\"", resolved.to_string_lossy()))
                 .spawn();
         } else if let Some(parent) = resolved.parent() {
-            let _ = std::process::Command::new("explorer")
-                .arg(parent)
-                .spawn();
+            let _ = std::process::Command::new("explorer").arg(parent).spawn();
         }
         Ok(())
     }
@@ -158,18 +160,14 @@ pub fn reveal_in_explorer(path_str: &str) -> Result<(), String> {
                 .arg(&resolved)
                 .spawn();
         } else if let Some(parent) = resolved.parent() {
-            let _ = std::process::Command::new("open")
-                .arg(parent)
-                .spawn();
+            let _ = std::process::Command::new("open").arg(parent).spawn();
         }
         Ok(())
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         if let Some(parent) = resolved.parent() {
-            let _ = std::process::Command::new("xdg-open")
-                .arg(parent)
-                .spawn();
+            let _ = std::process::Command::new("xdg-open").arg(parent).spawn();
         }
         Ok(())
     }
@@ -194,6 +192,7 @@ pub fn discover_vault_files() -> Vec<VaultFileMetadata> {
 }
 
 #[cfg(target_os = "windows")]
+#[allow(clippy::upper_case_acronyms)]
 #[repr(C)]
 struct OPENFILENAMEW {
     l_struct_size: u32,
@@ -271,7 +270,7 @@ pub fn pick_vault_file_dialog(initial_dir: Option<&str>) -> Option<String> {
             n_max_file_title: 0,
             lpstr_initial_dir: init_dir_wide.as_ptr(),
             lpstr_title: title.as_ptr(),
-            flags: 0x00000800 /* OFN_PATHMUSTEXIST */ | 0x00001000 /* OFN_FILEMUSTEXIST */ | 0x00080000 /* OFN_EXPLORER */,
+            flags: 0x00000800 /* OFN_PATHMUSTEXIST */ | 0x00001000 /* OFN_FILEMUSTEXIST */ | 0x00080000, /* OFN_EXPLORER */
             n_file_offset: 0,
             n_file_extension: 0,
             lpstr_def_ext: def_ext.as_ptr(),
@@ -285,7 +284,10 @@ pub fn pick_vault_file_dialog(initial_dir: Option<&str>) -> Option<String> {
 
         let ret = unsafe { GetOpenFileNameW(&mut ofn) };
         if ret != 0 {
-            let len = file_buf.iter().position(|&c| c == 0).unwrap_or(file_buf.len());
+            let len = file_buf
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(file_buf.len());
             let selected = String::from_utf16_lossy(&file_buf[..len]);
             if !selected.is_empty() {
                 return Some(selected);
@@ -326,7 +328,10 @@ pub fn pick_vault_file_dialog(initial_dir: Option<&str>) -> Option<String> {
 
 /// 弹出 Windows 原生文件保存对话框以创建新保险箱
 #[allow(unused_variables)]
-pub fn save_vault_file_dialog(default_name: Option<&str>, initial_dir: Option<&str>) -> Option<String> {
+pub fn save_vault_file_dialog(
+    default_name: Option<&str>,
+    initial_dir: Option<&str>,
+) -> Option<String> {
     #[cfg(target_os = "windows")]
     {
         use std::ffi::OsStr;
@@ -371,7 +376,7 @@ pub fn save_vault_file_dialog(default_name: Option<&str>, initial_dir: Option<&s
             n_max_file_title: 0,
             lpstr_initial_dir: init_dir_wide.as_ptr(),
             lpstr_title: title.as_ptr(),
-            flags: 0x00000002 /* OFN_OVERWRITEPROMPT */ | 0x00000800 /* OFN_PATHMUSTEXIST */ | 0x00080000 /* OFN_EXPLORER */,
+            flags: 0x00000002 /* OFN_OVERWRITEPROMPT */ | 0x00000800 /* OFN_PATHMUSTEXIST */ | 0x00080000, /* OFN_EXPLORER */
             n_file_offset: 0,
             n_file_extension: 0,
             lpstr_def_ext: def_ext.as_ptr(),
@@ -385,7 +390,10 @@ pub fn save_vault_file_dialog(default_name: Option<&str>, initial_dir: Option<&s
 
         let ret = unsafe { GetSaveFileNameW(&mut ofn) };
         if ret != 0 {
-            let len = file_buf.iter().position(|&c| c == 0).unwrap_or(file_buf.len());
+            let len = file_buf
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(file_buf.len());
             let selected = String::from_utf16_lossy(&file_buf[..len]);
             if !selected.is_empty() {
                 let mut path = PathBuf::from(selected);
@@ -454,5 +462,3 @@ mod tests {
         assert!(meta.is_dir_writable);
     }
 }
-
-

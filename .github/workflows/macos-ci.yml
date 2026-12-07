@@ -2,56 +2,73 @@ name: macOS Build & Test CI
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [main, master]
   pull_request:
-    branches: [ main, master ]
+    branches: [main, master]
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
 
 jobs:
   test-and-build-macos:
+    name: Native macOS Universal Quality Gate (macos-14)
     runs-on: macos-14
+    timeout-minutes: 35
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js (v22 for native TypeScript strip-types)
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
+          cache: 'npm'
 
-      - name: Setup Rust Toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust stable toolchain (Universal targets)
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
+          components: rustfmt, clippy
           targets: aarch64-apple-darwin, x86_64-apple-darwin
 
-      - name: Install Frontend Dependencies
-        run: npm install
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
 
-      - name: Checkout Auto Review Engine
+      - name: Install frontend dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Verify bilingual docs & storefront contract
+        run: npm run docs:verify
+
+      - name: Run Oxlint & frontend unit tests
         run: |
-          git clone --depth 1 https://github.com/guilingzhouyi-creator/vscode-extensions.git ../vscode-extensions
-          cd ../vscode-extensions/auto-refactor && npm install && npm run build
+          npx --yes oxlint src scripts tests
+          npm test
+          npm run build
 
-      - name: Run Auto Review Quality Gate
-        run: npm run review:gate
-
-      - name: Run Frontend Tests
-        run: npm test
-
-      - name: Run Rust Core Tests on Real macOS
-        run: cargo test --no-default-features --manifest-path src-tauri/Cargo.toml
-
-      - name: Test Platform Slicing Engine
-        run: npm run slice:all
-
-      - name: Test Sliced macOS Source Package
-        run: cargo test --no-default-features --manifest-path dist-packages/source-macos/src-tauri/Cargo.toml
-
-      - name: Build Frontend Dist
-        run: npm run build
-
-      - name: Check macOS Universal Targets
+      - name: Run Rust format, Clippy (-D warnings, core & desktop) and unit tests
         run: |
+          cargo fmt --manifest-path src-tauri/Cargo.toml --check
+          cargo clippy --no-default-features --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo test --no-default-features --locked --manifest-path src-tauri/Cargo.toml
+
+      - name: Test platform slicing & macOS Universal targets
+        run: |
+          npm run slice:all
+          cargo test --no-default-features --manifest-path dist-packages/source-macos/src-tauri/Cargo.toml
           cargo check --bins --target aarch64-apple-darwin --manifest-path src-tauri/Cargo.toml --no-default-features
           cargo check --bins --target x86_64-apple-darwin --manifest-path src-tauri/Cargo.toml --no-default-features
           cargo check --manifest-path dist-packages/source-macos/src-tauri/Cargo.toml --no-default-features

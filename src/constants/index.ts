@@ -46,16 +46,10 @@ export const ACCOUNT_TYPES = {
 /**
  * Sorting algorithm parameters and priority weighting coefficients.
  */
-export const SORT_CONSTANTS = {
-  DEFAULT_MODE: 'group' as const,
-  PINNED_PRIORITY_WEIGHT: 10000,
-} as const;
-
-/**
- * LocalStorage persistent state keys.
- */
 export const STORAGE_KEYS = {
-  VIEW_MODE: 'gam_view_mode',
-  SORT_MODE: 'gam_sort_mode',
-  WINDOW_GEOMETRY: 'gam_window_geometry',
+  AUTO_LOCK_MINUTES: 'vault_auto_lock_minutes',
+  SORT_MODE: 'preferred_sort_mode',
+  VIEW_MODE: 'preferred_view_mode',
+  RECENT_VAULT_PATHS: 'recent_vault_paths',
+  LAST_VAULT_PATH: 'last_vault_path',
 } as const;

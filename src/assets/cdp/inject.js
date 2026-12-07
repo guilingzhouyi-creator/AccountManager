@@ -5,7 +5,7 @@
   let currentHost = '';
   try {
     currentHost = (typeof location !== 'undefined' && location.hostname || '').toLowerCase();
-  } catch (_) {}
+  } catch {}
 
   let topHost = '';
   try {
@@ -13,7 +13,7 @@
     if (hasTop && window.top.location) {
       topHost = (window.top.location.hostname || '').toLowerCase();
     }
-  } catch (_) {}
+  } catch {}
 
   const isGoogleDomain = (h) => {
     if (!h) return false;
@@ -55,7 +55,7 @@
     if (typeof window !== 'undefined' && window.__KV_FP_CONFIG) {
       delete window.__KV_FP_CONFIG;
     }
-  } catch (_) {}
+  } catch {}
 
   try {
     // 0. Native Code 伪装包装器：防止检测引擎识别出 JS 篡改源码 (SEC-04, SEC-05)
@@ -80,7 +80,7 @@
         enumerable: false,
         configurable: true,
       });
-    } catch (_) {}
+    } catch {}
 
     const makeNative = (fn, origFn, customName) => {
       if (typeof fn !== 'function') return fn;
@@ -89,11 +89,11 @@
       nativeFunctionMap.set(fn, nativeStr);
       try {
         Object.defineProperty(fn, 'name', { value: name, configurable: true });
-      } catch (_) {}
+      } catch {}
       if (origFn && typeof origFn.length === 'number') {
         try {
           Object.defineProperty(fn, 'length', { value: origFn.length, configurable: true });
-        } catch (_) {}
+        } catch {}
       }
       return fn;
     };
@@ -128,10 +128,10 @@
       if (navProto) {
         try {
           delete navigator[prop];
-        } catch (_) {}
+        } catch {}
         try {
           delete navProto[prop];
-        } catch (_) {}
+        } catch {}
         Object.defineProperty(navProto, prop, {
           get: getter,
           set: undefined,
@@ -173,15 +173,15 @@
       try {
         const dprGetter = makeGetter('devicePixelRatio', () => targetDpr);
         const winProto = Object.getPrototypeOf(window) || window;
-        try { delete window.devicePixelRatio; } catch (_) {}
-        try { delete winProto.devicePixelRatio; } catch (_) {}
+        try { delete window.devicePixelRatio; } catch {}
+        try { delete winProto.devicePixelRatio; } catch {}
         Object.defineProperty(winProto, 'devicePixelRatio', {
           get: dprGetter,
           set: undefined,
           enumerable: true,
           configurable: true,
         });
-      } catch (_) {}
+      } catch {}
     }
 
     const screenProto = (typeof screen !== 'undefined' &&
@@ -194,10 +194,10 @@
       const getter = makeGetter(prop, getterFn);
       if (screenProto) {
         if (typeof screen !== 'undefined') {
-          try { delete screen[prop]; } catch (_) {}
+          try { delete screen[prop]; } catch {}
         }
         if (typeof window !== 'undefined' && window.screen) {
-          try { delete window.screen[prop]; } catch (_) {}
+          try { delete window.screen[prop]; } catch {}
         }
         Object.defineProperty(screenProto, prop, {
           get: getter,
@@ -289,7 +289,7 @@
       CanvasRenderingContext2D.prototype.getImageData = makeMethod(
         'getImageData',
         origGetImageData,
-        function(x, y, w, h) {
+        function(_x, _y, _w, _h) {
           const imgData = origGetImageData.apply(this, arguments);
           if (imgData && imgData.data && imgData.data.length >= 16) {
             const delta = (CFG.canvasSeed % 3) + 1;
@@ -314,7 +314,7 @@
             }
             poisonedCanvases.add(canvas);
           }
-        } catch (_) {}
+        } catch {}
       };
 
       if (typeof HTMLCanvasElement !== 'undefined') {
@@ -349,7 +349,7 @@
         OffscreenCanvasRenderingContext2D.prototype.getImageData = makeMethod(
           'getImageData',
           origOffscreenGetImageData,
-          function(x, y, w, h) {
+          function(_x, _y, _w, _h) {
             const imgData = origOffscreenGetImageData.apply(this, arguments);
             if (imgData && imgData.data && imgData.data.length >= 16) {
               const delta = (CFG.canvasSeed % 3) + 1;
@@ -386,7 +386,7 @@
               }
             }
           }
-        } catch (_) {}
+        } catch {}
         poisonedAudioBuffers.add(buf);
       };
 
@@ -407,7 +407,7 @@
         AudioBuffer.prototype.copyFromChannel = makeMethod(
           'copyFromChannel',
           origCopyFromChannel,
-          function(dest, ch, startInCh) {
+          function(dest, ch, _startInCh) {
             poisonBuffer(this, ch || 0);
             origCopyFromChannel.apply(this, arguments);
             if (dest && dest.length > 0 && dest[0] === 0) {
@@ -619,7 +619,7 @@
       WrappedPeerConnection.prototype = OrigPeerConnection.prototype;
       try {
         OrigPeerConnection.prototype.constructor = WrappedPeerConnection;
-      } catch (_) {}
+      } catch {}
       Object.setPrototypeOf(WrappedPeerConnection, OrigPeerConnection);
       makeNative(WrappedPeerConnection, OrigPeerConnection, 'RTCPeerConnection');
       window.RTCPeerConnection = WrappedPeerConnection;
@@ -646,7 +646,7 @@
       Intl.DateTimeFormat.prototype = OrigDateTimeFormat.prototype;
       try {
         OrigDateTimeFormat.prototype.constructor = Intl.DateTimeFormat;
-      } catch (_) {}
+      } catch {}
       Intl.DateTimeFormat.supportedLocalesOf = OrigDateTimeFormat.supportedLocalesOf;
 
       const origResolved = OrigDateTimeFormat.prototype.resolvedOptions;
@@ -694,7 +694,7 @@
             return Math.round((date.getTime() - asUtc) / 60000);
           }
         }
-      } catch (_) {}
+      } catch {}
       return 0;
     };
 
@@ -733,7 +733,7 @@
             return map.weekday + ' ' + map.month + ' ' + map.day + ' ' + map.year + ' ' + timeStr;
           }
         }
-      } catch (_) {}
+      } catch {}
       return timeOnly ? origToTimeString.call(date) : origToString.call(date);
     };
 
@@ -1025,8 +1025,8 @@
       const defineUadGetter = (prop, getterFn) => {
         const getter = makeGetter(prop, getterFn);
         if (uadProto) {
-          try { delete uad[prop]; } catch (_) {}
-          try { delete uadProto[prop]; } catch (_) {}
+          try { delete uad[prop]; } catch {}
+          try { delete uadProto[prop]; } catch {}
           Object.defineProperty(uadProto, prop, {
             get: getter,
             set: undefined,
@@ -1041,7 +1041,7 @@
               enumerable: true,
               configurable: true,
             });
-          } catch (_) {}
+          } catch {}
         }
       };
 
@@ -1127,7 +1127,7 @@
                 configurable: true,
                 enumerable: true,
               });
-            } catch (_) {}
+            } catch {}
           }
 
           return adapter;
@@ -1147,7 +1147,7 @@
             Object.defineProperty(battery, 'chargingTime', { get: makeGetter('chargingTime', () => 0), configurable: true });
             Object.defineProperty(battery, 'dischargingTime', { get: makeGetter('dischargingTime', () => Infinity), configurable: true });
             Object.defineProperty(battery, 'level', { get: makeGetter('level', () => 1.0), configurable: true });
-          } catch (_) {}
+          } catch {}
           return battery;
         });
       });
@@ -1249,7 +1249,7 @@
       proto.measureText = makeMethod(
         'measureText',
         origMeasureText,
-        function(text) {
+        function(_text) {
           const metrics = origMeasureText.apply(this, arguments);
           if (!metrics || typeof metrics.width !== 'number' || metrics.width === 0) {
             return metrics;
@@ -1352,7 +1352,7 @@
 
     if (typeof FontFaceSet !== 'undefined' && FontFaceSet.prototype.check) {
       const origCheck = FontFaceSet.prototype.check;
-      FontFaceSet.prototype.check = makeMethod('check', origCheck, function(font, text) {
+      FontFaceSet.prototype.check = makeMethod('check', origCheck, function(font, _text) {
         const fName = extractFontName(font);
         if (fName) {
           if (isMac) {
@@ -1416,7 +1416,7 @@
         if (winProto && 'matchMedia' in winProto) {
           winProto.matchMedia = wrappedMatchMedia;
         }
-      } catch (_) {}
+      } catch {}
     }
 
     // 21. 动态 Iframe 隔离同步 (HTMLIFrameElement.prototype.contentWindow 防范 CreepJS 逃逸)
@@ -1428,8 +1428,8 @@
           const tNavProto = Object.getPrototypeOf(tNav) || tNav;
           const defTNav = (prop, getterFn) => {
             const g = makeGetter(prop, getterFn);
-            try { delete tNav[prop]; } catch (_) {}
-            try { delete tNavProto[prop]; } catch (_) {}
+            try { delete tNav[prop]; } catch {}
+            try { delete tNavProto[prop]; } catch {}
             Object.defineProperty(tNavProto, prop, {
               get: g,
               set: undefined,
@@ -1445,7 +1445,7 @@
           defTNav('pdfViewerEnabled', () => true);
           defTNav('vendor', () => 'Google Inc.');
         }
-      } catch (_) {}
+      } catch {}
     };
 
     if (typeof HTMLIFrameElement !== 'undefined') {
@@ -1497,15 +1497,15 @@
         try {
           const h = { get [prop]() { return getterFn(); } };
           const g = Object.getOwnPropertyDescriptor(h, prop).get;
-          try { delete navigator[prop]; } catch (_) {}
-          try { delete navProto[prop]; } catch (_) {}
+          try { delete navigator[prop]; } catch {}
+          try { delete navProto[prop]; } catch {}
           Object.defineProperty(navProto, prop, {
             get: g,
             set: undefined,
             enumerable: true,
             configurable: true,
           });
-        } catch (_) {}
+        } catch {}
       };
       def('platform', () => p);
       def('hardwareConcurrency', () => c);
@@ -1525,7 +1525,7 @@
           return res;
         };
       }
-    } catch (_) {}
+    } catch {}
 
     try {
       if (typeof OffscreenCanvas !== 'undefined' && OffscreenCanvas.prototype.getContext) {
@@ -1543,8 +1543,8 @@
           return ctx;
         };
       }
-    } catch (_) {}
-  } catch (_) {}
+    } catch {}
+  } catch {}
 })();\n`;
 
     if (typeof Blob !== 'undefined') {
@@ -1587,10 +1587,10 @@
       makeNative(PatchedBlob, OrigBlob, 'Blob');
       try {
         Object.defineProperty(PatchedBlob, 'length', { value: 0, configurable: true });
-      } catch (_) {}
+      } catch {}
       try {
         window.Blob = PatchedBlob;
-      } catch (_) {}
+      } catch {}
     }
 
     if (typeof Worker !== 'undefined') {
@@ -1611,7 +1611,7 @@
           urlStr = typeof scriptURL === 'string'
             ? scriptURL
             : (scriptURL && scriptURL.href ? scriptURL.href : String(scriptURL));
-        } catch (_) {}
+        } catch {}
 
         if (
           urlStr &&
@@ -1635,9 +1635,9 @@
             const createdBlobUrl = URL.createObjectURL(blob);
             targetURL = createdBlobUrl;
             if (typeof setTimeout === 'function' && typeof URL.revokeObjectURL === 'function') {
-              setTimeout(() => { try { URL.revokeObjectURL(createdBlobUrl); } catch (_) {} }, 5000);
+              setTimeout(() => { try { URL.revokeObjectURL(createdBlobUrl); } catch {} }, 5000);
             }
-          } catch (_) {
+          } catch {
             targetURL = scriptURL;
           }
         }
@@ -1656,10 +1656,10 @@
       makeNative(PatchedWorker, OrigWorker, 'Worker');
       try {
         Object.defineProperty(PatchedWorker, 'length', { value: 1, configurable: true });
-      } catch (_) {}
+      } catch {}
       try {
         window.Worker = PatchedWorker;
-      } catch (_) {}
+      } catch {}
     }
 
     if (typeof SharedWorker !== 'undefined') {
@@ -1682,7 +1682,7 @@
           urlStr = typeof scriptURL === 'string'
             ? scriptURL
             : (scriptURL && scriptURL.href ? scriptURL.href : String(scriptURL));
-        } catch (_) {}
+        } catch {}
 
         if (
           urlStr &&
@@ -1706,9 +1706,9 @@
             const createdBlobUrl = URL.createObjectURL(blob);
             targetURL = createdBlobUrl;
             if (typeof setTimeout === 'function' && typeof URL.revokeObjectURL === 'function') {
-              setTimeout(() => { try { URL.revokeObjectURL(createdBlobUrl); } catch (_) {} }, 5000);
+              setTimeout(() => { try { URL.revokeObjectURL(createdBlobUrl); } catch {} }, 5000);
             }
-          } catch (_) {
+          } catch {
             targetURL = scriptURL;
           }
         }
@@ -1727,11 +1727,11 @@
       makeNative(PatchedSharedWorker, OrigSharedWorker, 'SharedWorker');
       try {
         Object.defineProperty(PatchedSharedWorker, 'length', { value: 1, configurable: true });
-      } catch (_) {}
+      } catch {}
       try {
         window.SharedWorker = PatchedSharedWorker;
-      } catch (_) {}
+      } catch {}
     }
 
-  } catch (_) {}
+  } catch {}
 })();

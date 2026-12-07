@@ -3,223 +3,384 @@ name: Release Packaging & Multi-Platform Distribution
 on:
   push:
     tags:
-      - 'v*'
+      - 'v*.*.*'
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Release Tag to build (e.g. v0.1.1, leave empty to use current git ref)'
+        description: 'Existing SemVer tag to verify/publish (e.g. v0.2.3). Leave blank for dry-run packaging on current ref.'
         required: false
         default: ''
       prerelease:
-        description: 'Mark as pre-release'
+        description: 'Mark GitHub Release as pre-release'
+        type: boolean
+        required: false
+        default: false
+      publish_github_release:
+        description: 'Publish GitHub Release on workflow_dispatch (requires valid tag_name)'
         type: boolean
         required: false
         default: false
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
 
 jobs:
   quality-gate:
-    name: Industrial Quality Gate & Verification
+    name: Release Parity & Industrial Quality Gate
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
-      - name: Checkout Codebase
-        uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify release tag SemVer, annotated tag object, and manifest/CHANGELOG parity
+        shell: pwsh
+        env:
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag_name }}
+          INPUT_PUBLISH: ${{ github.event.inputs.publish_github_release }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pkgVer = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          $tauriVer = (Get-Content -Raw src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          $cargoVer = (Select-String -Path src-tauri/Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          if ($pkgVer -ne $tauriVer -or $pkgVer -ne $cargoVer) {
+            throw "Manifest version mismatch: package.json=$pkgVer, tauri.conf.json=$tauriVer, Cargo.toml=$cargoVer"
+          }
+
+          $isTagPush = $env:GITHUB_REF.StartsWith('refs/tags/')
+          $tagToCheck = if ($isTagPush) { $env:GITHUB_REF_NAME } else { ($env:INPUT_TAG).Trim() }
+          if (-not $isTagPush -and $env:INPUT_PUBLISH -eq 'true' -and [string]::IsNullOrWhiteSpace($tagToCheck)) {
+            throw 'workflow_dispatch with publish_github_release=true requires an explicit tag_name (e.g. v0.2.3)'
+          }
+
+          if (-not [string]::IsNullOrWhiteSpace($tagToCheck)) {
+            if ($tagToCheck -notmatch '^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$') {
+              throw "Release tag '$tagToCheck' does not match strict SemVer vX.Y.Z"
+            }
+            $tagObjType = (git cat-file -t "refs/tags/$tagToCheck" 2>&1).Trim()
+            if ($LASTEXITCODE -ne 0 -or $tagObjType -ne 'tag') {
+              throw "Release tag '$tagToCheck' must be an annotated Git tag (git cat-file -t == 'tag', got '$tagObjType')"
+            }
+            $expectedVer = $tagToCheck.Substring(1)
+            if ($pkgVer -ne $expectedVer) {
+              throw "Tag version '$expectedVer' mismatches manifests '$pkgVer'"
+            }
+            foreach ($cl in @('CHANGELOG.md', 'CHANGELOG.zh-CN.md')) {
+              $clText = Get-Content -Raw $cl
+              if ($clText -notmatch "(?m)^## \[$([regex]::Escape($expectedVer))\]") {
+                throw "$cl missing release section '## [$expectedVer]'"
+              }
+            }
+            $dossier = "docs/releases/v$expectedVer.md"
+            if (-not (Test-Path -LiteralPath $dossier)) {
+              throw "Missing release dossier: $dossier"
+            }
+            Write-Output "Verified annotated release tag $tagToCheck == manifests v$pkgVer + CHANGELOG + dossier"
+          } else {
+            Write-Output "Verified cross-manifest parity on non-tag dry-run packaging: v$pkgVer"
+          }
 
       - name: Setup Node.js (v22 for native TypeScript strip-types)
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: 'npm'
 
-      - name: Setup Rust Toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
+          components: rustfmt, clippy
           targets: x86_64-pc-windows-msvc
 
-      - name: Install Frontend Dependencies
-        run: npm install
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
 
-      - name: Checkout Auto Review Engine
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Run quality & documentation gates
         run: |
-          git clone --depth 1 https://github.com/guilingzhouyi-creator/vscode-extensions.git ../vscode-extensions
-          cd ../vscode-extensions/auto-refactor
-          npm install
+          npm run docs:verify
+          npx --yes oxlint src scripts tests
+          npm test
           npm run build
-        shell: bash
-
-      - name: Run Auto Review Quality Gate
-        run: npm run review:gate
-
-      - name: Run Frontend & Version Tracker Tests (27/27 assertions)
-        run: npm test
-
-      - name: Run Rust Core Security & Vault Tests (65/65 assertions)
-        run: cargo test --no-default-features --manifest-path src-tauri/Cargo.toml
+          cargo fmt --manifest-path src-tauri/Cargo.toml --check
+          cargo clippy --no-default-features --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo test --no-default-features --locked --manifest-path src-tauri/Cargo.toml
+          npm run slice:all
+          cargo check --no-default-features --manifest-path dist-packages/source-windows/src-tauri/Cargo.toml
 
   build-windows:
-    name: Build & Package Windows (Installer, Portable & Standalone)
+    name: Build, Verify & SBOM Windows (x64)
     needs: quality-gate
     runs-on: windows-latest
+    timeout-minutes: 35
     steps:
-      - name: Checkout Codebase
-        uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Setup Node.js (v22)
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: 'npm'
 
-      - name: Setup Rust Toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: x86_64-pc-windows-msvc
 
-      - name: Install Dependencies
-        run: npm install
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
 
-      - name: Run Windows Packaging Pipeline
-        run: node scripts/build/build-platform.mjs --platform=windows --allow-overlap --ci
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
 
-      - name: Upload Windows Artifacts
-        uses: actions/upload-artifact@v4
+      - name: Run Windows packaging pipeline & generate CycloneDX SBOM
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          node scripts/build/build-platform.mjs --platform=windows --allow-overlap --ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $ver = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          $setupExe = "dist-release/windows/Google-Account-Manager-v$ver-windows-x64-setup.exe"
+          $portableZip = "dist-release/windows/Google-Account-Manager-v$ver-windows-x64.zip"
+          foreach ($req in @($setupExe, $portableZip, 'dist-release/windows/Google-Account-Manager-w.exe', 'dist-release/windows/GoogleAccountManager-w.exe')) {
+            if (-not (Test-Path -LiteralPath $req)) {
+              throw "Missing expected Windows release artifact: $req"
+            }
+          }
+
+          node scripts/build/generate-sbom.mjs --platform=windows --target=x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: windows-release-artifacts
           path: dist-release/windows/*
+          if-no-files-found: error
           retention-days: 7
 
   build-macos:
-    name: Build & Package macOS Universal 2 (.app, tar.gz & Binaries)
+    name: Build, Verify & SBOM macOS Universal 2 (macos-14)
     needs: quality-gate
     runs-on: macos-14
+    timeout-minutes: 40
     steps:
-      - name: Checkout Codebase
-        uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Setup Node.js (v22)
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: 'npm'
 
-      - name: Setup Rust Toolchain (Universal Targets)
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust stable toolchain (Universal targets)
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
 
-      - name: Install Dependencies
-        run: npm install
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
 
-      - name: Run macOS Packaging Pipeline
-        run: node scripts/build/build-platform.mjs --platform=macos --allow-overlap --ci
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
 
-      - name: Package macOS .app Zip Bundle
+      - name: Run native macOS Universal 2 packaging & generate CycloneDX SBOM
         run: |
-          cd dist-release/macos
-          if [ -d "GoogleAccountManager-m.app" ]; then
-            zip -r -q GoogleAccountManager-m-macOS.zip GoogleAccountManager-m.app
-          fi
+          set -euo pipefail
+          node scripts/build/build-platform.mjs --platform=macos --allow-overlap --ci
+          for req in dist-release/macos/GoogleAccountManager-m-macOS.zip dist-release/macos/Google-Account-Manager-m.tar.gz dist-release/macos/GoogleAccountManager-m dist-release/macos/Google-Account-Manager-m; do
+            test -f "$req" || { echo "Missing expected macOS release artifact: $req" >&2; exit 1; }
+          done
+          node scripts/build/generate-sbom.mjs --platform=macos --target=aarch64-apple-darwin
 
-      - name: Upload macOS Artifacts
-        uses: actions/upload-artifact@v4
+      - name: Upload macOS release artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: macos-release-artifacts
           path: dist-release/macos/*
+          if-no-files-found: error
           retention-days: 7
 
   publish-release:
-    name: Consolidate & Publish GitHub Release
+    name: Consolidate, Attest & Publish GitHub Release
     needs: [build-windows, build-macos]
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
-      - name: Checkout Codebase
-        uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Download Windows Artifacts
-        uses: actions/download-artifact@v4
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: windows-release-artifacts
           path: downloaded/windows
 
-      - name: Download macOS Artifacts
-        uses: actions/download-artifact@v4
+      - name: Download macOS artifacts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: macos-release-artifacts
           path: downloaded/macos
 
-      - name: Consolidate Distribution Assets & Checksums
+      - name: Setup Node.js (v22)
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Consolidate distribution assets, unified checksums & release notes
         id: consolidate
+        env:
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag_name }}
+          INPUT_PUBLISH: ${{ github.event.inputs.publish_github_release }}
         run: |
+          set -euo pipefail
           mkdir -p release-assets
 
-          # 拷贝 Windows 制品
-          cp downloaded/windows/*setup.exe release-assets/ 2>/dev/null || true
-          cp downloaded/windows/*.zip release-assets/ 2>/dev/null || true
-          cp downloaded/windows/Google-Account-Manager-w.exe release-assets/ 2>/dev/null || true
+          cp downloaded/windows/*-setup.exe release-assets/
+          cp downloaded/windows/*.zip release-assets/
+          cp downloaded/windows/Google-Account-Manager-w.exe release-assets/
+          cp downloaded/windows/*-sbom.cdx.json release-assets/
 
-          # 拷贝 macOS 制品
-          cp downloaded/macos/*.tar.gz release-assets/ 2>/dev/null || true
-          cp downloaded/macos/*.zip release-assets/ 2>/dev/null || true
-          cp downloaded/macos/Google-Account-Manager-m release-assets/ 2>/dev/null || true
-          cp downloaded/macos/GoogleAccountManager-m release-assets/ 2>/dev/null || true
+          cp downloaded/macos/*.tar.gz release-assets/
+          cp downloaded/macos/*.zip release-assets/
+          cp downloaded/macos/Google-Account-Manager-m release-assets/
+          cp downloaded/macos/GoogleAccountManager-m release-assets/
+          cp downloaded/macos/*-sbom.cdx.json release-assets/
 
-          # 生成全平台统一 SHA256SUMS.txt
-          cd release-assets
-          find . -maxdepth 1 -type f ! -name "SHA256SUMS.txt" -exec sha256sum {} + > SHA256SUMS.txt
-          cd ..
-
-          # 确定版本标签
-          TAG_NAME="${{ github.event.inputs.tag_name }}"
-          if [ -z "$TAG_NAME" ]; then
-            TAG_NAME="${{ github.ref_name }}"
+          APP_VER="$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).version")"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG_NAME="$GITHUB_REF_NAME"
+            SHOULD_PUBLISH="true"
+          else
+            TAG_NAME="${INPUT_TAG:-v${APP_VER}}"
+            SHOULD_PUBLISH="${INPUT_PUBLISH:-false}"
           fi
-          echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
 
-      - name: Generate Release Notes
+          (
+            cd release-assets
+            LC_ALL=C find . -maxdepth 1 -type f ! -name 'SHA256SUMS*' -printf '%f\n' | sort | xargs sha256sum > "SHA256SUMS-${TAG_NAME}.txt"
+            cp "SHA256SUMS-${TAG_NAME}.txt" SHA256SUMS.txt
+          )
+
+          node - "$TAG_NAME" "$APP_VER" <<'NODE'
+          const fs = require('node:fs');
+          const [tagName, appVer] = process.argv.slice(2);
+          const clText = fs.readFileSync('CHANGELOG.md', 'utf8');
+          const escaped = appVer.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const sectionMatch = clText.match(new RegExp(`^## \\[${escaped}\\][^\\n]*\\n([\\s\\S]*?)(?=^## \\[|$)`, 'm'));
+          const changelogBody = sectionMatch ? sectionMatch[1].trim() : '';
+          const sums = fs.readFileSync('release-assets/SHA256SUMS.txt', 'utf8').trim();
+          const notes = [
+            `## Google Account Manager ${tagName}`,
+            '',
+            'Offline-first local encrypted vault (`Argon2id` + `AES-256-GCM`), RFC 6238 TOTP generator, and multi-profile isolated Chromium launcher.',
+            '',
+            changelogBody ? `### What's Changed\n\n${changelogBody}\n` : '',
+            '### Distribution Assets',
+            '',
+            '- **Windows (x64)**:',
+            `  - Installer: \`Google-Account-Manager-v${appVer}-windows-x64-setup.exe\``,
+            `  - Portable Zip: \`Google-Account-Manager-v${appVer}-windows-x64.zip\``,
+            '  - Standalone Bootstrapper: `Google-Account-Manager-w.exe`',
+            `  - SBOM: \`Google-Account-Manager-v${appVer}-windows-x64-sbom.cdx.json\``,
+            '- **macOS (Universal 2: arm64 + x86_64)**:',
+            '  - Native App Bundle: `GoogleAccountManager-m-macOS.zip`',
+            '  - CLI + Bundle Archive: `Google-Account-Manager-m.tar.gz`',
+            '  - Standalone Universal Binaries: `GoogleAccountManager-m`, `Google-Account-Manager-m`',
+            `  - SBOM: \`Google-Account-Manager-v${appVer}-macos-universal-sbom.cdx.json\``,
+            '',
+            '### SHA-256 Checksums',
+            '',
+            '```text',
+            sums,
+            '```',
+            '',
+          ].filter((x) => x !== null).join('\n');
+          fs.writeFileSync('RELEASE_NOTES.md', notes, 'utf8');
+          NODE
+
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "should_publish=${SHOULD_PUBLISH}" >> "$GITHUB_OUTPUT"
+
+      - name: Create draft GitHub Release with verified assets
+        if: steps.consolidate.outputs.should_publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ steps.consolidate.outputs.tag_name }}
+          PRERELEASE: ${{ github.event.inputs.prerelease || false }}
         run: |
-          TAG="${{ steps.consolidate.outputs.tag_name }}"
-          cat << EOF > RELEASE_NOTES.md
-## Google & ChatGPT 智能账号管理保险箱 Release ($TAG)
+          set -euo pipefail
+          mapfile -t ASSETS < <(find release-assets -maxdepth 1 -type f | sort)
+          EXTRA_FLAGS=()
+          if [ "$PRERELEASE" = "true" ]; then
+            EXTRA_FLAGS+=(--prerelease)
+          fi
+          gh release create "$TAG_NAME" "${ASSETS[@]}" --draft --verify-tag --title "Google Account Manager $TAG_NAME" --notes-file RELEASE_NOTES.md "${EXTRA_FLAGS[@]}"
 
-🎉 工业级单文件本地加密存储、零网络外联、银行级安全账号管理保险箱！
-
-### 📦 发行制品与安装指引
-
-#### 🪟 Windows (x64)
-- **官方安装向导（推荐）**: \`Google-Account-Manager-${TAG}-windows-x64-setup.exe\`
-  - 双击即可安装至标准应用目录，自动生成开始菜单与桌面图标，支持控制面板一键卸载。
-- **全量绿色便携包**: \`Google-Account-Manager-${TAG}-windows-x64.zip\`
-  - 解压即用，内附 \`快捷方式创建助手.bat\` 与使用说明书。
-- **单文件免安装启动器**: \`Google-Account-Manager-w.exe\`
-  - 零依赖自解压自愈启动器，单文件开箱即用。
-
-#### 🍏 macOS (Universal 2 - Apple Silicon & Intel)
-- **macOS 原生双击应用包**: \`GoogleAccountManager-m-macOS.zip\`
-  - 解压后即可拖入 \`/Applications\` 使用，内置原生 Aqua 界面。
-- **Universal 2 综合分发包**: \`Google-Account-Manager-m.tar.gz\`
-  - 包含原生 \`.app\` 捆绑包与双架构命令行二进制。
-
----
-
-### 🔒 安全审计与 SHA-256 校验和
-
-所有发行二进制与安装包均经过严格哈希计算，可在下载后比对完整性：
-
-\`\`\`text
-EOF
-          cat release-assets/SHA256SUMS.txt >> RELEASE_NOTES.md
-          cat << 'EOF' >> RELEASE_NOTES.md
-\`\`\`
-EOF
-
-      - name: Publish to GitHub Releases
-        uses: softprops/action-gh-release@v2
+      - name: Generate SLSA build provenance attestations
+        if: steps.consolidate.outputs.should_publish == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
-          tag_name: ${{ steps.consolidate.outputs.tag_name }}
-          name: Google Account Manager ${{ steps.consolidate.outputs.tag_name }}
-          body_path: RELEASE_NOTES.md
-          files: release-assets/*
-          prerelease: ${{ github.event.inputs.prerelease || false }}
-          draft: false
+          subject-path: |
+            release-assets/*.exe
+            release-assets/*.zip
+            release-assets/*.tar.gz
+            release-assets/*.cdx.json
+            release-assets/SHA256SUMS.txt
+
+      - name: Upload consolidated release archive artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: consolidated-release-assets
+          path: |
+            release-assets/*
+            RELEASE_NOTES.md
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Finalize & publish GitHub Release
+        if: steps.consolidate.outputs.should_publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ steps.consolidate.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          gh release edit "$TAG_NAME" --draft=false

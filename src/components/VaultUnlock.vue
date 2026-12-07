@@ -329,6 +329,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { api } from '../api';
+import { STORAGE_KEYS } from '../constants';
 import type { VaultFileMetadata, AppVersionInfo } from '../types';
 import {
   normalizePath,
@@ -391,17 +392,19 @@ onMounted(async () => {
 
   // 2. 读取最近使用历史
   try {
-    const savedRecents = localStorage.getItem('recent_vault_paths');
+    const savedRecents = localStorage.getItem(STORAGE_KEYS.RECENT_VAULT_PATHS);
     if (savedRecents) {
       const parsed = JSON.parse(savedRecents);
       if (Array.isArray(parsed)) {
         recentPaths.value = parsed.filter((p) => typeof p === 'string' && p.trim().length > 0);
       }
     }
-  } catch {}
+  } catch (err) {
+    console.warn('Failed to parse recent_vault_paths from localStorage', err);
+  }
 
   // 3. 读取上次选中的路径
-  const saved = localStorage.getItem('last_vault_path');
+  const saved = localStorage.getItem(STORAGE_KEYS.LAST_VAULT_PATH);
   if (saved && saved.trim()) {
     vaultPath.value = saved.trim();
   } else if (defaultVaultPath.value) {
@@ -637,9 +640,11 @@ function saveRecentPath(pathStr: string) {
   const list = [trimmed, ...recentPaths.value.filter((p) => p.toLowerCase() !== trimmed.toLowerCase())];
   recentPaths.value = list.slice(0, 8);
   try {
-    localStorage.setItem('recent_vault_paths', JSON.stringify(recentPaths.value));
-    localStorage.setItem('last_vault_path', trimmed);
-  } catch {}
+    localStorage.setItem(STORAGE_KEYS.RECENT_VAULT_PATHS, JSON.stringify(recentPaths.value));
+    localStorage.setItem(STORAGE_KEYS.LAST_VAULT_PATH, trimmed);
+  } catch (err) {
+    console.warn('Failed to persist recent vault paths', err);
+  }
 }
 
 const metaWarningHint = computed(() => {
