@@ -229,8 +229,29 @@ fn detect_host_user_data(exe_name: &str) -> Option<PathBuf> {
     None
 }
 
+/// 清理并阻断沙箱中残存的 `Login Data For Account*`（防止 Edge/Chrome 联网触发 MSA 云同步异常）
+fn cleanup_msa_account_files(default_dir: &Path) {
+    if let Ok(entries) = std::fs::read_dir(default_dir) {
+        for entry in entries.flatten() {
+            let fname = entry.file_name();
+            if fname
+                .to_string_lossy()
+                .starts_with("Login Data For Account")
+            {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+}
+
 /// 挂载并同步宿主浏览器的密码库 (Login Data) 与表单辅助数据至独立沙箱，打通微软 Edge 密码箱 / Chrome 密码库
 pub fn sync_browser_password_vault(profile_dir: &Path, exe_path: &Path) {
+    let default_dir = profile_dir.join("Default");
+    let _ = std::fs::create_dir_all(&default_dir);
+
+    // 无论宿主是否存在 Chromium 用户数据，均先清阻沙箱自身残余 MSA 同步文件
+    cleanup_msa_account_files(&default_dir);
+
     let exe_name = exe_path.to_string_lossy();
     let Some(src_data) = detect_host_user_data(&exe_name) else {
         return;
@@ -238,9 +259,6 @@ pub fn sync_browser_password_vault(profile_dir: &Path, exe_path: &Path) {
     if !src_data.exists() {
         return;
     }
-
-    let default_dir = profile_dir.join("Default");
-    let _ = std::fs::create_dir_all(&default_dir);
 
     // 1. 拷贝 Local State (包含 DPAPI 认证加密的主密钥，与当前 Windows 登录会话绑定)
     let src_local_state = src_data.join("Local State");
@@ -261,21 +279,7 @@ pub fn sync_browser_password_vault(profile_dir: &Path, exe_path: &Path) {
         log_info!("[BROWSER] ✅ 成功将宿主浏览器密码库 (Login Data) 首次挂载至隔离沙箱，支持原生密码箱弹窗与自动填充");
     }
 
-    // 3. 清理并阻断 Login Data For Account*
-    // 注意：切勿拷贝 Login Data For Account！
-    // 该文件属于微软账户 (MSA) 云端同步密码库，一旦拷贝到未登录微软账户的独立沙箱中，
-    // Edge 就会强连网验证 Microsoft Password Manager 云服务，导致弹出连接报错！
-    if let Ok(entries) = std::fs::read_dir(&default_dir) {
-        for entry in entries.flatten() {
-            let fname = entry.file_name();
-            let fname_str = fname.to_string_lossy();
-            if fname_str.starts_with("Login Data For Account") {
-                let _ = std::fs::remove_file(entry.path());
-            }
-        }
-    }
-
-    // 4. 拷贝 Web Data (表单辅助、通行密钥 Passkey 元数据)
+    // 3. 拷贝 Web Data (表单辅助、通行密钥 Passkey 元数据)
     let src_web_data = src_data.join("Default").join("Web Data");
     let dst_web_data = default_dir.join("Web Data");
     if src_web_data.exists() && !dst_web_data.exists() {
