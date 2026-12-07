@@ -1,0 +1,61 @@
+{
+  "files.autoSave": "off",
+  "files.saveConflictResolution": "askUser",
+  "workbench.editor.closeOnFileDelete": false,
+  "files.eol": "\n",
+  "files.encoding": "utf8",
+  "editor.insertSpaces": true,
+  "editor.tabSize": 2,
+  "editor.detectIndentation": false,
+  "[rust]": {
+    "editor.tabSize": 4,
+    "editor.insertSpaces": true
+  },
+  "[powershell]": {
+    "files.eol": "\r\n",
+    "editor.tabSize": 4
+  },
+  "[bat]": {
+    "files.eol": "\r\n"
+  },
+  "files.exclude": {
+    "**/dist-packages": true,
+    "**/.vite_cache": true,
+    "**/.auto-refactor-cache": true
+  },
+  "files.watcherExclude": {
+    "**/.git/objects/**": true,
+    "**/.git/subtree-cache/**": true,
+    "**/node_modules/**": true,
+    "**/target/**": true,
+    "**/dist/**": true,
+    "**/dist-packages/**": true,
+    "**/dist-release/**": true,
+    "**/.vite_cache/**": true,
+    "**/.auto-refactor-cache/**": true
+  },
+  "search.exclude": {
+    "**/node_modules": true,
+    "**/target": true,
+    "**/dist": true,
+    "**/dist-packages": true,
+    "**/dist-release": true,
+    "**/.vite_cache": true,
+    "**/.auto-refactor-cache": true,
+    "**/.vscode/workspace-timing.*": true
+  },
+  "rust-analyzer.linkedProjects": [
+    "src-tauri/Cargo.toml"
+  ],
+  "rust-analyzer.files.exclude": [
+    "node_modules",
+    "dist",
+    "dist-packages",
+    "dist-release",
+    ".vite_cache",
+    ".auto-refactor-cache",
+    "target"
+  ],
+  "typescript.tsdk": "node_modules/typescript/lib",
+  "terminal.integrated.defaultProfile.windows": "PowerShell 7"
+}

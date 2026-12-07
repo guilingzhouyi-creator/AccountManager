@@ -56,6 +56,11 @@ pub fn get_default_log_path() -> PathBuf {
     get_logs_dir().join("app.log")
 }
 
+/// 获取结构化 Agent 诊断事件流路径 (`~/.google_account_manager/logs/events.jsonl`)
+pub fn get_events_log_path() -> PathBuf {
+    get_logs_dir().join("events.jsonl")
+}
+
 /// 获取系统崩溃排障日志路径 (`~/.google_account_manager/logs/crash.log`)
 pub fn get_crash_log_path() -> PathBuf {
     get_logs_dir().join("crash.log")
@@ -87,6 +92,11 @@ pub fn get_browser_hijack_state_path() -> PathBuf {
     PathBuf::from(base)
         .join(APP_DATA_DIR_NAME)
         .join("browser_hijack_active.json")
+}
+
+/// 获取本地 HTTP 网关运行时端口与会话 Bearer Token 信息文件路径 (`~/.google_account_manager/runtime_gateway.json`)
+pub fn get_runtime_gateway_path() -> PathBuf {
+    get_app_home_dir().join("runtime_gateway.json")
 }
 
 /// 获取单实例运行锁文件路径 (`~/.google_account_manager/{name}.lock`)

@@ -1,0 +1,7 @@
+# Project-local Cargo overrides (merged on top of user global R:\cargo\config.toml)
+[env]
+CARGO_INCREMENTAL = "0"
+
+[alias]
+test-core = "test --no-default-features"
+clippy-strict = "clippy --no-default-features --all-targets -- -D warnings"

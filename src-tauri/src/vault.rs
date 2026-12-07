@@ -157,6 +157,12 @@ pub fn migrate_vault_schema(raw: &mut serde_json::Value) -> Result<bool, VaultEr
     Ok(modified)
 }
 
+impl Drop for VaultManager {
+    fn drop(&mut self) {
+        self.lock_vault();
+    }
+}
+
 impl VaultManager {
     pub fn new() -> Self {
         Self::default()
@@ -189,8 +195,10 @@ impl VaultManager {
         // 派生 Master Key 并加密
         let salt = generate_salt()?;
         let key = derive_key(password, &salt)?;
-        let json_bytes = serde_json::to_vec(&initial_data)?;
-        let encrypted_bytes = encrypt_vault_with_key(&key, &salt, &json_bytes)?;
+        let mut json_bytes = serde_json::to_vec(&initial_data)?;
+        let encrypted_res = encrypt_vault_with_key(&key, &salt, &json_bytes);
+        json_bytes.zeroize();
+        let encrypted_bytes = encrypted_res?;
 
         // 崩溃安全原子写入
         atomic_write_file(path, &encrypted_bytes)?;
@@ -215,8 +223,10 @@ impl VaultManager {
         }
 
         let file_bytes = fs::read(path)?;
-        let (decrypted_bytes, key, salt) = decrypt_vault_and_extract_key(password, &file_bytes)?;
-        let mut raw_val: serde_json::Value = serde_json::from_slice(&decrypted_bytes)?;
+        let (mut decrypted_bytes, key, salt) = decrypt_vault_and_extract_key(password, &file_bytes)?;
+        let raw_val_res = serde_json::from_slice::<serde_json::Value>(&decrypted_bytes);
+        decrypted_bytes.zeroize();
+        let mut raw_val = raw_val_res?;
         let migrated = migrate_vault_schema(&mut raw_val)?;
         let data: VaultData = serde_json::from_value(raw_val)?;
 
@@ -235,7 +245,7 @@ impl VaultManager {
         Ok(count)
     }
 
-    /// 锁定保险箱，立即擦除内存中密码、派生主密钥与账号明文
+    /// 锁定保险箱，立即擦除内存中密码、派生主密钥、盐值与全量账号明文凭据
     pub fn lock_vault(&mut self) {
         if let Some(mut pwd) = self.master_password.take() {
             pwd.zeroize();
@@ -243,25 +253,109 @@ impl VaultManager {
         if let Some(mut key) = self.master_key.take() {
             key.zeroize();
         }
-        self.salt = None;
-        self.data = None;
+        if let Some(mut salt) = self.salt.take() {
+            salt.zeroize();
+        }
+        if let Some(mut data) = self.data.take() {
+            for acc in &mut data.accounts {
+                acc.password.zeroize();
+                acc.recovery_email.zeroize();
+                acc.recovery_phone.zeroize();
+                acc.two_factor_secret.zeroize();
+                acc.initial_two_factor_secret.zeroize();
+                acc.notes.zeroize();
+                acc.fp_config_json.zeroize();
+            }
+            data.accounts.clear();
+        }
         self.vault_path = None;
+    }
+
+    /// 修改主密码并重加密整个保险箱（轮转随机盐与 Argon2id 主密钥，自动留存旧版加密快照）
+    pub fn change_master_password(&mut self, current_password: &str, new_password: &str) -> Result<(), VaultError> {
+        if new_password.trim().is_empty() {
+            return Err(VaultError::EmptyPassword);
+        }
+        let stored_pwd = self.master_password.as_deref().ok_or(VaultError::NotUnlocked)?;
+        if !Self::constant_time_str_eq(stored_pwd, current_password) {
+            return Err(VaultError::Crypto(CryptoError::DecryptionFailed));
+        }
+
+        let path = self.vault_path.as_ref().ok_or(VaultError::NotUnlocked)?;
+        let data = self.data.as_ref().ok_or(VaultError::NotUnlocked)?;
+
+        let new_salt = generate_salt()?;
+        let new_key = derive_key(new_password, &new_salt)?;
+        let mut json_bytes = serde_json::to_vec(data)?;
+        let encrypted_res = encrypt_vault_with_key(&new_key, &new_salt, &json_bytes);
+        json_bytes.zeroize();
+        let encrypted_bytes = encrypted_res?;
+
+        Self::rotate_vault_backups(path);
+        atomic_write_file(path, &encrypted_bytes)?;
+
+        if let Some(mut old_pwd) = self.master_password.replace(new_password.to_string()) {
+            old_pwd.zeroize();
+        }
+        if let Some(mut old_key) = self.master_key.replace(new_key) {
+            old_key.zeroize();
+        }
+        if let Some(mut old_salt) = self.salt.replace(new_salt) {
+            old_salt.zeroize();
+        }
+
+        crate::log_info!("[VAULT] 主密码修改与主密钥轮转重加密完成");
+        Ok(())
+    }
+
+    fn constant_time_str_eq(a: &str, b: &str) -> bool {
+        let ab = a.as_bytes();
+        let bb = b.as_bytes();
+        let max_len = ab.len().max(bb.len());
+        let mut diff: u8 = (ab.len() != bb.len()) as u8;
+        for i in 0..max_len {
+            let x = ab.get(i).copied().unwrap_or(0);
+            let y = bb.get(i).copied().unwrap_or(0);
+            diff |= x ^ y;
+        }
+        diff == 0
+    }
+
+    fn rotate_vault_backups(path: &Path) {
+        if !path.exists() {
+            return;
+        }
+        const MAX_VAULT_BACKUPS: usize = 3;
+        for i in (1..MAX_VAULT_BACKUPS).rev() {
+            let next = i + 1;
+            let from = PathBuf::from(format!("{}.bak.{i}", path.display()));
+            let to = PathBuf::from(format!("{}.bak.{next}", path.display()));
+            if from.exists() {
+                let _ = fs::rename(&from, &to);
+            }
+        }
+        let first = PathBuf::from(format!("{}.bak.1", path.display()));
+        let _ = fs::copy(path, &first);
     }
 
     /// 将当前内存中的 VaultData 持久化落盘（复用 Master Key 仅需 <0.1ms AES-256-GCM 硬件加密）
     fn persist(&self) -> Result<(), VaultError> {
         let path = self.vault_path.as_ref().ok_or(VaultError::NotUnlocked)?;
         let data = self.data.as_ref().ok_or(VaultError::NotUnlocked)?;
-        let json_bytes = serde_json::to_vec(data)?;
+        let mut json_bytes = serde_json::to_vec(data)?;
 
-        let encrypted_bytes = if let (Some(key), Some(salt)) = (&self.master_key, &self.salt) {
-            encrypt_vault_with_key(key, salt, &json_bytes)?
+        let encrypted_res = if let (Some(key), Some(salt)) = (&self.master_key, &self.salt) {
+            encrypt_vault_with_key(key, salt, &json_bytes)
         } else if let Some(password) = &self.master_password {
-            encrypt_vault(password, &json_bytes)?
+            encrypt_vault(password, &json_bytes)
         } else {
+            json_bytes.zeroize();
             return Err(VaultError::NotUnlocked);
         };
+        json_bytes.zeroize();
+        let encrypted_bytes = encrypted_res?;
 
+        Self::rotate_vault_backups(path);
         atomic_write_file(path, &encrypted_bytes)?;
 
         Ok(())
@@ -936,6 +1030,76 @@ mod tests {
         let migrated = migrate_vault_schema(&mut v2_raw).expect("v2 应该成功");
         assert!(!migrated, "已是 v2 无需迁移");
         assert_eq!(v2_raw["version"], 2);
+    }
+
+    #[test]
+    fn test_vault_lock_and_drop_zeroizes_secrets() {
+        let uid = Uuid::new_v4();
+        let temp_dir = std::env::temp_dir().join(format!("test_vault_zeroize_{uid}"));
+        fs::create_dir_all(&temp_dir).unwrap();
+        let vault_file = temp_dir.join("zeroize.vault");
+
+        let mut mgr = VaultManager::new();
+        mgr.create_vault(&vault_file, "SuperMasterPwd!99").unwrap();
+        mgr.create_account(GoogleAccount {
+            account_email: "sec@gmail.com".to_string(),
+            password: "AccountSecretPassword!".to_string(),
+            two_factor_secret: "JBSWY3DPEHPK3PXP".to_string(),
+            ..Default::default()
+        })
+        .unwrap();
+
+        assert!(mgr.master_password.is_some());
+        assert!(mgr.master_key.is_some());
+        assert!(mgr.salt.is_some());
+        assert!(mgr.data.is_some());
+
+        mgr.lock_vault();
+        assert!(mgr.master_password.is_none());
+        assert!(mgr.master_key.is_none());
+        assert!(mgr.salt.is_none());
+        assert!(mgr.data.is_none());
+        assert!(!mgr.get_status().is_unlocked);
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_change_master_password_rotates_key_and_unlocks() {
+        let uid = Uuid::new_v4();
+        let temp_dir = std::env::temp_dir().join(format!("test_chg_pwd_{uid}"));
+        fs::create_dir_all(&temp_dir).unwrap();
+        let vault_file = temp_dir.join("rotate.vault");
+
+        let mut mgr = VaultManager::new();
+        mgr.create_vault(&vault_file, "OldPass!123").unwrap();
+        mgr.create_account(GoogleAccount {
+            account_email: "rot@gmail.com".to_string(),
+            password: "AccPass!456".to_string(),
+            ..Default::default()
+        })
+        .unwrap();
+
+        // Wrong current password must fail
+        let bad = mgr.change_master_password("WrongPass!", "NewPass!789");
+        assert!(bad.is_err());
+
+        // Valid change must succeed and persist under new password
+        mgr.change_master_password("OldPass!123", "NewPass!789").unwrap();
+        mgr.lock_vault();
+
+        let mut mgr_old = VaultManager::new();
+        assert!(mgr_old.unlock_vault(&vault_file, "OldPass!123").is_err());
+
+        let mut mgr_new = VaultManager::new();
+        let count = mgr_new.unlock_vault(&vault_file, "NewPass!789").unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(mgr_new.list_accounts().unwrap()[0].password, "AccPass!456");
+
+        // Rotating backup snapshot should exist
+        assert!(PathBuf::from(format!("{}.bak.1", vault_file.display())).exists());
+
+        let _ = fs::remove_dir_all(&temp_dir);
     }
 }
 

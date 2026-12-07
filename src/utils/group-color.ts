@@ -1,6 +1,6 @@
 /**
  * Module: Deterministic Group Color & Visual Theming Palette
- * File Path: src/utils/groupColor.ts
+ * File Path: src/utils/group-color.ts
  * Architecture Role: Presentation Utility & Visual Tag Styling
  * Dependencies & Triggers:
  *   - Consumed by `GroupBadge.vue`, `AccountGroupSelect.vue`, and table row renderers.

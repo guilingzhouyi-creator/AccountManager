@@ -1231,6 +1231,7 @@ dependencies = [
  "aes-gcm",
  "argon2",
  "data-encoding",
+ "flate2",
  "hmac",
  "serde",
  "serde_json",

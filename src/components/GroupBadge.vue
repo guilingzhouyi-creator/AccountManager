@@ -23,7 +23,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import { getGroupBadgeStyle } from '../utils/groupColor';
+import { getGroupBadgeStyle } from '../utils/group-color';
 
 const props = withDefaults(
   defineProps<{

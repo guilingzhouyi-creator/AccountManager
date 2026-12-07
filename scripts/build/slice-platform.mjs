@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const ROOT_DIR = path.resolve(__dirname, '..');
+const ROOT_DIR = path.resolve(__dirname, '..', '..');
 
 // 忽略与排除的目录/文件
 const EXCLUDE_NAMES = new Set([
@@ -36,8 +36,59 @@ const EXCLUDE_NAMES = new Set([
   '.vscode',
   '.idea',
   '.DS_Store',
-  'Thumbs.db'
+  'Thumbs.db',
+  '.vite_cache',
+  '.auto-refactor-cache',
+  'crash.log'
 ]);
+
+const SHARED_CARGO_PROFILES = `
+[profile.dev]
+incremental = false
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0
+
+[profile.dev.package.argon2]
+opt-level = 2
+
+[profile.dev.package.aes-gcm]
+opt-level = 2
+
+[profile.dev.package.sha2]
+opt-level = 2
+
+[profile.dev.package.flate2]
+opt-level = 2
+
+[profile.test]
+incremental = false
+debug = "line-tables-only"
+
+[profile.test.package."*"]
+debug = 0
+
+[profile.test.package.argon2]
+opt-level = 2
+
+[profile.test.package.aes-gcm]
+opt-level = 2
+
+[profile.test.package.sha2]
+opt-level = 2
+
+[profile.test.package.flate2]
+opt-level = 2
+
+[profile.release]
+incremental = false
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
+`;
 
 function getAppVersion() {
   try {
@@ -55,6 +106,7 @@ function copyDirRecursive(src, dest) {
   const entries = fs.readdirSync(src, { withFileTypes: true });
   for (const entry of entries) {
     if (EXCLUDE_NAMES.has(entry.name)) continue;
+    if (entry.isFile() && /\.(exe|dll|log|tmp)$/i.test(entry.name)) continue;
 
     const srcPath = path.join(src, entry.name);
     const destPath = path.join(dest, entry.name);
@@ -101,24 +153,10 @@ function sliceForWindows(outDir) {
     }
   }
 
-  // 2. 复制并切分 src-tauri
+  // 2. 复制并切分 src-tauri (build.rs 会在需要时将临时 stub 隔离写入 OUT_DIR，不再预填充 target/release)
   const tauriSrc = path.join(ROOT_DIR, 'src-tauri');
   const tauriDest = path.join(outDir, 'src-tauri');
   copyDirRecursive(tauriSrc, tauriDest);
-
-  // 确保 Windows 编译预设目标目录与依赖文件
-  const winReleaseDir = path.join(tauriDest, 'target', 'release');
-  fs.mkdirSync(winReleaseDir, { recursive: true });
-  const rootReleaseDir = path.join(ROOT_DIR, 'src-tauri', 'target', 'release');
-  for (const item of ['GoogleAccountManager-w.exe', 'WebView2Loader.dll']) {
-    const srcFile = path.join(rootReleaseDir, item);
-    const destFile = path.join(winReleaseDir, item);
-    if (fs.existsSync(srcFile)) {
-      fs.copyFileSync(srcFile, destFile);
-    } else {
-      fs.writeFileSync(destFile, 'GAM_PREBUILD_STUB');
-    }
-  }
 
   // 3. 生成专属 Windows package.json
   const winPkgJson = {
@@ -181,6 +219,7 @@ data-encoding = "2.6"
 zeroize = { version = "1.8", features = ["derive"] }
 uuid = { version = "1.10", features = ["v4", "serde"] }
 thiserror = "1.0"
+flate2 = "1.0"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
@@ -192,7 +231,8 @@ desktop = ["dep:tauri", "dep:tauri-build"]
 [build-dependencies]
 tauri-build = { version = "2.0", features = [], optional = true }
 tauri-winres = "0.3"
-`;
+flate2 = "1.0"
+${SHARED_CARGO_PROFILES}`;
   fs.writeFileSync(path.join(tauriDest, 'Cargo.toml'), winCargoToml, 'utf-8');
 
   // 5. 生成专属 Windows tauri.conf.json
@@ -368,6 +408,7 @@ data-encoding = "2.6"
 zeroize = { version = "1.8", features = ["derive"] }
 uuid = { version = "1.10", features = ["v4", "serde"] }
 thiserror = "1.0"
+flate2 = "1.0"
 
 [features]
 default = ["desktop"]
@@ -375,7 +416,8 @@ desktop = ["dep:tauri", "dep:tauri-build"]
 
 [build-dependencies]
 tauri-build = { version = "2.0", features = [], optional = true }
-`;
+flate2 = "1.0"
+${SHARED_CARGO_PROFILES}`;
   fs.writeFileSync(path.join(tauriDest, 'Cargo.toml'), macCargoToml, 'utf-8');
 
   // 5. 生成纯净 macOS build.rs (无 winres 编译调用)

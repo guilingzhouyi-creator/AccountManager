@@ -230,7 +230,7 @@ import type { GoogleAccount, ViewMode } from '../types';
 import { api } from '../api';
 import { maskEmail, maskPassword } from '../utils/mask';
 import { computeUsageInfo } from '../utils/parser';
-import { copyToClipboard } from '../utils/clipboard';
+import { copyToClipboard, copySensitiveToClipboard } from '../utils/clipboard';
 import AccountGroupSelect from './AccountGroupSelect.vue';
 
 const props = withDefaults(
@@ -358,8 +358,15 @@ async function handleLaunchBrowser() {
 
 async function copyText(text: string, label: string) {
   if (!text) return;
-  const ok = await copyToClipboard(text);
-  showToast(ok ? `已复制 ${label}` : '复制失败');
+  const isSensitive = label === '密码' || label.includes('2FA') || label.includes('密钥');
+  const ok = isSensitive
+    ? await copySensitiveToClipboard(text)
+    : await copyToClipboard(text);
+  if (!ok) {
+    showToast('复制失败');
+    return;
+  }
+  showToast(isSensitive ? `已复制 ${label}（30s后自动清空）` : `已复制 ${label}`);
 }
 
 function showToast(msg: string) {

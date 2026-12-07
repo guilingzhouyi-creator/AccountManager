@@ -12,4 +12,5 @@ dist-release/*
 *.log
 .auto-refactor-cache
 .auto-refactor/report.*
+.vscode/workspace-timing.*
 

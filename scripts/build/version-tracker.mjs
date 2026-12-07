@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const ROOT_DIR = path.resolve(__dirname, '..');
+const ROOT_DIR = path.resolve(__dirname, '..', '..');
 
 const UTF8_ENCODING = 'utf-8';
 const LEDGER_FILE_NAME = 'RELEASE_LEDGER.json';

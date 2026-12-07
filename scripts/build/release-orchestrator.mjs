@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const ROOT_DIR = path.resolve(__dirname, '..');
+const ROOT_DIR = path.resolve(__dirname, '..', '..');
 
 function run(cmd, args, options = {}) {
   console.log(`\n▶ $ ${cmd} ${args.join(' ')}`);
@@ -77,9 +77,9 @@ async function main() {
   // 2. 版本号升级
   console.log(`\n[2/6] 语义化版本自增 (${explicitVer ? '精确设定: v' + explicitVer : '类型: ' + bumpType})...`);
   if (explicitVer) {
-    run('node', ['scripts/version-tracker.mjs', 'set', explicitVer]);
+    run('node', ['scripts/build/version-tracker.mjs', 'set', explicitVer]);
   } else {
-    run('node', ['scripts/version-tracker.mjs', 'bump', bumpType]);
+    run('node', ['scripts/build/version-tracker.mjs', 'bump', bumpType]);
   }
 
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
@@ -90,7 +90,7 @@ async function main() {
   // 3. 生产级多平台构建与封装
   if (!skipBuild) {
     console.log('\n[3/6] 开始构建 Windows 全量生产制品...');
-    run('node', ['scripts/build-platform.mjs', '--platform=windows']);
+    run('node', ['scripts/build/build-platform.mjs', '--platform=windows']);
   } else {
     console.log('\n[3/6] 跳过本地构建 (--skip-build)');
   }
@@ -102,7 +102,7 @@ async function main() {
       '-ExecutionPolicy',
       'Bypass',
       '-File',
-      'scripts/update-desktop-shortcut.ps1'
+      'scripts/ops/update-desktop-shortcut.ps1'
     ]);
   } catch (err) {
     console.warn('⚠️ 桌面快捷方式更新警告:', err.message);

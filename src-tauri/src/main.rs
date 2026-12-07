@@ -17,13 +17,12 @@
 //!     - Primary entry point: `fn main()`
 //!     - IPC command registration: `tauri::generate_handler![...]`
 
-#![allow(dead_code)]
-#![allow(unused_imports)]
 #![cfg_attr(all(not(debug_assertions), feature = "desktop"), windows_subsystem = "windows")]
 
 use google_account_manager_core::{
     get_current_totp, init_logger, log_debug, log_error, log_info, log_warn,
-    server::{clear_pending_oauth_url, get_pending_oauth_url, set_pending_oauth_url},
+    server::{read_runtime_gateway_info, set_pending_oauth_url},
+    shim::is_agy_oauth,
     GoogleAccount, VaultManager,
 };
 use std::env;
@@ -32,23 +31,17 @@ use std::sync::{Arc, Mutex};
 #[cfg(feature = "desktop")]
 use google_account_manager_core::commands::*;
 
-pub fn is_agy_oauth(url: &str) -> bool {
-    let lower = url.to_lowercase();
-    lower.contains("accounts.google.com/o/oauth2") &&
-    (lower.contains("redirect_uri=http%3a%2f%2f127.0.0.1") ||
-     lower.contains("redirect_uri=http://127.0.0.1") ||
-     lower.contains("redirect_uri=http%3a%2f%2flocalhost") ||
-     lower.contains("redirect_uri=http://localhost") ||
-     lower.contains("redirect_uri=http%3a%2f%2f%5b%3a%3a1%5d") ||
-     lower.contains("redirect_uri=http://[::1]") ||
-     lower.contains("oauth2callback"))
-}
-
 fn post_local_http(port: u16, path: &str, body: &str) -> Result<String, String> {
     use std::io::{Read, Write};
     use std::net::{SocketAddr, TcpStream};
     use std::time::Duration;
-    let addr: SocketAddr = format!("127.0.0.1:{port}")
+
+    let (target_port, bearer_token) = match read_runtime_gateway_info() {
+        Some(info) if info.port > 0 => (info.port, Some(info.token)),
+        _ => (port, None),
+    };
+
+    let addr: SocketAddr = format!("127.0.0.1:{target_port}")
         .parse()
         .map_err(|e| format!("Invalid addr: {e}"))?;
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(500))
@@ -56,8 +49,12 @@ fn post_local_http(port: u16, path: &str, body: &str) -> Result<String, String> 
     let _ = stream.set_read_timeout(Some(Duration::from_millis(1500)));
     let _ = stream.set_write_timeout(Some(Duration::from_millis(1500)));
     let body_len = body.len();
+    let auth_line = match bearer_token {
+        Some(tok) if !tok.is_empty() => format!("Authorization: Bearer {tok}\r\n"),
+        _ => String::new(),
+    };
     let req = format!(
-        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {body_len}\r\nConnection: close\r\n\r\n{body}"
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{target_port}\r\nContent-Type: application/json\r\n{auth_line}Content-Length: {body_len}\r\nConnection: close\r\n\r\n{body}"
     );
     stream.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
     let mut buf = Vec::new();
@@ -231,8 +228,15 @@ fn run_shim(args: &[String]) {
         } else {
             log_info!("[SHIM] 账号管理器当前未处于运行状态 ({:?})，正在级联唤醒主程序...", client_res.err());
             if let Ok(exe) = std::env::current_exe() {
-                let exe_str = exe.to_string_lossy().to_lowercase();
-                if !exe_str.contains("target\\debug\\deps") && !exe_str.contains("target/debug/deps") {
+                #[cfg(any(test, debug_assertions))]
+                let is_test_runner = {
+                    let exe_str = exe.to_string_lossy().to_lowercase();
+                    exe_str.contains("target\\debug\\deps") || exe_str.contains("target/debug/deps")
+                };
+                #[cfg(not(any(test, debug_assertions)))]
+                let is_test_runner = false;
+
+                if !is_test_runner {
                     log_info!("[SHIM] 唤起主程序: {} --oauth-url", exe.display());
                     let _ = std::process::Command::new(exe)
                         .arg("--oauth-url")
@@ -247,6 +251,7 @@ fn run_shim(args: &[String]) {
     }
 }
 
+#[cfg(feature = "desktop")]
 fn start_agy_process_watcher() {
     std::thread::spawn(|| {
         log_info!("[WATCHER] Agy Studio 进程状态监控看门狗线程已就绪");
@@ -517,7 +522,11 @@ fn main() {
 
     init_logger(None);
     let args: Vec<String> = env::args().collect();
-    log_info!("[MAIN] 程序启动，命令行参数: {:?}", args);
+    let safe_args_summary: Vec<String> = args
+        .iter()
+        .map(|a| google_account_manager_core::logger::sanitize_sensitive_data(a))
+        .collect();
+    log_info!("[MAIN] 程序启动，命令行参数: {:?}", safe_args_summary);
 
     if args.len() > 1 && matches!(args[1].as_str(), "--version" | "-v" | "version") {
         let ver = google_account_manager_core::version::get_formatted_version();
@@ -563,7 +572,10 @@ fn main() {
     }
 
     if args.len() > 2 && args[1] == "--oauth-url" {
-        log_info!("[MAIN] 携带 OAuth 认证参数启动 GUI: {}", args[2]);
+        log_info!(
+            "[MAIN] 携带 OAuth 认证参数启动 GUI: {}",
+            google_account_manager_core::logger::sanitize_sensitive_data(&args[2])
+        );
         set_pending_oauth_url(args[2].clone());
     }
 
@@ -574,9 +586,12 @@ fn main() {
 
     #[cfg(feature = "desktop")]
     {
-        // 1. 启动前安全自愈：检测此前是否遭遇异常断电或强杀，清理残留接管标记
+        // 1. 启动前安全自愈：检测此前是否遭遇异常断电或强杀，清理残留接管标记与非活跃沙箱扩展明文凭据
         #[cfg(target_os = "windows")]
         let _ = google_account_manager_core::shim::check_and_recover_stale_hijack();
+        let _ = google_account_manager_core::browser::scrub_inactive_profile_credentials(
+            &google_account_manager_core::paths::get_app_home_dir(),
+        );
 
         // 2. 单实例互斥体检测：防止多开导致 WebView2 目录冲突与闪退 (0x800700AA)
         #[cfg(target_os = "windows")]
@@ -695,6 +710,10 @@ fn main() {
                     tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed => {
                         // 保存当前调整过的视图状态（尺寸、位置、是否最大化）
                         google_account_manager_core::window_state::save_current_window_state(window);
+                        let _ = google_account_manager_core::browser::scrub_inactive_profile_credentials(
+                            &google_account_manager_core::paths::get_app_home_dir(),
+                        );
+                        google_account_manager_core::server::cleanup_runtime_gateway_file();
 
                         #[cfg(target_os = "windows")]
                         {
@@ -721,6 +740,8 @@ fn main() {
                 create_vault,
                 unlock_vault,
                 lock_vault,
+                change_vault_password,
+                get_http_bridge_info,
                 list_accounts,
                 create_account,
                 update_account,
@@ -752,6 +773,7 @@ fn main() {
                 clear_logs,
                 open_logs_dir,
                 get_log_stats,
+                maintain_logs,
                 export_diagnostic_report,
                 export_diagnostic_file,
                 get_crash_log,
@@ -759,6 +781,8 @@ fn main() {
                 get_log_level,
                 set_log_level,
                 get_app_version_info,
+                get_agent_diagnostics,
+                get_recent_events,
             ])
             .build(tauri::generate_context!());
 
@@ -767,16 +791,18 @@ fn main() {
                 app.run(|_app_handle, event| {
                     if let tauri::RunEvent::Exit = event {
                         log_info!("[INFO] Tauri RunEvent::Exit 触发，执行最终默认浏览器安全还原...");
+                        google_account_manager_core::server::cleanup_runtime_gateway_file();
                         let _ = google_account_manager_core::shim::restore_default_browser();
                     }
                 });
                 log_info!("[INFO] 桌面窗口正常退出，执行清理...");
+                google_account_manager_core::server::cleanup_runtime_gateway_file();
                 let _ = google_account_manager_core::shim::restore_default_browser();
             }
             Err(e) => {
                 let err_msg = format!("桌面程序启动遇到异常:\n{e}\n\n若提示资源在使用中，请检查任务管理器中是否有残留的 WebView2 或 GoogleAccountManager 进程。");
-                log_error!("[ERROR] {}", err_msg);
-                let _ = std::fs::write("crash.log", &err_msg);
+                log_error!("[MAIN] {}", err_msg);
+                let _ = std::fs::write(google_account_manager_core::paths::get_crash_log_path(), &err_msg);
                 let _ = google_account_manager_core::shim::restore_default_browser();
                 #[cfg(target_os = "windows")]
                 show_message_dialog("Google 账号管理保险箱 - 启动失败", &err_msg, true);

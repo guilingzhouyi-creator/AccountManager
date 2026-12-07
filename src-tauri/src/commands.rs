@@ -94,7 +94,24 @@ pub fn unlock_vault(
 pub fn lock_vault(state: State<'_, AppState>) -> Result<VaultStatus, String> {
     let mut mgr = state.lock().map_err(|e| e.to_string())?;
     mgr.lock_vault();
+    crate::browser::scrub_inactive_profile_credentials(&crate::paths::get_app_home_dir());
     Ok(mgr.get_status())
+}
+
+#[tauri::command]
+pub fn change_vault_password(
+    state: State<'_, AppState>,
+    current_password: String,
+    new_password: String,
+) -> Result<(), String> {
+    let mut mgr = state.lock().map_err(|e| e.to_string())?;
+    mgr.change_master_password(&current_password, &new_password)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_http_bridge_info() -> Result<crate::server::RuntimeGatewayInfo, String> {
+    Ok(crate::server::get_runtime_gateway_info())
 }
 
 #[tauri::command]
@@ -229,12 +246,18 @@ pub fn launch_browser(
     account: GoogleAccount,
     data_dir: Option<String>,
     target_url: Option<String>,
+    sync_host_passwords: Option<bool>,
 ) -> Result<crate::browser::LaunchResult, String> {
     let dir = match data_dir {
         Some(d) if !d.trim().is_empty() => PathBuf::from(d),
         _ => crate::paths::get_app_home_dir(),
     };
-    crate::browser::launch_account_browser_with_url(&account, &dir, target_url.as_deref())
+    crate::browser::launch_account_browser_with_options(
+        &account,
+        &dir,
+        target_url.as_deref(),
+        sync_host_passwords.unwrap_or(true),
+    )
 }
 
 #[tauri::command]
@@ -350,15 +373,13 @@ pub fn open_logs_dir() -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn get_log_stats() -> Result<serde_json::Value, String> {
-    let path = crate::logger::default_log_path();
-    let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-    Ok(serde_json::json!({
-        "path": path.to_string_lossy(),
-        "size_bytes": size,
-        "size_mb": format!("{:.2} MB", size as f64 / (1024.0 * 1024.0)),
-        "exists": path.exists()
-    }))
+pub fn get_log_stats() -> Result<crate::logger::LogStatsSnapshot, String> {
+    Ok(crate::logger::get_log_stats_snapshot())
+}
+
+#[tauri::command]
+pub fn maintain_logs() -> Result<crate::logger::LogMaintenanceReport, String> {
+    crate::logger::run_log_maintenance()
 }
 
 #[tauri::command]
@@ -397,5 +418,15 @@ pub fn set_log_level(level: String) -> Result<(), String> {
 #[tauri::command]
 pub fn get_app_version_info() -> Result<crate::version::AppVersionInfo, String> {
     Ok(crate::version::get_version_info())
+}
+
+#[tauri::command]
+pub fn get_agent_diagnostics() -> Result<crate::logger::AgentDiagnosticReport, String> {
+    Ok(crate::logger::generate_agent_diagnostic_json())
+}
+
+#[tauri::command]
+pub fn get_recent_events(max_events: Option<usize>) -> Result<Vec<crate::logger::LogEventRecord>, String> {
+    Ok(crate::logger::read_recent_events(max_events.unwrap_or(200)))
 }
 

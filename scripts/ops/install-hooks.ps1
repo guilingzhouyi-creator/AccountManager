@@ -1,9 +1,9 @@
-# ==============================================================================
+﻿# ==============================================================================
 # Script: scripts/install-hooks.ps1
 # Role: One-click installer for git hooks in google-account-manager
 # ==============================================================================
 
-$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 Set-Location $repoRoot
 
 git config core.hooksPath .githooks

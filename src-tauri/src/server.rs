@@ -16,16 +16,187 @@
 //!     - Start server: `start_background_server()`
 //!     - OAuth state: `set_pending_oauth_url()`, `get_pending_oauth_url()`
 
+use std::cell::RefCell;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
+use serde::{Deserialize, Serialize};
 
 use crate::models::GoogleAccount;
 use crate::totp::get_current_totp;
 use crate::vault::VaultManager;
 use crate::{log_debug, log_error, log_info, log_warn};
+
+const MAX_HTTP_HEADER_BYTES: usize = 64 * 1024;
+const MAX_HTTP_BODY_BYTES: usize = 16 * 1024 * 1024;
+const MAX_CONCURRENT_HTTP_CONNS: usize = 64;
+
+static ACTIVE_HTTP_CONNS: AtomicUsize = AtomicUsize::new(0);
+static ACTIVE_GATEWAY_PORT: AtomicU16 = AtomicU16::new(28888);
+static GATEWAY_SESSION_TOKEN: OnceLock<String> = OnceLock::new();
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RuntimeGatewayInfo {
+    pub port: u16,
+    pub token: String,
+    pub pid: u32,
+}
+
+fn generate_gateway_token_hex() -> String {
+    let mut raw = [0u8; 32];
+    if crate::crypto::fill_random_bytes(&mut raw).is_err() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        for (i, b) in raw.iter_mut().enumerate() {
+            *b = ((nanos >> ((i % 16) * 8)) as u8) ^ (std::process::id() as u8) ^ (i as u8);
+        }
+    }
+    let mut hex = String::with_capacity(64);
+    for b in raw {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{b:02x}");
+    }
+    hex
+}
+
+pub fn get_or_init_gateway_token() -> &'static str {
+    GATEWAY_SESSION_TOKEN
+        .get_or_init(generate_gateway_token_hex)
+        .as_str()
+}
+
+pub fn get_runtime_gateway_info() -> RuntimeGatewayInfo {
+    RuntimeGatewayInfo {
+        port: ACTIVE_GATEWAY_PORT.load(Ordering::Acquire),
+        token: get_or_init_gateway_token().to_string(),
+        pid: std::process::id(),
+    }
+}
+
+pub fn read_runtime_gateway_info() -> Option<RuntimeGatewayInfo> {
+    let path = crate::paths::get_runtime_gateway_path();
+    let raw = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str::<RuntimeGatewayInfo>(&raw).ok()
+}
+
+pub fn cleanup_runtime_gateway_file() {
+    let path = crate::paths::get_runtime_gateway_path();
+    if let Some(info) = read_runtime_gateway_info() {
+        if info.pid == std::process::id() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+fn constant_time_str_eq(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    let max_len = ab.len().max(bb.len());
+    let mut diff: u8 = (ab.len() != bb.len()) as u8;
+    for i in 0..max_len {
+        let x = ab.get(i).copied().unwrap_or(0);
+        let y = bb.get(i).copied().unwrap_or(0);
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+pub fn is_bearer_token_valid(auth_header: Option<&str>, expected_token: &str) -> bool {
+    let Some(hdr) = auth_header else {
+        return false;
+    };
+    let trimmed = hdr.trim();
+    if trimmed.len() <= 7 || !trimmed[..7].eq_ignore_ascii_case("bearer ") {
+        return false;
+    }
+    let supplied = trimmed[7..].trim();
+    !supplied.is_empty() && constant_time_str_eq(supplied, expected_token)
+}
+
+thread_local! {
+    static CURRENT_TRUSTED_ORIGIN: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+struct ScopedOriginGuard;
+
+impl ScopedOriginGuard {
+    fn set(origin: Option<String>) -> Self {
+        CURRENT_TRUSTED_ORIGIN.with(|slot| *slot.borrow_mut() = origin);
+        Self
+    }
+}
+
+impl Drop for ScopedOriginGuard {
+    fn drop(&mut self) {
+        CURRENT_TRUSTED_ORIGIN.with(|slot| *slot.borrow_mut() = None);
+    }
+}
+
+struct ActiveConnGuard;
+
+impl Drop for ActiveConnGuard {
+    fn drop(&mut self) {
+        ACTIVE_HTTP_CONNS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// 严格校验 Origin 是否来自受信任的本地桌面容器或本机回环页，阻断任意外部网站跨域拖库
+pub fn is_trusted_origin(origin: &str) -> bool {
+    let trimmed = origin.trim();
+    if trimmed.eq_ignore_ascii_case("tauri://localhost")
+        || trimmed.eq_ignore_ascii_case("https://tauri.localhost")
+        || trimmed.eq_ignore_ascii_case("http://tauri.localhost")
+    {
+        return true;
+    }
+
+    let rest = if let Some(r) = trimmed.strip_prefix("http://") {
+        r
+    } else if let Some(r) = trimmed.strip_prefix("https://") {
+        r
+    } else {
+        return false;
+    };
+
+    if rest.contains('/') || rest.contains('@') || rest.contains('?') || rest.contains('#') {
+        return false;
+    }
+
+    if let Some(after_bracket) = rest.strip_prefix("[::1]") {
+        return after_bracket.is_empty()
+            || after_bracket
+                .strip_prefix(':')
+                .map_or(false, |p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()));
+    }
+
+    let host = if let Some((h, port)) = rest.split_once(':') {
+        if port.is_empty() || !port.chars().all(|c| c.is_ascii_digit()) {
+            return false;
+        }
+        h
+    } else {
+        rest
+    };
+
+    host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1"
+}
+
+fn cors_headers_for_current_request() -> String {
+    CURRENT_TRUSTED_ORIGIN.with(|slot| {
+        if let Some(ref origin) = *slot.borrow() {
+            format!(
+                "Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS, PUT, DELETE\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\n"
+            )
+        } else {
+            String::new()
+        }
+    })
+}
 
 pub type SharedVault = Arc<Mutex<VaultManager>>;
 
@@ -93,19 +264,57 @@ pub fn get_default_vault_file_path() -> PathBuf {
 }
 
 pub fn start_http_server(vault: SharedVault, port: u16, static_dir: Option<PathBuf>) -> Result<(), String> {
-    let addr = format!("127.0.0.1:{port}");
-    let listener = TcpListener::bind(&addr).map_err(|e| format!("Failed to bind {addr}: {e}"))?;
+    let mut candidate_ports = vec![port];
+    if port == 28888 {
+        for p in 28889..=28898 {
+            candidate_ports.push(p);
+        }
+    }
 
-    println!(">>> 本地持久化后端服务已启动: http://{addr}");
+    let mut bound_listener: Option<(TcpListener, u16)> = None;
+    let mut last_err = String::new();
+    for p in candidate_ports {
+        let addr = format!("127.0.0.1:{p}");
+        match TcpListener::bind(&addr) {
+            Ok(l) => {
+                bound_listener = Some((l, p));
+                break;
+            }
+            Err(e) => {
+                last_err = format!("Failed to bind {addr}: {e}");
+            }
+        }
+    }
+
+    let (listener, actual_port) = bound_listener.ok_or(last_err)?;
+    ACTIVE_GATEWAY_PORT.store(actual_port, Ordering::Release);
+    let token = get_or_init_gateway_token().to_string();
+    let gw_info = RuntimeGatewayInfo {
+        port: actual_port,
+        token,
+        pid: std::process::id(),
+    };
+    if let Ok(json_str) = serde_json::to_string(&gw_info) {
+        let _ = std::fs::write(crate::paths::get_runtime_gateway_path(), json_str);
+    }
+
+    println!(">>> 本地持久化后端服务已启动: http://127.0.0.1:{actual_port}");
 
     let dist_dir = static_dir.or_else(find_dist_dir);
 
     thread::spawn(move || {
         for stream in listener.incoming() {
-            if let Ok(stream) = stream {
+            if let Ok(mut stream) = stream {
+                let prev = ACTIVE_HTTP_CONNS.fetch_add(1, Ordering::AcqRel);
+                if prev >= MAX_CONCURRENT_HTTP_CONNS {
+                    ACTIVE_HTTP_CONNS.fetch_sub(1, Ordering::AcqRel);
+                    send_error_response(&mut stream, 503, "Too many concurrent local connections");
+                    continue;
+                }
                 let v = Arc::clone(&vault);
                 let d = dist_dir.clone();
                 thread::spawn(move || {
+                    let _conn_guard = ActiveConnGuard;
                     handle_client(stream, v, d.as_deref());
                 });
             }
@@ -121,7 +330,6 @@ fn find_dist_dir() -> Option<PathBuf> {
         PathBuf::from("google-account-manager/dist"),
         PathBuf::from("../dist"),
         PathBuf::from("../../dist"),
-        PathBuf::from(r"c:\CODE_game-development\google-account-manager\dist"),
     ];
 
     if let Ok(exe_path) = std::env::current_exe() {
@@ -145,13 +353,33 @@ fn handle_client(mut stream: TcpStream, vault: SharedVault, dist_dir: Option<&Pa
     let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(5)));
 
-    let mut buf = [0u8; 8192];
-    let n = match stream.read(&mut buf) {
-        Ok(n) if n > 0 => n,
-        _ => return,
+    let mut raw_buf = Vec::with_capacity(4096);
+    let mut chunk = [0u8; 4096];
+    let mut header_end: Option<usize> = None;
+
+    loop {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                raw_buf.extend_from_slice(&chunk[..n]);
+                if let Some(pos) = raw_buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                    header_end = Some(pos);
+                    break;
+                }
+                if raw_buf.len() >= MAX_HTTP_HEADER_BYTES {
+                    send_error_response(&mut stream, 431, "Request headers too large");
+                    return;
+                }
+            }
+            Err(_) => return,
+        }
+    }
+
+    let Some(hdr_end) = header_end else {
+        return;
     };
 
-    let req_header = String::from_utf8_lossy(&buf[..n]);
+    let req_header = String::from_utf8_lossy(&raw_buf[..hdr_end]);
     let mut lines = req_header.lines();
     let first_line = match lines.next() {
         Some(l) => l,
@@ -161,41 +389,77 @@ fn handle_client(mut stream: TcpStream, vault: SharedVault, dist_dir: Option<&Pa
     let mut parts = first_line.split_whitespace();
     let method = parts.next().unwrap_or("GET");
     let full_path = parts.next().unwrap_or("/");
-
     let url_path = full_path.split('?').next().unwrap_or("/");
 
-    // Handle OPTIONS preflight for CORS
+    let mut content_len: usize = 0;
+    let mut origin_header: Option<String> = None;
+    let mut auth_header: Option<String> = None;
+    for line in lines {
+        if let Some((name, val)) = line.split_once(':') {
+            let trimmed_name = name.trim();
+            if trimmed_name.eq_ignore_ascii_case("content-length") {
+                content_len = val.trim().parse::<usize>().unwrap_or(0);
+            } else if trimmed_name.eq_ignore_ascii_case("origin") {
+                let o = val.trim();
+                if !o.is_empty() {
+                    origin_header = Some(o.to_string());
+                }
+            } else if trimmed_name.eq_ignore_ascii_case("authorization") {
+                let a = val.trim();
+                if !a.is_empty() {
+                    auth_header = Some(a.to_string());
+                }
+            }
+        }
+    }
+
+    if let Some(ref origin) = origin_header {
+        if !is_trusted_origin(origin) {
+            log_warn!("[SERVER] 已拦截来自未授权跨域源的本地接口访问: origin={}, path={}", origin, url_path);
+            send_error_response(&mut stream, 403, "Untrusted cross-origin request rejected");
+            return;
+        }
+    }
+
+    let _origin_guard = ScopedOriginGuard::set(origin_header);
+
+    // Handle OPTIONS preflight for trusted CORS
     if method == "OPTIONS" {
-        let resp = "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS, PUT, DELETE\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nConnection: close\r\n\r\n";
+        let cors = cors_headers_for_current_request();
+        let resp = format!("HTTP/1.1 204 No Content\r\n{cors}Connection: close\r\n\r\n");
         let _ = stream.write_all(resp.as_bytes());
         return;
     }
 
-    // Extract body if POST/PUT
-    let mut body = String::new();
-    if let Some(pos) = req_header.find("\r\n\r\n") {
-        let body_start = pos + 4;
-        let mut content_len = 0;
-        for line in lines {
-            if line.to_lowercase().starts_with("content-length:") {
-                if let Some(val) = line.split(':').nth(1) {
-                    content_len = val.trim().parse::<usize>().unwrap_or(0);
-                }
-            }
+    if url_path.starts_with("/api/") {
+        let expected = get_or_init_gateway_token();
+        if !is_bearer_token_valid(auth_header.as_deref(), expected) {
+            log_warn!("[SERVER] 拦截未携带有效会话 Bearer Token 的本地接口调用: path={}", url_path);
+            send_error_response(&mut stream, 401, "Missing or invalid local gateway authorization token");
+            return;
         }
-
-        let mut body_bytes = buf[body_start..n].to_vec();
-        while body_bytes.len() < content_len {
-            let mut more = [0u8; 4096];
-            match stream.read(&mut more) {
-                Ok(read_bytes) if read_bytes > 0 => {
-                    body_bytes.extend_from_slice(&more[..read_bytes]);
-                }
-                _ => break,
-            }
-        }
-        body = String::from_utf8_lossy(&body_bytes).to_string();
     }
+
+    if content_len > MAX_HTTP_BODY_BYTES {
+        send_error_response(&mut stream, 413, "Payload exceeds 16 MB limit");
+        return;
+    }
+
+    let body_start = hdr_end + 4;
+    let mut body_bytes = raw_buf[body_start..].to_vec();
+    while body_bytes.len() < content_len {
+        let mut more = [0u8; 8192];
+        match stream.read(&mut more) {
+            Ok(read_bytes) if read_bytes > 0 => {
+                let remaining = content_len.saturating_sub(body_bytes.len());
+                let take = read_bytes.min(remaining);
+                body_bytes.extend_from_slice(&more[..take]);
+            }
+            _ => break,
+        }
+    }
+    body_bytes.truncate(content_len);
+    let body = String::from_utf8_lossy(&body_bytes).to_string();
 
     // Route API endpoints
     if url_path.starts_with("/api/") {
@@ -222,6 +486,20 @@ fn json_opt_str<'a>(val: &'a serde_json::Value, keys: &[&str]) -> Option<&'a str
         .filter(|s| !s.is_empty())
 }
 
+fn lock_vault_or_500<'a>(
+    stream: &mut TcpStream,
+    vault: &'a SharedVault,
+) -> Option<std::sync::MutexGuard<'a, VaultManager>> {
+    match vault.lock() {
+        Ok(guard) => Some(guard),
+        Err(e) => {
+            log_error!("[SERVER] Vault 互斥锁处于 poisoned 状态: {e}");
+            send_error_response(stream, 500, "Vault state lock poisoned");
+            None
+        }
+    }
+}
+
 fn handle_api_request(
     stream: &mut TcpStream,
     path: &str,
@@ -231,7 +509,7 @@ fn handle_api_request(
 ) {
     match path {
         "/api/get_vault_status" => {
-            let mgr = vault.lock().expect("mutex poison invariant");
+            let Some(mgr) = lock_vault_or_500(stream, &vault) else { return; };
             send_json_response(stream, 200, &mgr.get_status());
         }
         "/api/get_default_vault_path" => {
@@ -274,7 +552,7 @@ fn handle_api_request(
             let p_str = val.get("path").and_then(|v| v.as_str()).unwrap_or("");
             let pwd = val.get("password").and_then(|v| v.as_str()).unwrap_or("");
             let p = crate::dialog::resolve_vault_path(p_str);
-            let mut mgr = vault.lock().expect("mutex poison invariant");
+            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
             match mgr.create_vault(&p, pwd) {
                 Ok(()) => send_json_response(stream, 200, &mgr.get_status()),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -285,19 +563,38 @@ fn handle_api_request(
             let p_str = val.get("path").and_then(|v| v.as_str()).unwrap_or("");
             let pwd = val.get("password").and_then(|v| v.as_str()).unwrap_or("");
             let p = crate::dialog::resolve_vault_path(p_str);
-            let mut mgr = vault.lock().expect("mutex poison invariant");
+            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
             match mgr.unlock_vault(&p, pwd) {
                 Ok(_) => send_json_response(stream, 200, &mgr.get_status()),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
             }
         }
         "/api/lock_vault" => {
-            let mut mgr = vault.lock().expect("mutex poison invariant");
+            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
             mgr.lock_vault();
+            crate::browser::scrub_inactive_profile_credentials(&crate::paths::get_app_home_dir());
             send_json_response(stream, 200, &mgr.get_status());
         }
+        "/api/change_vault_password" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let current_pwd = val
+                .get("currentPassword")
+                .or_else(|| val.get("current_password"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let new_pwd = val
+                .get("newPassword")
+                .or_else(|| val.get("new_password"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
+            match mgr.change_master_password(current_pwd, new_pwd) {
+                Ok(()) => send_json_response(stream, 200, &serde_json::json!({ "ok": true })),
+                Err(e) => send_error_response(stream, 400, &e.to_string()),
+            }
+        }
         "/api/list_accounts" => {
-            let mgr = vault.lock().expect("mutex poison invariant");
+            let Some(mgr) = lock_vault_or_500(stream, &vault) else { return; };
             match mgr.list_accounts() {
                 Ok(accs) => send_json_response(stream, 200, &accs),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -308,7 +605,7 @@ fn handle_api_request(
             let acc_val = val.get("account").unwrap_or(&val);
             match serde_json::from_value::<GoogleAccount>(acc_val.clone()) {
                 Ok(acc) => {
-                    let mut mgr = vault.lock().expect("mutex poison invariant");
+                    let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
                     match mgr.create_account(acc) {
                         Ok(saved) => send_json_response(stream, 200, &saved),
                         Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -322,7 +619,7 @@ fn handle_api_request(
             let acc_val = val.get("account").unwrap_or(&val);
             match serde_json::from_value::<GoogleAccount>(acc_val.clone()) {
                 Ok(acc) => {
-                    let mut mgr = vault.lock().expect("mutex poison invariant");
+                    let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
                     match mgr.update_account(acc) {
                         Ok(saved) => send_json_response(stream, 200, &saved),
                         Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -334,7 +631,7 @@ fn handle_api_request(
         "/api/delete_account" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let id = val.get("id").and_then(|v| v.as_str()).unwrap_or("");
-            let mut mgr = vault.lock().expect("mutex poison invariant");
+            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
             match mgr.delete_account(id) {
                 Ok(()) => send_json_response(stream, 200, &serde_json::json!({ "ok": true })),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -345,7 +642,7 @@ fn handle_api_request(
             let records_val = val.get("records").unwrap_or(&val);
             match serde_json::from_value::<Vec<GoogleAccount>>(records_val.clone()) {
                 Ok(records) => {
-                    let mut mgr = vault.lock().expect("mutex poison invariant");
+                    let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
                     match mgr.batch_import_accounts(records) {
                         Ok(count) => send_json_response(stream, 200, &count),
                         Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -359,7 +656,7 @@ fn handle_api_request(
             let accounts_val = val.get("accounts").unwrap_or(&val);
             match serde_json::from_value::<Vec<GoogleAccount>>(accounts_val.clone()) {
                 Ok(records) => {
-                    let mut mgr = vault.lock().expect("mutex poison invariant");
+                    let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
                     match mgr.batch_update_accounts(records) {
                         Ok(count) => send_json_response(stream, 200, &count),
                         Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -375,7 +672,7 @@ fn handle_api_request(
                 .and_then(|v| serde_json::from_value(v.clone()).ok())
                 .unwrap_or_default();
             let group = val.get("group").and_then(|v| v.as_str()).unwrap_or("");
-            let mut mgr = vault.lock().expect("mutex poison invariant");
+            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
             match mgr.batch_set_account_group(&ids, group) {
                 Ok(count) => send_json_response(stream, 200, &count),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -391,7 +688,7 @@ fn handle_api_request(
                 .or_else(|| val.get("newGroup"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            let mut mgr = vault.lock().expect("mutex poison invariant");
+            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
             match mgr.rename_account_group(old_group, new_group) {
                 Ok(count) => send_json_response(stream, 200, &count),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -400,7 +697,7 @@ fn handle_api_request(
         "/api/delete_account_group" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let group = val.get("group").and_then(|v| v.as_str()).unwrap_or("");
-            let mut mgr = vault.lock().expect("mutex poison invariant");
+            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
             match mgr.delete_account_group(group) {
                 Ok(count) => send_json_response(stream, 200, &count),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -409,14 +706,14 @@ fn handle_api_request(
         "/api/create_group" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let group = val.get("group").and_then(|v| v.as_str()).unwrap_or("");
-            let mut mgr = vault.lock().expect("mutex poison invariant");
+            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
             match mgr.create_group(group) {
                 Ok(groups) => send_json_response(stream, 200, &groups),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
             }
         }
         "/api/list_groups" => {
-            let mgr = vault.lock().expect("mutex poison invariant");
+            let Some(mgr) = lock_vault_or_500(stream, &vault) else { return; };
             match mgr.list_groups() {
                 Ok(groups) => send_json_response(stream, 200, &groups),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -429,14 +726,14 @@ fn handle_api_request(
                 .or_else(|| val.get("account_type"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            let mgr = vault.lock().expect("mutex poison invariant");
+            let Some(mgr) = lock_vault_or_500(stream, &vault) else { return; };
             match mgr.export_accounts_text(acc_type) {
                 Ok(text) => send_json_response(stream, 200, &text),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
             }
         }
         "/api/export_accounts_json" => {
-            let mgr = vault.lock().expect("mutex poison invariant");
+            let Some(mgr) = lock_vault_or_500(stream, &vault) else { return; };
             match mgr.export_accounts_json() {
                 Ok(text) => send_json_response(stream, 200, &text),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -449,7 +746,7 @@ fn handle_api_request(
                 .or_else(|| val.get("json_content"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            let mut mgr = vault.lock().expect("mutex poison invariant");
+            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
             match mgr.import_accounts_json(text) {
                 Ok(count) => send_json_response(stream, 200, &count),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -468,12 +765,17 @@ fn handle_api_request(
             let acc_val = val.get("account").unwrap_or(&val);
             let data_dir = json_opt_str(&val, &["dataDir", "data_dir"]);
             let target_url = json_opt_str(&val, &["targetUrl", "target_url"]);
+            let sync_host_passwords = val
+                .get("syncHostPasswords")
+                .or_else(|| val.get("sync_host_passwords"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
             match serde_json::from_value::<GoogleAccount>(acc_val.clone()) {
                 Ok(acc) => {
                     let dir = data_dir
                         .map(PathBuf::from)
                         .unwrap_or_else(crate::paths::get_app_home_dir);
-                    match crate::browser::launch_account_browser_with_url(&acc, &dir, target_url) {
+                    match crate::browser::launch_account_browser_with_options(&acc, &dir, target_url, sync_host_passwords) {
                         Ok(res) => send_json_response(stream, 200, &res),
                         Err(e) => send_error_response(stream, 400, &e),
                     }
@@ -578,7 +880,7 @@ fn handle_api_request(
             let p_url = json_opt_str(&val, &["proxyUrl", "proxy_url"]).unwrap_or("");
             let p_node = json_opt_str(&val, &["proxyNode", "proxy_node"]).unwrap_or("");
             let locked = val.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
-            let mut mgr = vault.lock().expect("mutex poison invariant");
+            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
             match mgr.bind_account_proxy_node(id, p_url, p_node, locked) {
                 Ok(acc) => {
                     if !p_node.trim().is_empty() {
@@ -593,7 +895,7 @@ fn handle_api_request(
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let id = json_opt_str(&val, &["accountId", "account_id"]).unwrap_or("");
             let locked = val.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
-            let mut mgr = vault.lock().expect("mutex poison invariant");
+            let Some(mut mgr) = lock_vault_or_500(stream, &vault) else { return; };
             match mgr.set_account_node_lock(id, locked) {
                 Ok(acc) => send_json_response(stream, 200, &acc),
                 Err(e) => send_error_response(stream, 400, &e.to_string()),
@@ -624,15 +926,14 @@ fn handle_api_request(
             }
         }
         "/api/get_log_stats" => {
-            let path = crate::logger::default_log_path();
-            let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-            let size_mb = (size as f64) / (1024.0 * 1024.0);
-            send_json_response(stream, 200, &serde_json::json!({
-                "path": path.to_string_lossy(),
-                "size_bytes": size,
-                "size_mb": format!("{size_mb:.2} MB"),
-                "exists": path.exists()
-            }));
+            let stats = crate::logger::get_log_stats_snapshot();
+            send_json_response(stream, 200, &stats);
+        }
+        "/api/maintain_logs" => {
+            match crate::logger::run_log_maintenance() {
+                Ok(report) => send_json_response(stream, 200, &report),
+                Err(e) => send_error_response(stream, 500, &e),
+            }
         }
         "/api/export_diagnostic_report" => {
             let report = crate::logger::generate_diagnostic_report();
@@ -669,6 +970,21 @@ fn handle_api_request(
             } else {
                 send_error_response(stream, 400, "Missing 'level' field in JSON request");
             }
+        }
+        "/api/get_agent_diagnostics" => {
+            let report = crate::logger::generate_agent_diagnostic_json();
+            send_json_response(stream, 200, &report);
+        }
+        "/api/get_recent_events" => {
+            let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            let max_events = val
+                .get("maxEvents")
+                .or_else(|| val.get("max_events"))
+                .and_then(|v| v.as_u64())
+                .map(|n| n as usize)
+                .unwrap_or(200);
+            let events = crate::logger::read_recent_events(max_events);
+            send_json_response(stream, 200, &events);
         }
         _ => {
             send_error_response(stream, 404, &format!("API endpoint not found: {path}"));
@@ -711,10 +1027,27 @@ fn serve_static_file(stream: &mut TcpStream, path: &str, dist_dir: &Path) {
         _ => "application/octet-stream",
     };
 
-    if let Ok(content) = std::fs::read(&file_path) {
+    if let Ok(mut content) = std::fs::read(&file_path) {
+        let mut extra_headers = String::new();
+        if ext == "html" {
+            let gw = get_runtime_gateway_info();
+            let meta_tags = format!(
+                "<meta name=\"gam-gateway-port\" content=\"{}\"><meta name=\"gam-gateway-token\" content=\"{}\">",
+                gw.port, gw.token
+            );
+            let html = String::from_utf8_lossy(&content);
+            let patched = if let Some(idx) = html.find("</head>") {
+                format!("{}{meta_tags}{}", &html[..idx], &html[idx..])
+            } else {
+                format!("{meta_tags}{html}")
+            };
+            content = patched.into_bytes();
+            extra_headers.push_str("X-Frame-Options: DENY\r\nCache-Control: no-store\r\n");
+        }
         let content_len = content.len();
+        let cors = cors_headers_for_current_request();
         let header = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {content_len}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
+            "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {content_len}\r\n{extra_headers}{cors}Connection: close\r\n\r\n"
         );
         let _ = stream.write_all(header.as_bytes());
         let _ = stream.write_all(&content);
@@ -732,8 +1065,9 @@ fn send_json_response<T: serde::Serialize>(stream: &mut TcpStream, status: u16, 
         _ => "Status",
     };
     let body_len = json_bytes.len();
+    let cors = cors_headers_for_current_request();
     let header = format!(
-        "HTTP/1.1 {status} {status_text}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {body_len}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS, PUT, DELETE\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nConnection: close\r\n\r\n"
+        "HTTP/1.1 {status} {status_text}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {body_len}\r\n{cors}Connection: close\r\n\r\n"
     );
     let _ = stream.write_all(header.as_bytes());
     let _ = stream.write_all(&json_bytes);
@@ -743,8 +1077,9 @@ fn send_error_response(stream: &mut TcpStream, status: u16, message: &str) {
     let err_json = serde_json::json!({ "error": message });
     let json_bytes = serde_json::to_vec(&err_json).unwrap_or_else(|_| b"{}".to_vec());
     let body_len = json_bytes.len();
+    let cors = cors_headers_for_current_request();
     let header = format!(
-        "HTTP/1.1 {status} Error\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {body_len}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS, PUT, DELETE\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nConnection: close\r\n\r\n"
+        "HTTP/1.1 {status} Error\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {body_len}\r\n{cors}Connection: close\r\n\r\n"
     );
     let _ = stream.write_all(header.as_bytes());
     let _ = stream.write_all(&json_bytes);
@@ -759,6 +1094,85 @@ mod tests {
         let p = get_default_vault_file_path();
         assert!(p.to_string_lossy().contains(".google_account_manager"));
         assert!(p.to_string_lossy().ends_with("accounts.vault"));
+    }
+
+    #[test]
+    fn test_is_trusted_origin_blocks_external_and_allows_loopback() {
+        assert!(is_trusted_origin("tauri://localhost"));
+        assert!(is_trusted_origin("https://tauri.localhost"));
+        assert!(is_trusted_origin("http://tauri.localhost"));
+        assert!(is_trusted_origin("http://127.0.0.1:28888"));
+        assert!(is_trusted_origin("http://localhost:5173"));
+        assert!(is_trusted_origin("http://[::1]:28888"));
+
+        assert!(!is_trusted_origin("https://evil.com"));
+        assert!(!is_trusted_origin("http://127.0.0.1.evil.com"));
+        assert!(!is_trusted_origin("http://localhost.attacker.org"));
+        assert!(!is_trusted_origin("http://127.0.0.1:80@evil.com"));
+        assert!(!is_trusted_origin("null"));
+    }
+
+    #[test]
+    fn test_is_bearer_token_valid_constant_time() {
+        let token = "abcdef0123456789";
+        assert!(is_bearer_token_valid(Some("Bearer abcdef0123456789"), token));
+        assert!(is_bearer_token_valid(Some("bearer   abcdef0123456789  "), token));
+        assert!(!is_bearer_token_valid(None, token));
+        assert!(!is_bearer_token_valid(Some("Basic abcdef0123456789"), token));
+        assert!(!is_bearer_token_valid(Some("Bearer wrong"), token));
+        assert!(!is_bearer_token_valid(Some("Bearer "), token));
+    }
+
+    #[test]
+    fn test_http_gateway_auth_cors_and_large_body_e2e() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let vault = Arc::new(Mutex::new(VaultManager::new()));
+        let expected_token = get_or_init_gateway_token().to_string();
+
+        let send_raw = |raw_req: String| -> String {
+            let mut client = TcpStream::connect(addr).unwrap();
+            client.write_all(raw_req.as_bytes()).unwrap();
+            let mut out = Vec::new();
+            let _ = client.read_to_end(&mut out);
+            String::from_utf8_lossy(&out).to_string()
+        };
+
+        // Spawn a 3-request server loop
+        let v_srv = Arc::clone(&vault);
+        let srv_handle = thread::spawn(move || {
+            for _ in 0..3 {
+                if let Ok((stream, _)) = listener.accept() {
+                    handle_client(stream, Arc::clone(&v_srv), None);
+                }
+            }
+        });
+
+        // 1. External origin -> 403 Forbidden (no CORS wildcard)
+        let resp_403 = send_raw(
+            "POST /api/get_vault_status HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: https://evil.com\r\nContent-Length: 2\r\n\r\n{}".to_string(),
+        );
+        assert!(resp_403.starts_with("HTTP/1.1 403"));
+        assert!(!resp_403.contains("Access-Control-Allow-Origin: *"));
+
+        // 2. Trusted origin without Bearer token -> 401 Unauthorized
+        let resp_401 = send_raw(
+            "POST /api/get_vault_status HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://localhost:5173\r\nContent-Length: 2\r\n\r\n{}".to_string(),
+        );
+        assert!(resp_401.starts_with("HTTP/1.1 401"));
+
+        // 3. Trusted origin + valid Bearer + >8KB JSON payload -> 200 OK
+        let large_pad = "x".repeat(12 * 1024);
+        let large_body = format!("{{\"note\":\"{large_pad}\"}}");
+        let resp_200 = send_raw(format!(
+            "POST /api/get_vault_status HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://localhost:5173\r\nAuthorization: Bearer {expected_token}\r\nContent-Length: {}\r\n\r\n{large_body}",
+            large_body.len()
+        ));
+        assert!(resp_200.starts_with("HTTP/1.1 200 OK"));
+        assert!(resp_200.contains("Access-Control-Allow-Origin: http://localhost:5173"));
+        assert!(resp_200.contains("\"is_unlocked\":false"));
+
+        let _ = srv_handle.join();
     }
 }
 

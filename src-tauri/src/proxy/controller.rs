@@ -711,7 +711,7 @@ pub fn execute_switch_clash_node_auto(node: &str) -> Result<(), String> {
     }
 
     let cached_channel = {
-        let lock = ACTIVE_CONTROLLER.lock().expect("mutex poison invariant");
+        let lock = ACTIVE_CONTROLLER.lock().unwrap_or_else(|e| e.into_inner());
         lock.clone()
     };
 
@@ -732,7 +732,7 @@ pub fn execute_switch_clash_node_auto(node: &str) -> Result<(), String> {
     }
 
     let fresh_channel = {
-        let lock = ACTIVE_CONTROLLER.lock().expect("mutex poison invariant");
+        let lock = ACTIVE_CONTROLLER.lock().unwrap_or_else(|e| e.into_inner());
         lock.clone()
     };
     if let Some(channel) = fresh_channel {

@@ -28,9 +28,9 @@ use std::process::Command;
 
 // 内嵌通用免安装发行核心程序与官方运行时动态库 (零本机硬编码、纯通用泛化发行)
 #[cfg(target_os = "windows")]
-const CORE_EXE: &[u8] = include_bytes!("../../target/release/GoogleAccountManager-w.exe");
+const CORE_EXE: &[u8] = include_bytes!(env!("GAM_CORE_EXE_PATH"));
 #[cfg(target_os = "windows")]
-const WEBVIEW2_LOADER: &[u8] = include_bytes!("../../target/release/WebView2Loader.dll");
+const WEBVIEW2_LOADER: &[u8] = include_bytes!(env!("GAM_WEBVIEW2_LOADER_PATH"));
 
 #[cfg(not(target_os = "windows"))]
 #[allow(dead_code)]
@@ -39,28 +39,41 @@ const CORE_EXE: &[u8] = &[];
 #[allow(dead_code)]
 const WEBVIEW2_LOADER: &[u8] = &[];
 
-/// 计算内嵌核心程序的版本指纹 (结合版本号与二进制内容多采样哈希，自启计算耗时 <0.1ms)
+/// 计算内嵌核心载荷的版本指纹 (结合版本号与压缩内容多采样哈希，自启计算耗时 <0.1ms)
 #[allow(dead_code)]
-fn compute_fingerprint(bytes: &[u8], version_str: &str) -> String {
+fn compute_fingerprint(core_bytes: &[u8], dll_bytes: &[u8], version_str: &str) -> String {
     let mut hash: u64 = 0xcbf29ce484222325;
     for &b in version_str.as_bytes() {
         hash ^= b as u64;
         hash = hash.wrapping_mul(0x100000001b3);
     }
-    hash ^= bytes.len() as u64;
-    hash = hash.wrapping_mul(0x100000001b3);
-
-    let len = bytes.len();
-    if len > 0 {
-        let step = (len / 1024).max(1);
-        let mut i = 0;
-        while i < len {
-            hash ^= bytes[i] as u64;
-            hash = hash.wrapping_mul(0x100000001b3);
-            i += step;
+    for bytes in [core_bytes, dll_bytes] {
+        hash ^= bytes.len() as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+        let len = bytes.len();
+        if len > 0 {
+            let step = (len / 1024).max(1);
+            let mut i = 0;
+            while i < len {
+                hash ^= bytes[i] as u64;
+                hash = hash.wrapping_mul(0x100000001b3);
+                i += step;
+            }
         }
     }
     format!("{version_str}-{hash:016x}")
+}
+
+#[cfg(target_os = "windows")]
+fn decompress_zlib_to_file(compressed: &[u8], dest: &std::path::Path) {
+    let mut decoder = flate2::read::ZlibDecoder::new(compressed);
+    let mut out = Vec::new();
+    if std::io::Read::read_to_end(&mut decoder, &mut out).is_ok() && !out.is_empty() {
+        let _ = fs::write(dest, out);
+    } else {
+        // Fallback if uncompressed test stub is ever embedded directly
+        let _ = fs::write(dest, compressed);
+    }
 }
 
 fn main() {
@@ -94,28 +107,25 @@ fn main() {
         let target_exe = run_dir.join("GoogleAccountManager-w_core.exe");
         let stamp_file = run_dir.join(".version_fingerprint");
 
-        // 1. WebView2 运行时加载器动态库校验与写入
-        let dll_matches = target_dll.exists()
-            && fs::metadata(&target_dll).map(|m| m.len()).unwrap_or(0) == WEBVIEW2_LOADER.len() as u64;
-        if !dll_matches {
-            let _ = fs::write(&target_dll, WEBVIEW2_LOADER);
-        }
-
-        // 2. 基于版本内核指纹的比对校验：杜绝文件大小偶然相同导致的旧版本缓存滞后
+        // 基于版本内核指纹的比对校验：仅当版本/载荷指纹变化或目标文件缺失时流式解压写入
         let current_fingerprint = compute_fingerprint(
             CORE_EXE,
+            WEBVIEW2_LOADER,
             &google_account_manager_core::version::get_formatted_version(),
         );
 
+        let target_exe_ready = target_exe.exists() && fs::metadata(&target_exe).map(|m| m.len() > 0).unwrap_or(false);
+        let target_dll_ready = target_dll.exists() && fs::metadata(&target_dll).map(|m| m.len() > 0).unwrap_or(false);
         let fingerprint_matches = stamp_file.exists()
             && fs::read_to_string(&stamp_file)
                 .map(|s| s.trim() == current_fingerprint)
                 .unwrap_or(false)
-            && target_exe.exists()
-            && fs::metadata(&target_exe).map(|m| m.len()).unwrap_or(0) == CORE_EXE.len() as u64;
+            && target_exe_ready
+            && target_dll_ready;
 
         if !fingerprint_matches {
-            let _ = fs::write(&target_exe, CORE_EXE);
+            decompress_zlib_to_file(WEBVIEW2_LOADER, &target_dll);
+            decompress_zlib_to_file(CORE_EXE, &target_exe);
             let _ = fs::write(&stamp_file, &current_fingerprint);
         }
 

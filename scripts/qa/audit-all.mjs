@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const ROOT_DIR = path.resolve(__dirname, '..');
+const ROOT_DIR = path.resolve(__dirname, '..', '..');
 
 const isWindows = process.platform === 'win32';
 
@@ -86,7 +86,7 @@ async function main() {
   // 4. 版本追踪与产物碰撞检测
   console.log('\n▶ [4/5] 版本号追踪与发布台账核验 (version-tracker)...');
   const t4 = Date.now();
-  const ok4 = execute('node', ['scripts/version-tracker.mjs', 'check']);
+  const ok4 = execute('node', ['scripts/build/version-tracker.mjs', 'check']);
   recordStep('版本号追踪与发布台账核验', ok4, Date.now() - t4);
 
   // 5. 平台切片编译校验
@@ -94,7 +94,7 @@ async function main() {
   if (!fast) {
     console.log('\n▶ [5/5] 平台切片隔离构建核验 (slice-platform)...');
     const t5 = Date.now();
-    ok5 = execute('node', ['scripts/slice-platform.mjs', '--all']);
+    ok5 = execute('node', ['scripts/build/slice-platform.mjs', '--all']);
     recordStep('平台切片隔离构建核验', ok5, Date.now() - t5);
   } else {
     recordStep('平台切片隔离构建核验 [快速模式跳过]', true, 0);

@@ -29,6 +29,7 @@ data-encoding = "2.6"
 zeroize = { version = "1.8", features = ["derive"] }
 uuid = { version = "1.10", features = ["v4", "serde"] }
 thiserror = "1.0"
+flate2 = "1.0"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
@@ -40,3 +41,55 @@ desktop = ["dep:tauri", "dep:tauri-build"]
 [build-dependencies]
 tauri-build = { version = "2.0", features = [], optional = true }
 tauri-winres = "0.3"
+flate2 = "1.0"
+
+# Toolchain Cache & Disk Footprint Optimization
+# Disable incremental compilation in dev/test so:
+#   1. No massive `incremental/` query dep-graph dirs accumulate per crate.
+#   2. Global `sccache` (`rustc-wrapper`) can cache and reuse Rust crates cleanly across builds/tests.
+[profile.dev]
+incremental = false
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0
+
+# Optimize heavy crypto/compression crates even in dev/test (sccache-cached once)
+[profile.dev.package.argon2]
+opt-level = 2
+
+[profile.dev.package.aes-gcm]
+opt-level = 2
+
+[profile.dev.package.sha2]
+opt-level = 2
+
+[profile.dev.package.flate2]
+opt-level = 2
+
+[profile.test]
+incremental = false
+debug = "line-tables-only"
+
+[profile.test.package."*"]
+debug = 0
+
+[profile.test.package.argon2]
+opt-level = 2
+
+[profile.test.package.aes-gcm]
+opt-level = 2
+
+[profile.test.package.sha2]
+opt-level = 2
+
+[profile.test.package.flate2]
+opt-level = 2
+
+[profile.release]
+incremental = false
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

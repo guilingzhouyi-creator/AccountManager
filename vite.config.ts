@@ -26,10 +26,22 @@ const HMR_WS_PORT = 5174;
 
 const host = process.env.TAURI_DEV_HOST;
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [vue()],
   cacheDir: '.vite_cache',
   clearScreen: false,
+  build: {
+    sourcemap: false,
+    minify: 'esbuild',
+    reportCompressedSize: false,
+  },
+  esbuild:
+    mode === 'production'
+      ? {
+          drop: ['debugger'],
+          pure: ['console.debug'],
+        }
+      : undefined,
   server: {
     port: DEV_SERVER_PORT,
     strictPort: true,
@@ -45,4 +57,4 @@ export default defineConfig({
       ignored: ['**/src-tauri/**'],
     },
   },
-});
+}));

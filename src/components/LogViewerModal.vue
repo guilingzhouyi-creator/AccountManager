@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue';
 import { api } from '../api';
+import type { LogStats } from '../types';
 import { copyToClipboard } from '../utils/clipboard';
 
 const emit = defineEmits<{
@@ -23,10 +24,12 @@ const lineLimit = ref<number>(300);
 const currentLogLevel = ref<string>('INFO');
 const autoScroll = ref(true);
 const logContainer = ref<HTMLDivElement | null>(null);
-const logStats = ref<{ path: string; size_mb: string; exists: boolean } | null>(null);
+const logStats = ref<LogStats | null>(null);
 const copiedNotice = ref(false);
 const copiedLineIndex = ref<number | null>(null);
 const exportingDiag = ref(false);
+const maintainingLogs = ref(false);
+const maintenanceNotice = ref('');
 let refreshTimer: number | null = null;
 let copiedLineTimer: number | null = null;
 let copiedAllTimer: number | null = null;
@@ -61,6 +64,26 @@ const handleExportDiagnostic = async () => {
     const nowStr = new Date().toISOString().slice(0, 19).replace(/[:.]/g, '-');
     a.href = url;
     a.download = `google_account_manager_diagnostic_${nowStr}.log`;
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch (err: unknown) {
+    alert(err instanceof Error ? err.message : String(err));
+  } finally {
+    exportingDiag.value = false;
+  }
+};
+
+const handleExportAgentDiagnostics = async () => {
+  exportingDiag.value = true;
+  try {
+    const report = await api.getAgentDiagnostics();
+    const jsonText = JSON.stringify(report, null, 2);
+    const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const nowStr = new Date().toISOString().slice(0, 19).replace(/[:.]/g, '-');
+    a.href = url;
+    a.download = `gam_agent_diagnostics_${nowStr}.json`;
     a.click();
     URL.revokeObjectURL(url);
   } catch (err: unknown) {
@@ -172,6 +195,24 @@ const handleClearLogs = async () => {
   }
 };
 
+const handleMaintainLogs = async () => {
+  maintainingLogs.value = true;
+  maintenanceNotice.value = '';
+  try {
+    const res = await api.maintainLogs();
+    const savedKb = (res.saved_bytes / 1024).toFixed(1);
+    maintenanceNotice.value = `压缩 ${res.compressed_files} 份 (省 ${savedKb} KB) · 清理 ${res.deleted_stale_files} 份过期`;
+    await fetchLogs();
+    window.setTimeout(() => {
+      maintenanceNotice.value = '';
+    }, 5000);
+  } catch (err: unknown) {
+    alert('日志压缩清理失败: ' + (err instanceof Error ? err.message : String(err)));
+  } finally {
+    maintainingLogs.value = false;
+  }
+};
+
 const handleCopyAll = async () => {
   const text = activeTab.value === 'CRASH'
     ? (crashLogContent.value || '')
@@ -212,8 +253,16 @@ const filteredLogs = computed(() => {
     const modTag = `[${moduleFilter.value}]`;
     if (moduleFilter.value === 'SYSTEM') {
       list = list.filter((l) =>
-        l.includes('[SYSTEM]') || l.includes('[SHIM]') || l.includes('[WATCHER]') || l.includes('[MAIN]')
+        l.includes('[SYSTEM]')
+        || l.includes('[SHIM]')
+        || l.includes('[WATCHER]')
+        || l.includes('[MAIN]')
+        || l.includes('[SERVER]')
+        || l.includes('[IPC]')
+        || l.includes('[CRYPTO]')
       );
+    } else if (moduleFilter.value === 'PROXY') {
+      list = list.filter((l) => l.includes('[PROXY]') || l.includes('[PROXIES]'));
     } else {
       list = list.filter((l) => l.includes(modTag));
     }
@@ -254,18 +303,17 @@ function formatLineHtml(line: string, query: string): string {
   escaped = escaped
     .replace(/\[OAUTH\]/g, '<span class="mod-badge mod-oauth">[OAUTH]</span>')
     .replace(/\[BROWSER\]/g, '<span class="mod-badge mod-browser">[BROWSER]</span>')
-    .replace(/\[PROXY\]/g, '<span class="mod-badge mod-proxy">[PROXY]</span>')
+    .replace(/\[(PROXY|PROXIES)\]/g, '<span class="mod-badge mod-proxy">[$1]</span>')
     .replace(/\[VAULT\]/g, '<span class="mod-badge mod-vault">[VAULT]</span>')
     .replace(/\[PERF\]/g, '<span class="mod-badge mod-perf">[PERF]</span>')
-    .replace(/\[SYSTEM\]/g, '<span class="mod-badge mod-system">[SYSTEM]</span>')
-    .replace(/\[SHIM\]/g, '<span class="mod-badge mod-system">[SHIM]</span>')
+    .replace(/\[(SYSTEM|SHIM|WATCHER|MAIN|SERVER|IPC|CRYPTO)\]/g, '<span class="mod-badge mod-system">[$1]</span>')
     .replace(/\[FE\]/g, '<span class="mod-badge mod-fe">[FE]</span>');
 
   // 2. Highlight level tags
   escaped = escaped
     .replace(/\[ERROR\]/g, '<span class="lvl-badge lvl-error">[ERROR]</span>')
-    .replace(/\[WARN \]/g, '<span class="lvl-badge lvl-warn">[WARN]</span>')
-    .replace(/\[INFO \]/g, '<span class="lvl-badge lvl-info">[INFO]</span>')
+    .replace(/\[WARN ?\]/g, '<span class="lvl-badge lvl-warn">[WARN]</span>')
+    .replace(/\[INFO ?\]/g, '<span class="lvl-badge lvl-info">[INFO]</span>')
     .replace(/\[DEBUG\]/g, '<span class="lvl-badge lvl-debug">[DEBUG]</span>');
 
   // 3. Highlight search query if provided
@@ -344,7 +392,12 @@ onUnmounted(() => {
               </div>
             </div>
             <span class="header-meta" v-if="logStats">
-              文件大小: <strong>{{ logStats.size_mb }}</strong> | 路径: <code>{{ logStats.path }}</code>
+              主日志: <strong>{{ logStats.size_mb }}</strong>
+              <template v-if="logStats.total_dir_mb"> · 目录总计: <strong>{{ logStats.total_dir_mb }}</strong></template>
+              <template v-if="(logStats.compressed_count ?? 0) > 0"> · 压缩归档: <strong>{{ logStats.compressed_count }}</strong></template>
+              <template v-if="(logStats.suppressed_duplicates ?? 0) > 0"> · 冗余折叠: <strong>{{ logStats.suppressed_duplicates }}</strong></template>
+              <template v-if="maintenanceNotice"> · <span style="color: #34d399;">{{ maintenanceNotice }}</span></template>
+              | 路径: <code>{{ logStats.path }}</code>
             </span>
           </div>
         </div>
@@ -443,8 +496,26 @@ onUnmounted(() => {
             {{ exportingDiag ? '生成中...' : '📦 导出排障报告' }}
           </button>
 
+          <button
+            class="btn-tool"
+            :disabled="exportingDiag"
+            @click="handleExportAgentDiagnostics"
+            title="导出结构化 JSON 诊断快照（gam-agent-diagnostics/v1），高度适合 AI Agent 分析排查"
+          >
+            {{ exportingDiag ? '生成中...' : '🤖 导出 Agent JSON' }}
+          </button>
+
           <button class="btn-tool" @click="handleCopyAll" title="复制当前视图中所有日志">
             {{ copiedNotice ? '✅ 已复制!' : '📋 一键复制' }}
+          </button>
+
+          <button
+            class="btn-tool"
+            :disabled="maintainingLogs"
+            @click="handleMaintainLogs"
+            title="立即刷出重复日志折叠、压缩历史备份并清理过期/超配额日志"
+          >
+            {{ maintainingLogs ? '清理中...' : '🗜️ 压缩清理' }}
           </button>
 
           <button class="btn-tool danger" @click="handleClearLogs" title="清空全部日志">

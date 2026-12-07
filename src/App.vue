@@ -117,6 +117,16 @@
           <button class="btn-secondary" @click="showLogModal = true" title="查看系统运行日志与诊断信息">
             📋 日志
           </button>
+          <select
+            v-model.number="autoLockMinutes"
+            class="idle-lock-select"
+            title="无操作自动锁定保险箱超时"
+          >
+            <option :value="15">⏱️ 15分钟锁库</option>
+            <option :value="30">⏱️ 30分钟锁库</option>
+            <option :value="60">⏱️ 60分钟锁库</option>
+            <option :value="0">⏱️ 不自动锁库</option>
+          </select>
           <button class="btn-secondary btn-logout" @click="handleLogout" title="安全锁定保险箱并返回登录解锁页">
             🚪 退出<span class="text-responsive">到登录页</span>
           </button>
@@ -552,6 +562,7 @@ import type { GoogleAccount, VaultStatus, ViewMode, SortMode, AppVersionInfo } f
 import { api } from './api';
 import { SORT_OPTIONS, sortAccounts } from './utils/sort';
 import { formatDisplayPath } from './utils/path';
+import { clearSensitiveClipboardNow } from './utils/clipboard';
 import VaultUnlock from './components/VaultUnlock.vue';
 import AccountCard from './components/AccountCard.vue';
 import AccountTable from './components/AccountTable.vue';
@@ -583,6 +594,26 @@ const showBatchRenameModal = ref(false);
 const selectedAccountIds = ref<Set<string>>(new Set());
 const selectionEpoch = ref(0);
 const persistentGroups = ref<string[]>([]);
+
+const AUTO_LOCK_STORAGE_KEY = 'vault_auto_lock_minutes';
+const DEFAULT_AUTO_LOCK_MINUTES = 15;
+const parsedAutoLock = Number.parseInt(localStorage.getItem(AUTO_LOCK_STORAGE_KEY) || '', 10);
+const autoLockMinutes = ref<number>(
+  Number.isFinite(parsedAutoLock) && [0, 15, 30, 60].includes(parsedAutoLock)
+    ? parsedAutoLock
+    : DEFAULT_AUTO_LOCK_MINUTES
+);
+let lastUserActivityAt = Date.now();
+let idleAutoLockTimer: number | null = null;
+
+watch(autoLockMinutes, (val) => {
+  localStorage.setItem(AUTO_LOCK_STORAGE_KEY, String(val));
+  lastUserActivityAt = Date.now();
+});
+
+function recordUserActivity() {
+  lastUserActivityAt = Date.now();
+}
 
 const vaultStatus = reactive<VaultStatus>({
   is_unlocked: false,
@@ -1242,8 +1273,9 @@ async function handleToggleAccountOAuth(account: GoogleAccount) {
   }
 }
 
-async function handleLogout() {
+async function handleLogout(customNotice?: string | Event) {
   try {
+    await clearSensitiveClipboardNow();
     const status = await api.lockVault();
     Object.assign(vaultStatus, status);
     accounts.value = [];
@@ -1260,7 +1292,7 @@ async function handleLogout() {
     showExportModal.value = false;
     showOAuthModal.value = false;
     clearSelection();
-    showToast('已安全退出到登录页');
+    showToast(typeof customNotice === 'string' && customNotice ? customNotice : '已安全退出到登录页');
   } catch (err: unknown) {
     showToast(`退出失败: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -1507,6 +1539,20 @@ onMounted(() => {
   window.addEventListener('scroll', handleSortScrollOrResize, true);
   window.addEventListener('resize', handleSortScrollOrResize);
   window.addEventListener('keydown', handleGlobalKeydown);
+
+  window.addEventListener('pointerdown', recordUserActivity, { passive: true });
+  window.addEventListener('keydown', recordUserActivity, { passive: true });
+  window.addEventListener('scroll', recordUserActivity, { passive: true, capture: true });
+  idleAutoLockTimer = window.setInterval(() => {
+    if (!vaultStatus.is_unlocked || autoLockMinutes.value <= 0) {
+      return;
+    }
+    const idleMs = autoLockMinutes.value * 60_000;
+    if (Date.now() - lastUserActivityAt >= idleMs) {
+      lastUserActivityAt = Date.now();
+      void handleLogout(`由于 ${autoLockMinutes.value} 分钟未操作，已自动锁定保险箱`);
+    }
+  }, 15_000);
 });
 
 onUnmounted(() => {
@@ -1515,10 +1561,14 @@ onUnmounted(() => {
   window.removeEventListener('scroll', handleSortScrollOrResize, true);
   window.removeEventListener('resize', handleSortScrollOrResize);
   window.removeEventListener('keydown', handleGlobalKeydown);
+  window.removeEventListener('pointerdown', recordUserActivity);
+  window.removeEventListener('keydown', recordUserActivity);
+  window.removeEventListener('scroll', recordUserActivity, true);
   if (countdownTimer !== null) clearInterval(countdownTimer);
   if (toastTimer !== null) clearTimeout(toastTimer);
   if (oauthPollTimer !== null) clearInterval(oauthPollTimer);
   if (agyStatusTimer !== null) clearInterval(agyStatusTimer);
+  if (idleAutoLockTimer !== null) clearInterval(idleAutoLockTimer);
 });
 </script>
 
@@ -1863,6 +1913,27 @@ onUnmounted(() => {
   background: rgba(244, 63, 94, 0.22) !important;
   border-color: #f43f5e !important;
   color: #fff !important;
+}
+.idle-lock-select {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-color, #334155);
+  color: #cbd5e1;
+  border-radius: 8px;
+  padding: 7px 8px;
+  font-size: 0.78rem;
+  cursor: pointer;
+  outline: none;
+  transition: all 0.2s;
+}
+.idle-lock-select:hover,
+.idle-lock-select:focus {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: #38bdf8;
+  color: #fff;
+}
+.idle-lock-select option {
+  background: #1e293b;
+  color: #f8fafc;
 }
 .btn-lock:hover {
   border-color: #f43f5e;

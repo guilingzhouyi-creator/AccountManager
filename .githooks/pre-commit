@@ -29,7 +29,7 @@ cargo test --no-default-features --manifest-path src-tauri/Cargo.toml -- --quiet
 
 # 3. Version overlap check
 echo "🏷️ [3/3] 校验版本号产物重叠状态..."
-node scripts/version-tracker.mjs check || {
+node scripts/build/version-tracker.mjs check || {
   echo "⚠️ [WARN] 版本号检查出现提示"
 }
 

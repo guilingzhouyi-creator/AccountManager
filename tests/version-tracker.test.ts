@@ -22,7 +22,7 @@ import {
   checkVersionOverlap,
   formatOverlapWarning,
   getAppVersion,
-} from '../scripts/version-tracker.mjs';
+} from '../scripts/build/version-tracker.mjs';
 
 test('computeNextVersion correctly calculates patch, minor and major bumps', () => {
   assert.equal(computeNextVersion('0.1.0', 'patch'), '0.1.1');

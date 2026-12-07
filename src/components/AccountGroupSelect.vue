@@ -134,7 +134,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import GroupBadge from './GroupBadge.vue';
-import { getGroupTheme } from '../utils/groupColor';
+import { getGroupTheme } from '../utils/group-color';
 import { computePopoverPosition } from '../utils/popover';
 
 const props = withDefaults(

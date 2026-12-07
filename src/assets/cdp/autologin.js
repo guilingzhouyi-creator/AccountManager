@@ -875,7 +875,22 @@
 
     statusUiUpdater = render;
     render();
-    setInterval(render, 1000);
+    if (capsuleRenderTimer !== null) clearInterval(capsuleRenderTimer);
+    capsuleRenderTimer = setInterval(render, 1000);
+  }
+
+  let capsuleRenderTimer = null;
+  let autologinPollTimer = null;
+
+  function cleanupTimers() {
+    if (capsuleRenderTimer !== null) {
+      clearInterval(capsuleRenderTimer);
+      capsuleRenderTimer = null;
+    }
+    if (autologinPollTimer !== null) {
+      clearInterval(autologinPollTimer);
+      autologinPollTimer = null;
+    }
   }
 
   function checkOAuthCallbackPage() {
@@ -936,9 +951,14 @@
         if (remain <= 0) {
           clearInterval(timer);
           try {
-            fetch('http://127.0.0.1:28888/api/browser_oauth_finished', {
+            const gwPort = Number(AUTH.gatewayPort) || 28888;
+            const headers = { 'Content-Type': 'application/json' };
+            if (AUTH.gatewayToken) {
+              headers['Authorization'] = `Bearer ${AUTH.gatewayToken}`;
+            }
+            fetch(`http://127.0.0.1:${gwPort}/api/browser_oauth_finished`, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers,
               body: JSON.stringify({ profile: AUTH.profileCode || 'FP' })
             }).catch(() => {});
           } catch (_) {}
@@ -966,7 +986,10 @@
       } catch (_) {}
     };
     ensureMounted();
-    setInterval(ensureMounted, 900);
+    if (autologinPollTimer !== null) clearInterval(autologinPollTimer);
+    autologinPollTimer = setInterval(ensureMounted, 900);
+    window.addEventListener('pagehide', cleanupTimers, { once: true });
+    window.addEventListener('beforeunload', cleanupTimers, { once: true });
   }
 
   if (document.readyState === 'loading') {

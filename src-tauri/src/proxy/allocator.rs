@@ -70,7 +70,7 @@ pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment 
     let mut proxies_body: Option<String> = None;
 
     let cached_controller = {
-        let lock = ACTIVE_CONTROLLER.lock().expect("mutex poison invariant");
+        let lock = ACTIVE_CONTROLLER.lock().unwrap_or_else(|e| e.into_inner());
         lock.clone()
     };
     if let Some(ref channel) = cached_controller {
@@ -255,7 +255,7 @@ pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment 
     }
 
     let runtime_cfg = if controller_online {
-        let ch = ACTIVE_CONTROLLER.lock().expect("mutex poison invariant").clone();
+        let ch = ACTIVE_CONTROLLER.lock().unwrap_or_else(|e| e.into_inner()).clone();
         ch.as_ref().and_then(fetch_controller_runtime_config)
     } else {
         None

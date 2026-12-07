@@ -93,9 +93,36 @@ fn get_git_hash() -> String {
         .unwrap_or_else(|| FALLBACK_GIT_HASH.to_string())
 }
 
+fn compress_payload_zlib(src: &std::path::Path, dest: &std::path::Path) {
+    let needs_rebuild = match (std::fs::metadata(src), std::fs::metadata(dest)) {
+        (Ok(sm), Ok(dm)) => match (sm.modified(), dm.modified()) {
+            (Ok(st), Ok(dt)) => st > dt || dm.len() == 0,
+            _ => true,
+        },
+        _ => true,
+    };
+    if !needs_rebuild {
+        return;
+    }
+    if let Ok(raw) = std::fs::read(src) {
+        let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+        if std::io::Write::write_all(&mut encoder, &raw).is_ok() {
+            if let Ok(compressed) = encoder.finish() {
+                let _ = std::fs::write(dest, compressed);
+            }
+        }
+    }
+}
+
 fn main() {
     let git_hash = get_git_hash();
-    let build_time = get_utc_timestamp();
+    let profile = std::env::var("PROFILE").unwrap_or_else(|_| "debug".to_string());
+    // Keep dev/test build metadata stable so sccache hits are preserved across commits/branches.
+    let build_time = if profile == "release" {
+        get_utc_timestamp()
+    } else {
+        "dev-cached".to_string()
+    };
     let target = std::env::var("TARGET").unwrap_or_else(|_| "unknown".to_string());
 
     println!("cargo:rustc-env=GAM_BUILD_GIT_HASH={git_hash}");
@@ -106,20 +133,118 @@ fn main() {
     #[cfg(feature = "desktop")]
     tauri_build::build();
 
-    #[cfg(not(feature = "desktop"))]
+    let out_dir = std::path::PathBuf::from(
+        std::env::var("OUT_DIR").unwrap_or_else(|_| ".".to_string()),
+    );
+    let manifest_dir = std::path::PathBuf::from(
+        std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| ".".to_string()),
+    );
+
     if target.contains("windows") {
-        let manifest_dir = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| ".".to_string()));
-        let release_dir = manifest_dir.join("target").join("release");
-        let _ = std::fs::create_dir_all(&release_dir);
-        let dummy_exe = release_dir.join("GoogleAccountManager-w.exe");
-        if !dummy_exe.exists() {
-            let _ = std::fs::write(&dummy_exe, b"GAM_PREBUILD_STUB");
-        }
-        let dummy_dll = release_dir.join("WebView2Loader.dll");
-        if !dummy_dll.exists() {
-            let _ = std::fs::write(&dummy_dll, b"GAM_PREBUILD_STUB");
+        let out_profile_dir = out_dir.ancestors().nth(3).map(|p| p.to_path_buf());
+        let target_profile_dir = manifest_dir.join("target").join(&profile);
+        let target_release_dir = manifest_dir.join("target").join("release");
+
+        let is_real_binary = |p: &std::path::Path| -> bool {
+            std::fs::metadata(p).map(|m| m.is_file() && m.len() > 1024).unwrap_or(false)
+        };
+
+        // Remove any legacy 17-byte GAM_PREBUILD_STUB files that block real builds/packaging
+        for dir in [&target_profile_dir, &target_release_dir] {
+            for name in ["GoogleAccountManager-w.exe", "WebView2Loader.dll"] {
+                let p = dir.join(name);
+                if let Ok(meta) = std::fs::metadata(&p) {
+                    if meta.is_file() && meta.len() <= 64 {
+                        let _ = std::fs::remove_file(&p);
+                    }
+                }
+            }
         }
 
+        // Sync real WebView2Loader.dll produced under Cargo build-dir (e.g. R:/cargo-build/...)
+        // back to target/<profile>/ so packaging tools find the real DLL consistently.
+        if let Some(ref prof_dir) = out_profile_dir {
+            let built_dll = prof_dir.join("WebView2Loader.dll");
+            let dest_dll = target_profile_dir.join("WebView2Loader.dll");
+            if is_real_binary(&built_dll) && !is_real_binary(&dest_dll) {
+                let _ = std::fs::create_dir_all(&target_profile_dir);
+                let _ = std::fs::copy(&built_dll, &dest_dll);
+            }
+        }
+
+        let core_candidates: Vec<std::path::PathBuf> = [
+            Some(target_release_dir.join("GoogleAccountManager-w.exe")),
+            out_profile_dir
+                .as_ref()
+                .and_then(|d| d.parent().map(|p| p.join("release").join("GoogleAccountManager-w.exe"))),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+
+        let dll_candidates: Vec<std::path::PathBuf> = [
+            out_profile_dir
+                .as_ref()
+                .and_then(|d| d.parent().map(|p| p.join("release").join("WebView2Loader.dll"))),
+            Some(target_release_dir.join("WebView2Loader.dll")),
+            out_profile_dir.as_ref().map(|d| d.join("WebView2Loader.dll")),
+            Some(target_profile_dir.join("WebView2Loader.dll")),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+
+        let resolved_core = core_candidates.into_iter().find(|p| is_real_binary(p));
+        let resolved_dll = dll_candidates.into_iter().find(|p| is_real_binary(p));
+
+        let core_path = match resolved_core {
+            Some(p) => p,
+            None => {
+                if profile == "release" && std::env::var_os("CARGO_BIN_NAME").as_deref() == Some(std::ffi::OsStr::new("Google-Account-Manager-w")) {
+                    println!("cargo:warning=GoogleAccountManager-w.exe not yet built; build core desktop binary before standalone release packaging.");
+                }
+                let stub = out_dir.join("gam_prebuild_stub_core.exe");
+                if !stub.exists() {
+                    let _ = std::fs::write(&stub, b"GAM_PREBUILD_STUB");
+                }
+                stub
+            }
+        };
+
+        let dll_path = match resolved_dll {
+            Some(p) => p,
+            None => {
+                if profile == "release" && std::env::var_os("CARGO_BIN_NAME").as_deref() == Some(std::ffi::OsStr::new("Google-Account-Manager-w")) {
+                    println!("cargo:warning=WebView2Loader.dll not found in build output; build desktop target first.");
+                }
+                let stub = out_dir.join("gam_prebuild_stub_webview2.dll");
+                if !stub.exists() {
+                    let _ = std::fs::write(&stub, b"GAM_PREBUILD_STUB");
+                }
+                stub
+            }
+        };
+
+        let core_zlib = out_dir.join("gam_core_payload.zlib");
+        let dll_zlib = out_dir.join("gam_webview2_payload.zlib");
+        compress_payload_zlib(&core_path, &core_zlib);
+        compress_payload_zlib(&dll_path, &dll_zlib);
+
+        println!("cargo:rustc-env=GAM_CORE_EXE_PATH={}", core_zlib.display());
+        println!("cargo:rustc-env=GAM_WEBVIEW2_LOADER_PATH={}", dll_zlib.display());
+        println!("cargo:rerun-if-changed={}", core_path.display());
+        println!("cargo:rerun-if-changed={}", dll_path.display());
+    } else {
+        let stub = out_dir.join("gam_prebuild_stub.bin");
+        if !stub.exists() {
+            let _ = std::fs::write(&stub, b"");
+        }
+        println!("cargo:rustc-env=GAM_CORE_EXE_PATH={}", stub.display());
+        println!("cargo:rustc-env=GAM_WEBVIEW2_LOADER_PATH={}", stub.display());
+    }
+
+    #[cfg(not(feature = "desktop"))]
+    if target.contains("windows") {
         let pkg_version = env!("CARGO_PKG_VERSION");
         let parts: Vec<u64> = pkg_version.split('.').filter_map(|s| s.parse().ok()).collect();
         let major = parts.first().copied().unwrap_or(0);

@@ -81,7 +81,7 @@ jobs:
         run: npm install
 
       - name: Run Windows Packaging Pipeline
-        run: node scripts/build-platform.mjs --platform=windows --allow-overlap --ci
+        run: node scripts/build/build-platform.mjs --platform=windows --allow-overlap --ci
 
       - name: Upload Windows Artifacts
         uses: actions/upload-artifact@v4
@@ -113,7 +113,7 @@ jobs:
         run: npm install
 
       - name: Run macOS Packaging Pipeline
-        run: node scripts/build-platform.mjs --platform=macos --allow-overlap --ci
+        run: node scripts/build/build-platform.mjs --platform=macos --allow-overlap --ci
 
       - name: Package macOS .app Zip Bundle
         run: |

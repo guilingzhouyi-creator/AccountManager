@@ -1632,7 +1632,11 @@
               : `importScripts(${JSON.stringify(resolvedUrl)});`;
             const code = `${workerBootstrap}${importStmt}`;
             const blob = new OrigBlobRef([code], { type: 'application/javascript' });
-            targetURL = URL.createObjectURL(blob);
+            const createdBlobUrl = URL.createObjectURL(blob);
+            targetURL = createdBlobUrl;
+            if (typeof setTimeout === 'function' && typeof URL.revokeObjectURL === 'function') {
+              setTimeout(() => { try { URL.revokeObjectURL(createdBlobUrl); } catch (_) {} }, 5000);
+            }
           } catch (_) {
             targetURL = scriptURL;
           }
@@ -1699,7 +1703,11 @@
               : `importScripts(${JSON.stringify(resolvedUrl)});`;
             const code = `${workerBootstrap}${importStmt}`;
             const blob = new OrigBlobRef([code], { type: 'application/javascript' });
-            targetURL = URL.createObjectURL(blob);
+            const createdBlobUrl = URL.createObjectURL(blob);
+            targetURL = createdBlobUrl;
+            if (typeof setTimeout === 'function' && typeof URL.revokeObjectURL === 'function') {
+              setTimeout(() => { try { URL.revokeObjectURL(createdBlobUrl); } catch (_) {} }, 5000);
+            }
           } catch (_) {
             targetURL = scriptURL;
           }

@@ -256,6 +256,22 @@ fn fetch_json_via_socks5_proxy(
     serde_json::from_str(body).ok()
 }
 
+fn mask_ip_for_log(ip: &str) -> String {
+    let trimmed = ip.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let parts: Vec<&str> = trimmed.split('.').collect();
+    if parts.len() == 4 {
+        return format!("{}.{}.*.*", parts[0], parts[1]);
+    }
+    if trimmed.contains(':') {
+        let head = trimmed.split(':').take(2).collect::<Vec<_>>().join(":");
+        return format!("{head}:*");
+    }
+    "***".to_string()
+}
+
 pub fn probe_proxy_geo(proxy_url: &str) -> Option<GeoProfile> {
     let cache = GEO_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Ok(lock) = cache.lock() {
@@ -301,7 +317,8 @@ pub fn probe_proxy_geo(proxy_url: &str) -> Option<GeoProfile> {
             .unwrap_or("");
 
         log_info!(
-            "[BROWSER] 🌐 成功通过出口代理探测到真实 GeoIP: country={country_code}, timezone={timezone}, query={query_ip}"
+            "[BROWSER] 🌐 成功通过出口代理探测到真实 GeoIP: country={country_code}, timezone={timezone}, egress={}",
+            mask_ip_for_log(query_ip)
         );
         parsed_geo = Some(geo_profile_for_country(
             country_code,
@@ -331,6 +348,7 @@ pub fn resolve_geo_profile(account: &AccountEntity) -> GeoProfile {
             return profile;
         }
     }
+    crate::log_debug!("[BROWSER] 代理节点名称与 GeoIP 均未解析出地域，使用默认区域配置 TW (Asia/Taipei)");
     geo_profile_for_country("TW", None)
 }
 

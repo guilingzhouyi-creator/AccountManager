@@ -250,43 +250,75 @@ pub fn sync_browser_password_vault(profile_dir: &Path, exe_path: &Path) {
     }
 }
 
-#[allow(dead_code)]
-fn extract_proxy_host(proxy_str: &str) -> Option<String> {
-    let trimmed = proxy_str.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let without_proto = if let Some(idx) = trimmed.find("://") {
-        &trimmed[idx + 3..]
+/// 日志脱敏邮箱展示（保留前两字符与域名，防止明文 PII 暴露于日志）
+pub fn mask_email_for_log(email: &str) -> String {
+    let trimmed = email.trim();
+    if let Some((local, domain)) = trimmed.split_once('@') {
+        let head: String = local.chars().take(2).collect();
+        format!("{head}***@{domain}")
+    } else if trimmed.is_empty() {
+        String::new()
     } else {
-        trimmed
-    };
-    let without_auth = if let Some(idx) = without_proto.rfind('@') {
-        &without_proto[idx + 1..]
-    } else {
-        without_proto
-    };
-    let host_port = without_auth.split(['/', '?', '#']).next().unwrap_or("");
-    let host = if let Some(bracket_end) = host_port.rfind(']') {
-        &host_port[1..bracket_end]
-    } else if let Some(colon_idx) = host_port.rfind(':') {
-        &host_port[..colon_idx]
-    } else {
-        host_port
-    };
-    if host.is_empty() {
-        None
-    } else {
-        Some(host.to_string())
+        "***".to_string()
     }
 }
 
-#[allow(dead_code)]
-fn is_loopback_or_ip(host: &str) -> bool {
-    if host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1" {
-        return true;
+/// 清理单个沙箱目录内 `fp_ext/autologin.js` 的明文凭据，还原为无密码模板（保留完整脚本结构）
+pub fn scrub_profile_autologin(profile_dir: &Path) {
+    let autologin_path = profile_dir.join("fp_ext").join("autologin.js");
+    if !autologin_path.is_file() {
+        return;
     }
-    host.parse::<std::net::IpAddr>().is_ok()
+    let clean_template = include_str!("../../../src/assets/cdp/autologin.js");
+    let _ = std::fs::write(&autologin_path, clean_template);
+}
+
+/// 若对应账号沙箱无活跃运行进程，则擦除其 `fp_ext/autologin.js` 中的残留明文凭据
+pub fn scrub_profile_autologin_if_inactive(profile_dir: &Path, account_id: &str) {
+    let active = prune_and_get_active_sessions();
+    if !active.iter().any(|s| s.account_id == account_id) {
+        scrub_profile_autologin(profile_dir);
+    }
+}
+
+/// 扫描并擦除所有非活跃沙箱目录中遗留的明文自动登录凭据（锁库、启动、退出时调用）
+pub fn scrub_inactive_profile_credentials(data_dir: &Path) -> usize {
+    let browsers_dir = data_dir.join("browsers");
+    if !browsers_dir.exists() {
+        return 0;
+    }
+    let active = prune_and_get_active_sessions();
+    let active_folder_names: std::collections::HashSet<String> = active
+        .iter()
+        .map(|s| {
+            let clean_id: String = s
+                .account_id
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                .collect();
+            format!("acc_{clean_id}")
+        })
+        .collect();
+
+    let mut scrubbed = 0usize;
+    if let Ok(entries) = std::fs::read_dir(&browsers_dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if !p.is_dir() {
+                continue;
+            }
+            let dir_name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if !dir_name.starts_with("acc_") || active_folder_names.contains(dir_name) {
+                continue;
+            }
+            let autologin_path = p.join("fp_ext").join("autologin.js");
+            if autologin_path.is_file() {
+                scrub_profile_autologin(&p);
+                scrubbed += 1;
+            }
+        }
+    }
+    scrubbed
 }
 
 pub fn build_browser_launch_args(
@@ -383,8 +415,9 @@ pub fn build_browser_launch_args_with_url_and_geo(
         "--enforce-webrtc-ip-permission-check".to_string(),
         // WebRTC 局域网 IP 防泄漏纠偏 (SEC-02)：启用 mDNS 混淆隐藏真实内网私网 IP，绝不禁用
         "--enable-features=WebRtcHideLocalIpsWithMdns".to_string(),
-        // DNS 远程解析、局域网广播与 DoH 穿透防护：禁用 MediaRouter (Chromecast LAN 嗅探)、AsyncDns、DoH
+        // DNS 远程解析、局域网广播与 DoH 穿透防护：禁用 MediaRouter (Chromecast LAN 嗅探)、AsyncDns、DoH，并关闭 QUIC 防止 UDP 绕行代理
         "--disable-features=OptimizationHints,Translate,DnsOverHttps,AsyncDns,MediaRouter".to_string(),
+        "--disable-quic".to_string(),
     ];
 
     if !fp.proxy.is_empty() {
@@ -481,12 +514,12 @@ pub fn prepare_profile_dir_with_geo(
         let _ = std::fs::write(&prefs_path, prefs_str);
     }
 
-    // 1. Write manifest.json with privacy and storage permissions
+    // 1. Write manifest.json with privacy and storage permissions (禁止写入明文账号邮箱到磁盘清单)
     let manifest = serde_json::json!({
         "manifest_version": 3,
         "name": format!("Fingerprint & AutoLogin ({})", fp.profile_code),
         "version": "1.1.0",
-        "description": format!("Hardware fingerprint & auto-login paired to {}", account.account_email),
+        "description": format!("Hardware fingerprint & auto-login profile ({})", fp.profile_code),
         "permissions": ["tabs", "privacy", "storage"],
         "host_permissions": ["<all_urls>"],
         "background": {
@@ -565,6 +598,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         .map_err(|e| format!("Failed to write inject.js: {e}"))?;
 
     // 3. Build autologin.js with injected auth payload (封闭于闭包局部，杜绝全局 window 泄露)
+    let gw_info = crate::server::get_runtime_gateway_info();
     let auth_json = serde_json::json!({
         "accountType": account.account_type,
         "account": account.account_email,
@@ -576,6 +610,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         "twofaModified": account.twofa_modified,
         "profileCode": fp.profile_code,
         "proxyNode": fp.proxy_node,
+        "gatewayPort": gw_info.port,
+        "gatewayToken": gw_info.token,
     });
 
     let raw_autologin = include_str!("../../../src/assets/cdp/autologin.js");
@@ -593,13 +629,22 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 }
 
 pub fn launch_account_browser(account: &AccountEntity, data_dir: &Path) -> Result<LaunchResult, String> {
-    launch_account_browser_with_url(account, data_dir, None)
+    launch_account_browser_with_options(account, data_dir, None, true)
 }
 
 pub fn launch_account_browser_with_url(
     account: &AccountEntity,
     data_dir: &Path,
     target_url_override: Option<&str>,
+) -> Result<LaunchResult, String> {
+    launch_account_browser_with_options(account, data_dir, target_url_override, true)
+}
+
+pub fn launch_account_browser_with_options(
+    account: &AccountEntity,
+    data_dir: &Path,
+    target_url_override: Option<&str>,
+    sync_host_passwords: bool,
 ) -> Result<LaunchResult, String> {
     let mut effective_acc = account.clone();
     let needs_proxy_url = effective_acc.proxy_url.trim().is_empty();
@@ -620,12 +665,12 @@ pub fn launch_account_browser_with_url(
     }
 
     log_info!(
-        "[BROWSER] 准备启动账号独立指纹浏览器: email={}, id={}, proxy={}, node={}, override_url={:?}",
-        effective_acc.account_email,
+        "[BROWSER] 准备启动账号独立指纹浏览器: email={}, id={}, proxy={}, node={}, has_override_url={}",
+        mask_email_for_log(&effective_acc.account_email),
         effective_acc.id,
         effective_acc.proxy_url,
         effective_acc.proxy_node,
-        target_url_override
+        target_url_override.is_some()
     );
 
     let exe = find_chromium_executable()
@@ -638,7 +683,11 @@ pub fn launch_account_browser_with_url(
     // 单一解析 GeoIP 特征并复用，杜绝重复外部网络探测
     let geo = resolve_geo_profile(&effective_acc);
     let profile_dir = prepare_profile_dir_with_geo(data_dir, &effective_acc, Some(&geo))?;
-    sync_browser_password_vault(&profile_dir, &exe);
+    if sync_host_passwords {
+        sync_browser_password_vault(&profile_dir, &exe);
+    } else {
+        log_info!("[BROWSER] 用户已禁用宿主浏览器密码库同步，保持沙箱完全隔离");
+    }
     let args = build_browser_launch_args_with_url_and_geo(&effective_acc, &profile_dir, &exe, target_url_override, Some(&geo));
 
     let fp = generate_fingerprint_config(
@@ -655,11 +704,11 @@ pub fn launch_account_browser_with_url(
         .unwrap_or_else(|| get_target_url(&effective_acc.account_type).to_string());
 
     log_info!(
-        "[BROWSER] 启动参数已生成: exe={exe}, profile_code={fp_code}, target_url={target_url}",
+        "[BROWSER] 启动参数已生成: exe={exe}, profile_code={fp_code}, argc={argc}",
         exe = exe.display(),
-        fp_code = fp.profile_code
+        fp_code = fp.profile_code,
+        argc = args.len()
     );
-    log_debug!("[BROWSER] 完整命令行参数: {:?}", args);
 
     // 多账号并发与同端口节点切换防冲突预警 (SEC-03, SEC-08)
     let proxy_port = extract_proxy_port(&effective_acc.proxy_url);
@@ -696,7 +745,7 @@ pub fn launch_account_browser_with_url(
     cmd.env("LC_ALL", &full_locale);
 
     match cmd.spawn() {
-        Ok(child) => {
+        Ok(mut child) => {
             let pid = child.id();
             log_info!(
                 "[BROWSER] 指纹浏览器进程成功创建, PID={pid}, profile_dir={profile_path}",
@@ -712,6 +761,15 @@ pub fn launch_account_browser_with_url(
                 proxy_port,
                 &effective_acc.proxy_node,
             );
+
+            // 子进程退出回收与明文凭据擦除：窗口关闭后立即清理扩展内残留密码/2FA 并注销活跃会话
+            let acc_id_reap = effective_acc.id.clone();
+            let profile_dir_reap = profile_dir.clone();
+            std::thread::spawn(move || {
+                let _ = child.wait();
+                unregister_browser_session(&acc_id_reap);
+                scrub_profile_autologin_if_inactive(&profile_dir_reap, &acc_id_reap);
+            });
 
             Ok(LaunchResult {
                 ok: true,
@@ -814,7 +872,8 @@ mod tests {
 
         let manifest_content = std::fs::read_to_string(ext_dir.join("manifest.json")).unwrap();
         assert!(manifest_content.contains("manifest_version"));
-        assert!(manifest_content.contains("test99@gmail.com"));
+        assert!(!manifest_content.contains("test99@gmail.com"));
+        assert!(manifest_content.contains("FP-"));
 
         let autologin_content = std::fs::read_to_string(ext_dir.join("autologin.js")).unwrap();
         assert!(autologin_content.contains("mypassword123"));
@@ -982,5 +1041,41 @@ mod tests {
         // 验证代理服务器参数注入且不携带触发警告条的 --host-resolver-rules
         assert!(args.iter().any(|a| a == "--proxy-server=http://hk-proxy.example.com:8080"));
         assert!(!args.iter().any(|a| a.starts_with("--host-resolver-rules=")));
+        assert!(args.iter().any(|a| a == "--disable-quic"));
+    }
+
+    #[test]
+    fn test_scrub_profile_autologin_removes_plaintext_secrets() {
+        let temp_dir = std::env::temp_dir().join(format!("test_scrub_{}", uuid::Uuid::new_v4()));
+        let account = AccountEntity {
+            id: "scrub99".into(),
+            account_email: "sensitive@gmail.com".into(),
+            password: "UltraSecretPassword123!".into(),
+            two_factor_secret: "JBSWY3DPEHPK3PXP".into(),
+            recovery_email: "rec@outlook.com".into(),
+            ..Default::default()
+        };
+
+        let profile_dir = prepare_profile_dir(&temp_dir, &account).unwrap();
+        let autologin_path = profile_dir.join("fp_ext").join("autologin.js");
+        let before = std::fs::read_to_string(&autologin_path).unwrap();
+        assert!(before.contains("UltraSecretPassword123!"));
+
+        scrub_profile_autologin(&profile_dir);
+        let after = std::fs::read_to_string(&autologin_path).unwrap();
+        assert!(!after.contains("UltraSecretPassword123!"));
+        assert!(!after.contains("JBSWY3DPEHPK3PXP"));
+        assert!(!after.contains("rec@outlook.com"));
+        assert!(after.contains("/*__KV_AUTH_INJECTED__*/"));
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_mask_email_for_log() {
+        assert_eq!(mask_email_for_log("alice@gmail.com"), "al***@gmail.com");
+        assert_eq!(mask_email_for_log("a@b.io"), "a***@b.io");
+        assert_eq!(mask_email_for_log(""), "");
+        assert_eq!(mask_email_for_log("rawtoken"), "***");
     }
 }

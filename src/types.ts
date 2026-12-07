@@ -196,3 +196,127 @@ export interface UsageInfo {
   status_label: string;
   color: string;
 }
+
+/**
+ * Structured event line persisted in `events.jsonl` for agent parsing.
+ */
+export interface LogEventRecord {
+  ts: string;
+  level: string;
+  session: string;
+  pid: number;
+  tid: number;
+  subsystem: string;
+  src: string;
+  msg: string;
+}
+
+/**
+ * Automated diagnostic anomaly detected across runtime subsystems.
+ */
+export interface DiagnosticAnomaly {
+  severity: 'critical' | 'warning' | 'info' | string;
+  code: string;
+  subsystem: string;
+  message: string;
+  hint: string;
+}
+
+/**
+ * Schema `"gam-agent-diagnostics/v1"` structured diagnostic snapshot.
+ */
+export interface AgentDiagnosticReport {
+  schema: string;
+  generated_at: string;
+  session_id: string;
+  version: {
+    version: string;
+    formatted_version: string;
+    git_hash: string;
+    build_time: string;
+    platform: string;
+    vault_schema_version: number;
+    container_version: number;
+  };
+  system: {
+    os: string;
+    arch: string;
+    pid: number;
+    session_id: string;
+    app_home_dir: string;
+    min_log_level: string;
+  };
+  browser: {
+    detected_chromium_path: string | null;
+    system_default_browser: string | null;
+    active_sessions_count: number;
+    active_sessions: Array<{
+      account_id: string;
+      account_email: string;
+      pid: number;
+      proxy_port: number | null;
+      proxy_node: string;
+      launch_time: number;
+    }>;
+  };
+  proxy: {
+    client_name: string;
+    controller_online: boolean;
+    system_proxy_enabled: boolean;
+    system_proxy_server: string;
+    system_proxy_pac_url: string | null;
+    ports: ProxyPortInfo[];
+    active_node: string;
+    nodes_count: number;
+    detected_clients: DetectedClientInfo[];
+  };
+  shim: {
+    agy_studio_running: boolean;
+    hijack_active_file_exists: boolean;
+    hijack_active_state: Record<string, unknown> | null;
+    has_pending_oauth: boolean;
+    pending_oauth_url: string | null;
+  };
+  storage: {
+    default_vault_path: string;
+    default_vault_exists: boolean;
+    discovered_vault_count: number;
+    log_file_path: string;
+    log_size_bytes: number;
+    events_file_path: string;
+    events_size_bytes: number;
+    crash_log_path: string;
+    has_crash_log: boolean;
+  };
+  anomalies: DiagnosticAnomaly[];
+  recent_errors: string[];
+  recent_warnings: string[];
+  recent_events: LogEventRecord[];
+}
+
+export interface LogStats {
+  path: string;
+  size_bytes: number;
+  size_mb: string;
+  exists: boolean;
+  events_path?: string;
+  events_size_bytes?: number;
+  total_dir_bytes?: number;
+  total_dir_mb?: string;
+  archive_count?: number;
+  compressed_count?: number;
+  suppressed_duplicates?: number;
+  max_log_size_bytes?: number;
+  max_total_bytes?: number;
+  retention_days?: number;
+}
+
+export interface LogMaintenanceReport {
+  flushed_coalesced: boolean;
+  compressed_files: number;
+  saved_bytes: number;
+  deleted_stale_files: number;
+  total_dir_bytes: number;
+  archive_count: number;
+  compressed_count: number;
+}

@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const ROOT_DIR = path.resolve(__dirname, '..');
+const ROOT_DIR = path.resolve(__dirname, '..', '..');
 
 const SSH_USER = 'ibssh_jgzat7ocfg4cmtio5kha7mkj2m';
 const SSH_HOST = 'ssh.instabox.sh';
@@ -63,7 +63,7 @@ function syncSource() {
   const macSourceDir = path.join(ROOT_DIR, 'dist-packages', 'source-macos');
   if (!fs.existsSync(macSourceDir)) {
     console.log(`⚠️ 未检测到切分源码，正在自动触发切分...`);
-    safeRun(process.execPath, [path.join(__dirname, 'slice-platform.mjs'), '--platform=macos']);
+    safeRun(process.execPath, [path.join(__dirname, '..', 'build', 'slice-platform.mjs'), '--platform=macos']);
   }
 
   // 1. 创建远端目标目录

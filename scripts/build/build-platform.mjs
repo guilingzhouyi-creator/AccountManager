@@ -28,7 +28,7 @@ import { checkVersionOverlap, formatOverlapWarning, recordBuild } from './versio
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const ROOT_DIR = path.resolve(__dirname, '..');
+const ROOT_DIR = path.resolve(__dirname, '..', '..');
 
 const SSH_USER = 'ibssh_jgzat7ocfg4cmtio5kha7mkj2m';
 const SSH_HOST = 'ssh.instabox.sh';
@@ -106,7 +106,7 @@ function createZipArchive(sourceDir, zipPath, filesToInclude) {
 }
 
 function generateWindowsHelperFiles(targetDir, version) {
-  const assetDir = path.join(__dirname, 'assets', 'windows');
+  const assetDir = path.join(__dirname, '..', 'assets', 'windows');
 
   // 1. 快捷方式创建助手
   const createSrc = path.join(assetDir, '快捷方式创建助手.bat');
@@ -184,27 +184,56 @@ function buildWindows() {
 
   // 5. 归档二进制产物并生成辅助脚本
   console.log(`\n🚚 [5/6] 归档封装产物至 dist-release/windows/...`);
-  const targetRelease = path.join(tauriDir, 'target', 'release');
-  const baseFiles = [
-    { src: 'Google-Account-Manager-w.exe', dest: 'Google-Account-Manager-w.exe' },
-    { src: 'GoogleAccountManager-w.exe', dest: 'GoogleAccountManager-w.exe' },
-    { src: 'WebView2Loader.dll', dest: 'WebView2Loader.dll' }
-  ];
+  const releaseCandidateDirs = [path.join(tauriDir, 'target', 'release')];
+  try {
+    const metaProc = spawnSync(
+      'cargo',
+      ['metadata', '--no-deps', '--format-version=1', '--manifest-path', path.join(tauriDir, 'Cargo.toml')],
+      { encoding: UTF8_ENCODING, cwd: tauriDir },
+    );
+    if (metaProc.status === 0 && metaProc.stdout) {
+      const meta = JSON.parse(metaProc.stdout);
+      const buildRoot = meta.build_directory || meta.target_directory;
+      if (buildRoot) {
+        const buildRelease = path.join(buildRoot, 'release');
+        if (!releaseCandidateDirs.includes(buildRelease)) {
+          releaseCandidateDirs.push(buildRelease);
+        }
+      }
+    }
+  } catch {
+    // Fallback to target/release only
+  }
+
+  const targetRelease = releaseCandidateDirs[0];
+  const resolveRealReleaseArtifact = (fileName) => {
+    for (const dir of releaseCandidateDirs) {
+      const candidate = path.join(dir, fileName);
+      if (fs.existsSync(candidate) && fs.statSync(candidate).size > 1024) {
+        return candidate;
+      }
+    }
+    return null;
+  };
+
+  const baseFiles = ['Google-Account-Manager-w.exe', 'GoogleAccountManager-w.exe', 'WebView2Loader.dll'];
 
   for (const item of baseFiles) {
-    const srcPath = path.join(targetRelease, item.src);
-    const destPath = path.join(releaseDist, item.dest);
-    if (fs.existsSync(srcPath)) {
+    const srcPath = resolveRealReleaseArtifact(item);
+    const destPath = path.join(releaseDist, item);
+    if (srcPath) {
       fs.copyFileSync(srcPath, destPath);
-      console.log(`  -> 写入: ${item.dest} (${formatSize(fs.statSync(destPath).size)})`);
+      console.log(`  -> 写入: ${item} (${formatSize(fs.statSync(destPath).size)})`);
     } else {
-      console.warn(`  ⚠️ 未找到源文件: ${item.src}`);
+      console.warn(`  ⚠️ 未找到有效的 Release 产物: ${item}`);
     }
   }
 
   // 处理 NSIS 安装包
   const setupExeDest = `Google-Account-Manager-v${version}-windows-x64-setup.exe`;
-  const nsisBundleDir = path.join(targetRelease, 'bundle', 'nsis');
+  const nsisBundleDir = releaseCandidateDirs
+    .map((dir) => path.join(dir, 'bundle', 'nsis'))
+    .find((dir) => fs.existsSync(dir)) || path.join(targetRelease, 'bundle', 'nsis');
   if (fs.existsSync(nsisBundleDir)) {
     const nsisFiles = fs.readdirSync(nsisBundleDir);
     // 优先精确匹配当前版本号，防止旧版本构建残留导致复制错误版本
@@ -430,7 +459,7 @@ function buildMacOSRemote() {
 
   // 2. 同步源码至远端构建机
   console.log(`\n🔄 [2/5] 同步切分源码至远端交叉编译构建集群...`);
-  safeRun(process.execPath, [path.join(__dirname, 'remote-verify.mjs'), 'sync']);
+  safeRun(process.execPath, [path.join(__dirname, '..', 'qa', 'remote-verify.mjs'), 'sync']);
 
   // 3. 在远端执行双架构编译与 Universal 2 二进制合并
   console.log(`\n⚙️ [3/5] 云端编译 Apple Silicon (arm64) 与 Intel (x86_64) 二进制，并生成 Universal 2 镜像...`);

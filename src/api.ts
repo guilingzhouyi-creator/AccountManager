@@ -26,6 +26,10 @@ import type {
   ProxyEnvironment,
   LaunchResult,
   AppVersionInfo,
+  AgentDiagnosticReport,
+  LogEventRecord,
+  LogStats,
+  LogMaintenanceReport,
 } from './types';
 
 // 检测是否在 Tauri 原生桌面环境中运行
@@ -35,21 +39,83 @@ const isTauri = () =>
     '__TAURI_INTERNALS__' in window ||
     '__TAURI__' in window);
 
-// 确定 HTTP 后端 API 服务地址（浏览器端模式与桌面端高可用通道）
-function getApiBaseUrl(): string {
-  if (typeof window === 'undefined') return 'http://127.0.0.1:28888';
-  // 如果当前页面直接由后端 28888 端口提供服务，直接使用相对路径
-  if (window.location.port === '28888') {
+interface GatewayBridgeInfo {
+  port: number;
+  token: string;
+}
+
+const DEFAULT_GATEWAY_PORT = 28888;
+let cachedBridge: GatewayBridgeInfo | null = null;
+
+function readMetaGatewayBridge(): GatewayBridgeInfo | null {
+  if (typeof document === 'undefined') return null;
+  const tokenMeta = document.querySelector('meta[name="gam-gateway-token"]')?.getAttribute('content') || '';
+  const portRaw = document.querySelector('meta[name="gam-gateway-port"]')?.getAttribute('content') || '';
+  if (!tokenMeta) return null;
+  const parsedPort = Number.parseInt(portRaw, 10);
+  const currentPort =
+    typeof window !== 'undefined' && window.location.port
+      ? Number.parseInt(window.location.port, 10)
+      : DEFAULT_GATEWAY_PORT;
+  return {
+    port: Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : currentPort || DEFAULT_GATEWAY_PORT,
+    token: tokenMeta,
+  };
+}
+
+async function resolveGatewayBridge(): Promise<GatewayBridgeInfo> {
+  if (cachedBridge && cachedBridge.token) {
+    return cachedBridge;
+  }
+  const fromMeta = readMetaGatewayBridge();
+  if (fromMeta) {
+    cachedBridge = fromMeta;
+    return fromMeta;
+  }
+  if (isTauri()) {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      const info = await invoke<GatewayBridgeInfo>('get_http_bridge_info');
+      if (info && info.token) {
+        cachedBridge = info;
+        return info;
+      }
+    } catch (err) {
+      console.warn('[API] Failed to resolve Tauri gateway bridge info:', err);
+    }
+  }
+  const fallbackPort =
+    typeof window !== 'undefined' && window.location.port && window.location.port !== '5173'
+      ? Number.parseInt(window.location.port, 10) || DEFAULT_GATEWAY_PORT
+      : DEFAULT_GATEWAY_PORT;
+  return { port: fallbackPort, token: '' };
+}
+
+function getApiBaseUrl(port: number): string {
+  if (typeof window === 'undefined') return `http://127.0.0.1:${port}`;
+  if (window.location.port === String(port)) {
     return '';
   }
-  // 无论是在 Tauri 客户端还是在 Vite 开发端口，均指向本地 28888 核心服务端口
-  return 'http://127.0.0.1:28888';
+  return `http://127.0.0.1:${port}`;
+}
+
+function isTauriTransportError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  const lower = msg.toLowerCase();
+  return (
+    lower.includes('__tauri_internals__') ||
+    lower.includes('failed to fetch dynamically imported module') ||
+    lower.includes('cannot find module') ||
+    (lower.includes('command') && lower.includes('not found')) ||
+    lower.includes('tauri ipc') ||
+    lower.includes('not running in tauri')
+  );
 }
 
 /**
  * 统一后端通信中枢 (Dual-Engine: Tauri Native IPC + Local HTTP Gateway)
  * 1. 优先尝试本地原生 Tauri IPC，极速无网络协议开销；
- * 2. 遇到 IPC 约束或在外部浏览器访问时，平滑降级至本地 28888 原生 HTTP 守护进程；
+ * 2. 仅在 IPC 通道本身不可用或浏览器访问时降级至本地 HTTP，附带运行时 Bearer Token 鉴权，绝不重放业务报错；
  * 3. 自带握手重试机制，杜绝“无法连接后端服务”问题。
  */
 async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -59,21 +125,29 @@ async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
       const { invoke } = await import('@tauri-apps/api/core');
       return await invoke<T>(cmd, args);
     } catch (ipcErr: unknown) {
-      console.warn(`[Tauri 原生 IPC 调用异常，平滑降级至本地 HTTP 通道] ${cmd}:`, ipcErr);
+      if (!isTauriTransportError(ipcErr)) {
+        throw ipcErr instanceof Error ? ipcErr : new Error(String(ipcErr));
+      }
+      console.warn(`[Tauri IPC 通道不可用，降级至本地 HTTP 通道] ${cmd}:`, ipcErr);
     }
   }
 
-  // 2. 本地 HTTP 核心通道
-  const baseUrl = getApiBaseUrl();
+  // 2. 本地 HTTP 核心通道（携带启动会话 Bearer Token）
+  const bridge = await resolveGatewayBridge();
+  const baseUrl = getApiBaseUrl(bridge.port);
   const url = `${baseUrl}/api/${cmd}`;
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (bridge.token) {
+    headers['Authorization'] = `Bearer ${bridge.token}`;
+  }
 
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const response = await fetch(url, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers,
         body: JSON.stringify(args || {}),
       });
 
@@ -132,6 +206,8 @@ export const api = {
   unlockVault: (path: string, password: string) =>
     tauriInvoke<VaultStatus>('unlock_vault', { path, password }),
   lockVault: () => tauriInvoke<VaultStatus>('lock_vault'),
+  changeVaultPassword: (currentPassword: string, newPassword: string) =>
+    tauriInvoke<void>('change_vault_password', { currentPassword, newPassword }),
   listAccounts: () => tauriInvoke<GoogleAccount[]>('list_accounts'),
   createAccount: (account: Partial<GoogleAccount>) =>
     tauriInvoke<GoogleAccount>('create_account', { account }),
@@ -158,8 +234,8 @@ export const api = {
   importAccountsJson: (jsonContent: string) =>
     tauriInvoke<number>('import_accounts_json', { jsonContent }),
   getTotp: (secret: string) => tauriInvoke<TotpResult>('get_totp', { secret }),
-  launchBrowser: (account: GoogleAccount, dataDir?: string, targetUrl?: string) =>
-    tauriInvoke<LaunchResult>('launch_browser', { account, dataDir, targetUrl }),
+  launchBrowser: (account: GoogleAccount, dataDir?: string, targetUrl?: string, syncHostPasswords?: boolean) =>
+    tauriInvoke<LaunchResult>('launch_browser', { account, dataDir, targetUrl, syncHostPasswords }),
   getPendingOAuth: async (): Promise<string | null> => {
     try {
       return await tauriInvoke<string | null>('get_pending_oauth');
@@ -196,7 +272,8 @@ export const api = {
     tauriInvoke<string[]>('get_recent_logs', { maxLines: lines || 200 }),
   clearLogs: () => tauriInvoke<void>('clear_logs'),
   openLogsDir: () => tauriInvoke<void>('open_logs_dir'),
-  getLogStats: () => tauriInvoke<{ path: string; size_bytes: number; size_mb: string; exists: boolean }>('get_log_stats'),
+  getLogStats: () => tauriInvoke<LogStats>('get_log_stats'),
+  maintainLogs: () => tauriInvoke<LogMaintenanceReport>('maintain_logs'),
   getCrashLog: async (): Promise<string | null> => {
     try {
       return await tauriInvoke<string | null>('get_crash_log');
@@ -227,5 +304,14 @@ export const api = {
       throw new Error(`导出诊断包文件失败: ${e instanceof Error ? e.message : String(e)}`);
     }
   },
+  getAgentDiagnostics: async (): Promise<AgentDiagnosticReport> => {
+    try {
+      return await tauriInvoke<AgentDiagnosticReport>('get_agent_diagnostics');
+    } catch (e: unknown) {
+      throw new Error(`获取 Agent 诊断快照失败: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  },
+  getRecentEvents: (maxEvents?: number) =>
+    tauriInvoke<LogEventRecord[]>('get_recent_events', { maxEvents: maxEvents || 200 }),
   getAppVersionInfo: () => tauriInvoke<AppVersionInfo>('get_app_version_info'),
 };
