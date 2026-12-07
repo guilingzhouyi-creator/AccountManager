@@ -55,7 +55,7 @@ fn compress_file_to_gz(src: &Path, gz_dst: &Path) -> std::io::Result<(u64, u64)>
     Ok((raw_size, gz_size))
 }
 
-fn shift_backup_slot(base_path: &Path, from_idx: usize, to_idx: usize, ext: &str) {
+pub(super) fn shift_backup_slot(base_path: &Path, from_idx: usize, to_idx: usize, ext: &str) {
     for suffix in [format!("{ext}.gz"), ext.to_string()] {
         let from = base_path.with_extension(format!("{from_idx}.{suffix}"));
         let to = base_path.with_extension(format!("{to_idx}.{suffix}"));
@@ -65,7 +65,7 @@ fn shift_backup_slot(base_path: &Path, from_idx: usize, to_idx: usize, ext: &str
     }
 }
 
-pub(super) fn remove_backup_slot(base_path: &Path, idx: usize, ext: &str) {
+pub fn remove_backup_slot(base_path: &Path, idx: usize, ext: &str) {
     for suffix in [format!("{ext}.gz"), ext.to_string()] {
         let target = base_path.with_extension(format!("{idx}.{suffix}"));
         if target.exists() {
@@ -263,8 +263,37 @@ fn read_lines_from_archive_or_plain(path: &Path, is_gzip: bool, out: &mut Vec<St
     }
 }
 
+pub fn collect_log_dir_metrics(dir: &Path) -> (u64, usize, usize) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return (0, 0, 0);
+    };
+    let mut total_bytes = 0u64;
+    let mut archive_count = 0usize;
+    let mut compressed_count = 0usize;
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if !is_managed_log_artifact(name) {
+            continue;
+        }
+        total_bytes += entry.metadata().map(|m| m.len()).unwrap_or(0);
+        if !is_active_primary_log(name) && name != "crash.log" {
+            archive_count += 1;
+            if name.ends_with(".gz") {
+                compressed_count += 1;
+            }
+        }
+    }
+
+    (total_bytes, archive_count, compressed_count)
+}
+
 /// 按时间升序读取主日志及其轮转历史（透明解压 `.gz` 归档与未压缩备份）
-pub(super) fn read_raw_lines_chronological(base_path: &Path, ext: &str) -> Vec<String> {
+pub fn read_raw_lines_chronological(base_path: &Path, ext: &str) -> Vec<String> {
     let mut lines = Vec::new();
     for i in (1..=MAX_BACKUP_FILES).rev() {
         let gz_backup = base_path.with_extension(format!("{i}.{ext}.gz"));

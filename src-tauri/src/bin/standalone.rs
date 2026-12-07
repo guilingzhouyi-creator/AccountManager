@@ -18,7 +18,22 @@
 //!   - Agent Quick Reference:
 //!     - Extraction cache: `%LOCALAPPDATA%/GoogleAccountManager/bin/` or `~/.cache/GoogleAccountManager/bin/`
 
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::todo,
+        clippy::unimplemented
+    )
+)]
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
+#[cfg(feature = "mimalloc-alloc")]
+#[global_allocator]
+static GLOBAL_ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use std::env;
 #[allow(unused_imports)]
@@ -70,10 +85,9 @@ fn compute_fingerprint(core_bytes: &[u8], dll_bytes: &[u8], version_str: &str) -
 fn decompress_zlib_to_file(compressed: &[u8], dest: &std::path::Path) {
     let mut decoder = flate2::read::ZlibDecoder::new(compressed);
     let mut out = Vec::new();
-    if std::io::Read::read_to_end(&mut decoder, &mut out).is_ok() && !out.is_empty() {
+    if std::io::Read::read_to_end(&mut decoder, &mut out).is_ok() && out.len() > 64 {
         let _ = fs::write(dest, out);
-    } else {
-        // Fallback if uncompressed test stub is ever embedded directly
+    } else if cfg!(feature = "testing") {
         let _ = fs::write(dest, compressed);
     }
 }
@@ -83,7 +97,7 @@ fn main() {
 
     // 快速响应版本查询参数，无需解压即可极速输出规范版本号 (例如: v0.1.0w / v0.1.0m)
     if !args.is_empty() && matches!(args[0].as_str(), "--version" | "-v" | "version") {
-        let ver = google_account_manager_core::version::get_formatted_version();
+        let ver = account_manager_core::version::get_formatted_version();
         println!("{ver}");
         return;
     }
@@ -95,25 +109,25 @@ fn main() {
 
         // 启动前检查并安全自愈此前残留的浏览器接管状态 (仅主进程，非 transient shim 调用)
         if !is_shim_call {
-            let _ = google_account_manager_core::shim::check_and_recover_stale_hijack();
+            let _ = account_manager_core::shim::check_and_recover_stale_hijack();
         }
 
         // 优先采用用户标准本地应用环境 (%LOCALAPPDATA%)，兜底临时目录，不依赖任何特定计算机名或固定路径
         let base_dir = env::var("LOCALAPPDATA")
             .map(PathBuf::from)
             .unwrap_or_else(|_| env::temp_dir());
-        let run_dir = base_dir.join("GoogleAccountManager-w").join("app");
+        let run_dir = base_dir.join("AccountManager-w").join("app");
         let _ = fs::create_dir_all(&run_dir);
 
         let target_dll = run_dir.join("WebView2Loader.dll");
-        let target_exe = run_dir.join("GoogleAccountManager-w_core.exe");
+        let target_exe = run_dir.join("AccountManager-w_core.exe");
         let stamp_file = run_dir.join(".version_fingerprint");
 
         // 基于版本内核指纹的比对校验：仅当版本/载荷指纹变化或目标文件缺失时流式解压写入
         let current_fingerprint = compute_fingerprint(
             CORE_EXE,
             WEBVIEW2_LOADER,
-            &google_account_manager_core::version::get_formatted_version(),
+            &account_manager_core::version::get_formatted_version(),
         );
 
         let target_exe_ready = target_exe.exists()
@@ -145,7 +159,7 @@ fn main() {
             let _ = child.wait();
             // 核心主进程退出后，启动器作为双重保险彻底还原默认浏览器为 Edge
             if !is_shim_call {
-                let _ = google_account_manager_core::shim::restore_default_browser();
+                let _ = account_manager_core::shim::restore_default_browser();
             }
         }
     }
@@ -154,22 +168,21 @@ fn main() {
     {
         let is_shim_call = !args.is_empty() && args[0] == "shim";
         if !is_shim_call {
-            let _ = google_account_manager_core::shim::check_and_recover_stale_hijack();
+            let _ = account_manager_core::shim::check_and_recover_stale_hijack();
         }
 
-        // macOS 环境下的调度器：优先寻找同目录或 App 包内的 GoogleAccountManager-m
+        // macOS 环境下的调度器：优先寻找同目录或 App 包内的 AccountManager-m
         let current_exe = env::current_exe().unwrap_or_default();
         let parent = current_exe
             .parent()
             .map(|p| p.to_path_buf())
             .unwrap_or_default();
-        let sibling_core = parent.join("GoogleAccountManager-m");
-        let app_bundle_core = parent.join("../MacOS/GoogleAccountManager-m");
+        let sibling_core = parent.join("AccountManager-m");
+        let app_bundle_core = parent.join("../MacOS/AccountManager-m");
         let bundled_adjacent_core =
-            parent.join("GoogleAccountManager-m.app/Contents/MacOS/GoogleAccountManager-m");
-        let installed_app_core = PathBuf::from(
-            "/Applications/GoogleAccountManager-m.app/Contents/MacOS/GoogleAccountManager-m",
-        );
+            parent.join("AccountManager-m.app/Contents/MacOS/AccountManager-m");
+        let installed_app_core =
+            PathBuf::from("/Applications/AccountManager-m.app/Contents/MacOS/AccountManager-m");
 
         let target_bin = if bundled_adjacent_core.exists() {
             bundled_adjacent_core
@@ -188,14 +201,14 @@ fn main() {
         if let Ok(mut child) = cmd.spawn() {
             let _ = child.wait();
             if !is_shim_call {
-                let _ = google_account_manager_core::shim::restore_default_browser();
+                let _ = account_manager_core::shim::restore_default_browser();
             }
         }
     }
 
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
-        let ver = google_account_manager_core::version::get_formatted_version();
-        println!("Google Account Manager standalone launcher ({ver})");
+        let ver = account_manager_core::version::get_formatted_version();
+        println!("Account Manager standalone launcher ({ver})");
     }
 }

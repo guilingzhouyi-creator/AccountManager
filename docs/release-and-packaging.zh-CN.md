@@ -2,7 +2,7 @@
 
 > [English](release-and-packaging.md) · [简体中文](release-and-packaging.zh-CN.md) · [文档中心](README.zh-CN.md) · [更新日志](../CHANGELOG.zh-CN.md)
 
-**Google Account Manager** 采用严格的平台产物后缀隔离（Windows 使用 `-w`、macOS 使用 `-m`）以及四维版本号碰撞防线，确保每次交付物可验证、可追溯。
+**账号管理器 (Account Manager)** 采用严格的平台产物后缀隔离（Windows 使用 `-w`、macOS 使用 `-m`）以及四维版本号碰撞防线，确保每次交付物可验证、可追溯。
 
 ---
 
@@ -10,8 +10,8 @@
 
 执行 `npm run slice:all`（或 `slice:w` / `slice:m`）将在 `dist-packages/` 下生成纯净单平台构建树：
 
-- **`dist-packages/source-windows/`**（`vX.Y.Zw`）：启用 `winreg` 与 `tauri-winres`，对应 `GoogleAccountManager-w.exe` 与 `Google-Account-Manager-w.exe`。
-- **`dist-packages/source-macos/`**（`vX.Y.Zm`）：彻底剥离 `winreg` 与 `tauri-winres` 等 Windows 专属依赖，原生支持 Apple Silicon (`aarch64-apple-darwin`) 与 Intel (`x86_64-apple-darwin`) Universal 2 构建。
+- **`dist-packages/source-windows/`**（`vX.Y.Zw`）：启用 `winreg`、`tauri-winres`、`mimalloc-alloc` 与符号剥离链接参数，对应 `AccountManager-w.exe` 与 `Account-Manager-w.exe`。
+- **`dist-packages/source-macos/`**（`vX.Y.Zm`）：彻底剥离 `winreg` 与 `tauri-winres` 等 Windows 专属依赖并开启 `-Wl,-dead_strip`，原生支持 Apple Silicon (`aarch64-apple-darwin`) 与 Intel (`x86_64-apple-darwin`) Universal 2 构建。
 
 ---
 
@@ -33,18 +33,18 @@
 dist-release/
 ├── RELEASE_LEDGER.json
 ├── windows/
-│   ├── Google-Account-Manager-vX.Y.Z-windows-x64-setup.exe
-│   ├── Google-Account-Manager-vX.Y.Z-windows-x64.zip
-│   ├── Google-Account-Manager-w.exe
-│   ├── GoogleAccountManager-w.exe
+│   ├── Account-Manager-vX.Y.Z-windows-x64-setup.exe
+│   ├── Account-Manager-vX.Y.Z-windows-x64.zip
+│   ├── Account-Manager-w.exe
+│   ├── AccountManager-w.exe
 │   ├── WebView2Loader.dll
 │   ├── 快捷方式创建助手.bat / 卸载快捷方式.bat / 使用与安装说明.txt
 │   ├── RELEASE_INFO.json
 │   └── SHA256SUMS.txt
 └── macos/
-    ├── GoogleAccountManager-m.app
-    ├── Google-Account-Manager-m.tar.gz
-    ├── GoogleAccountManager-m / Google-Account-Manager-m
+    ├── AccountManager-m.app
+    ├── Account-Manager-m.tar.gz
+    ├── AccountManager-m / Account-Manager-m
     ├── RELEASE_INFO.json
     └── SHA256SUMS.txt
 ```
@@ -53,8 +53,14 @@ dist-release/
 # 本地打包 Windows NSIS 安装包、便携 Zip 与 SHA256SUMS.txt
 npm run build:w
 
-# 同步桌面快捷方式至 dist-release/windows/GoogleAccountManager-w.exe
+# 校验发行产物零调试符号、零 .pdb、零前端 console.* 与无诊断/测试残留
+npm run verify:prod
+
+# 同步桌面快捷方式至 dist-release/windows/AccountManager-w.exe
 npm run shortcut:update
+
+# 深度回收构建缓存并清理历史过期制品
+npm run clean:deep
 
 # 生成本地 CycloneDX 1.5 软件物料清单（SBOM）
 node scripts/build/generate-sbom.mjs --platform=windows

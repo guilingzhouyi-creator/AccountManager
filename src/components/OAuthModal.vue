@@ -133,9 +133,9 @@
 
           <div v-if="displayAccounts.length === 0" class="empty-hint">
             <span v-if="searchQuery">🔍 未找到与 "{{ searchQuery }}" 匹配的隔离账号。</span>
-            <span v-else-if="filterTab === 'unauth'">🎉 所有 Google 账号均已完成 OAuth 认证！</span>
+            <span v-else-if="filterTab === 'unauth'">🎉 所有账号均已完成 OAuth 认证！</span>
             <span v-else-if="filterTab === 'authed'">暂无已完成 OAuth 认证账号，请切换到待认证。</span>
-            <span v-else>保险箱中暂无 Google 账号，请先在主界面添加账号。</span>
+            <span v-else>保险箱中暂无账号，请先在主界面添加账号。</span>
           </div>
         </div>
 

@@ -29,6 +29,7 @@ test('buildCycloneDxBom generates valid CycloneDX 1.5 metadata and Rust + npm co
   const bom = buildCycloneDxBom({ platform: 'windows', version });
   assert.equal(bom.bomFormat, 'CycloneDX');
   assert.equal(bom.specVersion, '1.5');
+  assert.equal(bom.metadata.component.name, 'Account-Manager (windows)');
   assert.equal(bom.metadata.component.version, version);
   assert.ok(bom.components.some((comp) => comp.purl.startsWith('pkg:cargo/aes-gcm@')));
   assert.ok(bom.components.some((comp) => comp.purl.startsWith('pkg:cargo/argon2@')));

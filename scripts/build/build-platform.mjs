@@ -238,12 +238,12 @@ function buildWindows() {
     safeRun(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['tauri', 'build', '--bundles', 'nsis', '--ci']);
   } catch (e) {
     console.warn(`  ⚠️ NSIS 打包失败或受限，回退至纯 Cargo 编译: ${e.message}`);
-    safeRun(CARGO_CMD, ['build', RELEASE_FLAG, BIN_FLAG, 'GoogleAccountManager-w'], { cwd: tauriDir });
+    safeRun(CARGO_CMD, ['build', RELEASE_FLAG, BIN_FLAG, 'AccountManager-w'], { cwd: tauriDir });
   }
 
-  // 4. 编译免安装独立启动器 Google-Account-Manager-w.exe
-  console.log(`\n⚙️ [4/6] 编译免安装独立启动器 Google-Account-Manager-w.exe...`);
-  safeRun(CARGO_CMD, ['build', RELEASE_FLAG, BIN_FLAG, 'Google-Account-Manager-w', NO_DEFAULT_FEATURES_FLAG], { cwd: tauriDir });
+  // 4. 编译免安装独立启动器 Account-Manager-w.exe
+  console.log(`\n⚙️ [4/6] 编译免安装独立启动器 Account-Manager-w.exe...`);
+  safeRun(CARGO_CMD, ['build', RELEASE_FLAG, BIN_FLAG, 'Account-Manager-w', NO_DEFAULT_FEATURES_FLAG, '--features', 'mimalloc-alloc'], { cwd: tauriDir });
 
   // 5. 归档二进制产物并生成辅助脚本
   console.log(`\n🚚 [5/6] 归档封装产物至 dist-release/windows/...`);
@@ -259,9 +259,9 @@ function buildWindows() {
     return null;
   };
 
-  const baseFiles = ['Google-Account-Manager-w.exe', 'GoogleAccountManager-w.exe', 'WebView2Loader.dll'];
+  const baseFiles = ['Account-Manager-w.exe', 'AccountManager-w.exe', 'WebView2Loader.dll'];
 
-  const requiredWindowsBins = new Set(['Google-Account-Manager-w.exe', 'GoogleAccountManager-w.exe']);
+  const requiredWindowsBins = new Set(['Account-Manager-w.exe', 'AccountManager-w.exe']);
   for (const item of baseFiles) {
     const srcPath = resolveRealReleaseArtifact(item);
     const destPath = path.join(releaseDist, item);
@@ -276,7 +276,7 @@ function buildWindows() {
   }
 
   // 处理 NSIS 安装包
-  const setupExeDest = `Google-Account-Manager-v${version}-windows-x64-setup.exe`;
+  const setupExeDest = `Account-Manager-v${version}-windows-x64-setup.exe`;
   const nsisBundleDir = releaseCandidateDirs
     .map((dir) => path.join(dir, 'bundle', 'nsis'))
     .find((dir) => fs.existsSync(dir)) || path.join(targetRelease, 'bundle', 'nsis');
@@ -298,12 +298,12 @@ function buildWindows() {
   console.log(`  -> 写入辅助工具: 快捷方式创建助手.bat, 卸载快捷方式.bat, 使用与安装说明.txt`);
 
   // 6. 制作便携式完整分发 Zip 包
-  console.log(`\n📦 [6/6] 制作便携免安装发行包 (Google-Account-Manager-v${version}-windows-x64.zip)...`);
-  const zipFileName = `Google-Account-Manager-v${version}-windows-x64.zip`;
+  console.log(`\n📦 [6/6] 制作便携免安装发行包 (Account-Manager-v${version}-windows-x64.zip)...`);
+  const zipFileName = `Account-Manager-v${version}-windows-x64.zip`;
   const zipDestPath = path.join(releaseDist, zipFileName);
   const portableFiles = [
-    'Google-Account-Manager-w.exe',
-    'GoogleAccountManager-w.exe',
+    'Account-Manager-w.exe',
+    'AccountManager-w.exe',
     'WebView2Loader.dll',
     '快捷方式创建助手.bat',
     '卸载快捷方式.bat',
@@ -324,7 +324,7 @@ function buildWindows() {
   });
 
   // 快速执行验证
-  const standaloneExe = path.join(releaseDist, 'Google-Account-Manager-w.exe');
+  const standaloneExe = path.join(releaseDist, 'Account-Manager-w.exe');
   if (fs.existsSync(standaloneExe)) {
     const verProc = spawnSync(standaloneExe, ['--version'], { encoding: UTF8_ENCODING });
     if (verProc.status !== 0) {
@@ -342,7 +342,7 @@ function buildWindows() {
   console.log(`已就绪发行制品:`);
   console.log(`  💿 安装包: ${setupExeDest}`);
   console.log(`  📦 便携包: ${zipFileName}`);
-  console.log(`  🚀 独立版: Google-Account-Manager-w.exe`);
+  console.log(`  🚀 独立版: Account-Manager-w.exe`);
 }
 
 function buildMacOSNative() {
@@ -358,7 +358,7 @@ function buildMacOSNative() {
   const releaseDist = path.join(ROOT_DIR, 'dist-release', PLATFORM_MACOS);
   fs.mkdirSync(releaseDist, { recursive: true });
 
-  // 1. 构建前端并同步 macOS 专属源码切片 (包含正确的 GoogleAccountManager-m / -m 二进制名与 ../dist)
+  // 1. 构建前端并同步 macOS 专属源码切片 (包含正确的 AccountManager-m / -m 二进制名与 ../dist)
   console.log(`\n🎨 [1/4] 构建 Vite 前端资源 (dist/) 并切分 macOS 工程...`);
   safeRun('npm', ['run', 'build']);
   safeRun(process.execPath, [path.join(__dirname, 'slice-platform.mjs'), '--platform=macos']);
@@ -366,20 +366,20 @@ function buildMacOSNative() {
 
   // 2-3. 双架构编译 (核心桌面应用启用默认 desktop/Tauri 特性；独立启动器使用无桌面轻量特性)
   console.log(`\n⚙️ [2-3/4] 编译 Apple Silicon + Intel 二进制并合并 Universal 2...`);
-  const standaloneUniv = buildMacUniversalBinary(macTauriDir, releaseDist, 'Google-Account-Manager-m', true);
-  const coreUniv = buildMacUniversalBinary(macTauriDir, releaseDist, 'GoogleAccountManager-m', false);
+  const standaloneUniv = buildMacUniversalBinary(macTauriDir, releaseDist, 'Account-Manager-m', true);
+  const coreUniv = buildMacUniversalBinary(macTauriDir, releaseDist, 'AccountManager-m', false);
   safeRun('chmod', ['+x', standaloneUniv, coreUniv]);
 
   // 4. 组装 .app 包与 tar.gz 分发包
-  console.log(`\n📦 [4/4] 组装 GoogleAccountManager-m.app 捆绑包与分发包...`);
-  const appBundle = path.join(releaseDist, 'GoogleAccountManager-m.app');
+  console.log(`\n📦 [4/4] 组装 AccountManager-m.app 捆绑包与分发包...`);
+  const appBundle = path.join(releaseDist, 'AccountManager-m.app');
   const appMacOS = path.join(appBundle, 'Contents', 'MacOS');
   const appResources = path.join(appBundle, 'Contents', 'Resources');
   fs.mkdirSync(appMacOS, { recursive: true });
   fs.mkdirSync(appResources, { recursive: true });
 
-  fs.copyFileSync(coreUniv, path.join(appMacOS, 'GoogleAccountManager-m'));
-  safeRun('chmod', ['+x', path.join(appMacOS, 'GoogleAccountManager-m')]);
+  fs.copyFileSync(coreUniv, path.join(appMacOS, 'AccountManager-m'));
+  safeRun('chmod', ['+x', path.join(appMacOS, 'AccountManager-m')]);
 
   const iconSrc = path.join(macTauriDir, 'icons', 'icon.ico');
   if (fs.existsSync(iconSrc)) {
@@ -395,17 +395,17 @@ function buildMacOSNative() {
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>CFBundleName</key>
-    <string>GoogleAccountManager-m</string>
+    <string>AccountManager-m</string>
     <key>CFBundleDisplayName</key>
-    <string>Google 账号管理保险箱</string>
+    <string>账号管理器</string>
     <key>CFBundleIdentifier</key>
-    <string>com.local.googleaccountmanager.macos</string>
+    <string>com.local.accountmanager.macos</string>
     <key>CFBundleVersion</key>
     <string>${version}</string>
     <key>CFBundleShortVersionString</key>
     <string>v${version}m</string>
     <key>CFBundleExecutable</key>
-    <string>GoogleAccountManager-m</string>
+    <string>AccountManager-m</string>
     <key>CFBundleIconFile</key>
     <string>icon</string>
     <key>LSMinimumSystemVersion</key>
@@ -420,7 +420,7 @@ function buildMacOSNative() {
             <key>CFBundleTypeRole</key>
             <string>Viewer</string>
             <key>CFBundleURLName</key>
-            <string>com.local.googleaccountmanager.macos.http</string>
+            <string>com.local.accountmanager.macos.http</string>
             <key>CFBundleURLSchemes</key>
             <array>
                 <string>http</string>
@@ -434,14 +434,14 @@ function buildMacOSNative() {
   fs.writeFileSync(path.join(appBundle, 'Contents', 'Info.plist'), plist, UTF8_ENCODING);
 
   // 打包 tar.gz 与 macOS .app Zip 分发包
-  const tarballPath = path.join(releaseDist, 'Google-Account-Manager-m.tar.gz');
-  safeRun('tar', ['-czf', tarballPath, 'GoogleAccountManager-m', 'Google-Account-Manager-m', 'GoogleAccountManager-m.app'], { cwd: releaseDist });
+  const tarballPath = path.join(releaseDist, 'Account-Manager-m.tar.gz');
+  safeRun('tar', ['-czf', tarballPath, 'AccountManager-m', 'Account-Manager-m', 'AccountManager-m.app'], { cwd: releaseDist });
 
-  const appZipPath = path.join(releaseDist, 'GoogleAccountManager-m-macOS.zip');
+  const appZipPath = path.join(releaseDist, 'AccountManager-m-macOS.zip');
   if (fs.existsSync(appZipPath)) {
     fs.rmSync(appZipPath, { force: true });
   }
-  safeRun('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', 'GoogleAccountManager-m.app', appZipPath], { cwd: releaseDist });
+  safeRun('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', 'AccountManager-m.app', appZipPath], { cwd: releaseDist });
 
   // 生成 SHA256SUMS.txt、RELEASE_INFO.json 并记录至版本追踪全局台账
   writeReleaseManifest({
@@ -454,23 +454,23 @@ function buildMacOSNative() {
       isUniversalBinary: true,
     },
     bundleDescriptions: {
-      'GoogleAccountManager-m.app': {
+      'AccountManager-m.app': {
         type: 'macOS Native Application Bundle',
         architectures: UNIVERSAL_ARCH_LABEL,
       },
-      'GoogleAccountManager-m-macOS.zip': {
+      'AccountManager-m-macOS.zip': {
         type: 'macOS App Zip Archive',
         architectures: UNIVERSAL_ARCH_LABEL,
       },
-      'GoogleAccountManager-m': {
+      'AccountManager-m': {
         type: 'Mach-O Universal Executable',
         architectures: UNIVERSAL_ARCH_LABEL,
       },
-      'Google-Account-Manager-m': {
+      'Account-Manager-m': {
         type: 'Mach-O Universal Executable',
         architectures: UNIVERSAL_ARCH_LABEL,
       },
-      'Google-Account-Manager-m.tar.gz': {
+      'Account-Manager-m.tar.gz': {
         type: 'Gzip Compressed Tarball',
         architectures: UNIVERSAL_ARCH_LABEL,
       },

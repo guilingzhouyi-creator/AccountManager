@@ -1,21 +1,27 @@
 [package]
-name = "google-account-manager-core"
+name = "account-manager-core"
 version = "0.2.3"
 edition = "2021"
 license = "MIT"
-default-run = "GoogleAccountManager-w"
+default-run = "AccountManager-w"
 
 [lib]
-name = "google_account_manager_core"
+name = "account_manager_core"
 path = "src/lib.rs"
+bench = false
 
 [[bin]]
-name = "GoogleAccountManager-w"
+name = "AccountManager-w"
 path = "src/main.rs"
+bench = false
 
 [[bin]]
-name = "Google-Account-Manager-w"
+name = "Account-Manager-w"
 path = "src/bin/standalone.rs"
+bench = false
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
 
 [dependencies]
 tauri = { version = "2.1", features = [], optional = true }
@@ -31,13 +37,17 @@ zeroize = { version = "1.8", features = ["derive"] }
 uuid = { version = "1.10", features = ["v4", "serde"] }
 thiserror = "1.0"
 flate2 = "1.0"
+mimalloc = { version = "0.1", default-features = false, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
 
 [features]
-default = ["desktop"]
+default = ["desktop", "mimalloc-alloc"]
 desktop = ["dep:tauri", "dep:tauri-build"]
+mimalloc-alloc = ["dep:mimalloc"]
+diagnostics = []
+testing = []
 
 [build-dependencies]
 tauri-build = { version = "2.0", features = [], optional = true }
@@ -92,5 +102,8 @@ incremental = false
 opt-level = "z"
 lto = "fat"
 codegen-units = 1
+debug = 0
+debug-assertions = false
+overflow-checks = false
 strip = "symbols"
 panic = "abort"

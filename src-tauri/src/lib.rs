@@ -16,6 +16,18 @@
 //!   - Agent Quick Reference:
 //!     - Modules: `crypto`, `vault`, `proxy`, `browser`, `dialog`, `logger`, `shim`, `version`, `server`, `window_state`, `paths`
 
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::todo,
+        clippy::unimplemented
+    )
+)]
+
 pub mod browser;
 #[cfg(feature = "desktop")]
 pub mod commands;

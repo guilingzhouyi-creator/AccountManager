@@ -4,7 +4,7 @@
 
 ## Architectural Trust Boundaries
 
-`Google Account Manager` enforces strict offline isolation, authenticated cryptography, and local privilege boundaries:
+`Account Manager` enforces strict offline isolation, authenticated cryptography, and local privilege boundaries:
 
 1. **Zero Cloud Egress & Zero-Knowledge `.vault` Storage**:
    - All account credentials are encrypted locally using **Argon2id** (`m_cost = 65536 KiB`, `t_cost = 3`, `p_cost = 1`) and **AES-256-GCM** (`GACV` binary envelope: `Magic[4] + Version[2] + Salt[32] + Nonce[12] + Ciphertext + Tag[16]`).
@@ -14,10 +14,11 @@
    - Binds strictly to `127.0.0.1` (default port `28888`, fallback dynamic port) for browser fallback mode.
    - Authenticates requests with an ephemeral per-session CSPRNG Bearer token (`runtime_gateway.json`) validated via constant-time string comparison (`constant_time_str_eq`) and strict `Origin` allowlisting (`tauri://localhost`, `127.0.0.1`, `localhost`, `[::1]`).
 3. **Browser Sandbox & Credential Hygiene**:
-   - Each account launches into an isolated `User Data Dir` under `~/.google_account_manager/browsers/` with explicit WebRTC non-proxied UDP blocking, QUIC disabling, and deterministic fingerprint stealth.
+   - Each account launches into an isolated `User Data Dir` under `~/.account_manager/browsers/` with explicit WebRTC non-proxied UDP blocking, QUIC disabling, and deterministic fingerprint stealth.
    - Inactive profile credentials are scrubbed before relaunch (`scrub_inactive_profile_credentials`) and sensitive clipboard entries auto-clear after timeout.
-4. **Log Redaction (`logger/sanitizer.rs`)**:
-   - Runtime logs (`app.log`), structured JSONL (`events.jsonl`), and diagnostic bundles scrub passwords, 2FA secrets, Bearer/Basic headers, cookies, and query tokens on UTF-8 boundaries before persistence.
+4. **Release Stripping & Log Redaction (`logger/sanitizer.rs`)**:
+   - Runtime logs (`app.log`), structured JSONL (`events.jsonl`), and `crash.log` scrub passwords, 2FA secrets, Bearer/Basic headers, cookies, and query tokens on UTF-8 boundaries before persistence.
+   - Production binaries exclude optional `diagnostics` and `testing` features, drop `console.*` / `debugger` from Web assets, and strip PE32+ COFF/DebugDirectory symbols (`npm run verify:prod`).
 
 ---
 

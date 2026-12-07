@@ -27,7 +27,6 @@ const logContainer = ref<HTMLDivElement | null>(null);
 const logStats = ref<LogStats | null>(null);
 const copiedNotice = ref(false);
 const copiedLineIndex = ref<number | null>(null);
-const exportingDiag = ref(false);
 const maintainingLogs = ref(false);
 const maintenanceNotice = ref('');
 let refreshTimer: number | null = null;
@@ -51,45 +50,6 @@ const copySingleLine = async (line: string, index: number) => {
       copiedLineIndex.value = null;
       copiedLineTimer = null;
     }, 1500);
-  }
-};
-
-const handleExportDiagnostic = async () => {
-  exportingDiag.value = true;
-  try {
-    const reportText = await api.exportDiagnosticReport();
-    const blob = new Blob([reportText], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    const nowStr = new Date().toISOString().slice(0, 19).replace(/[:.]/g, '-');
-    a.href = url;
-    a.download = `google_account_manager_diagnostic_${nowStr}.log`;
-    a.click();
-    URL.revokeObjectURL(url);
-  } catch (err: unknown) {
-    alert(err instanceof Error ? err.message : String(err));
-  } finally {
-    exportingDiag.value = false;
-  }
-};
-
-const handleExportAgentDiagnostics = async () => {
-  exportingDiag.value = true;
-  try {
-    const report = await api.getAgentDiagnostics();
-    const jsonText = JSON.stringify(report, null, 2);
-    const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    const nowStr = new Date().toISOString().slice(0, 19).replace(/[:.]/g, '-');
-    a.href = url;
-    a.download = `gam_agent_diagnostics_${nowStr}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  } catch (err: unknown) {
-    alert(err instanceof Error ? err.message : String(err));
-  } finally {
-    exportingDiag.value = false;
   }
 };
 
@@ -144,8 +104,8 @@ const handleDownloadCurrentLog = () => {
   const nowStr = new Date().toISOString().slice(0, 19).replace(/[:.]/g, '-');
   a.href = url;
   a.download = isCrash
-    ? `gam_crash_${nowStr}.log`
-    : `gam_app_${nowStr}.log`;
+    ? `am_crash_${nowStr}.log`
+    : `am_app_${nowStr}.log`;
   a.click();
   URL.revokeObjectURL(url);
 };
@@ -485,24 +445,6 @@ onUnmounted(() => {
 
           <button class="btn-tool" @click="handleDownloadCurrentLog" title="下载当前日志文件到本地">
             💾 下载日志
-          </button>
-
-          <button
-            class="btn-tool primary"
-            :disabled="exportingDiag"
-            @click="handleExportDiagnostic"
-            title="一键打包系统运行环境与脱敏日志并保存为排障文件"
-          >
-            {{ exportingDiag ? '生成中...' : '📦 导出排障报告' }}
-          </button>
-
-          <button
-            class="btn-tool"
-            :disabled="exportingDiag"
-            @click="handleExportAgentDiagnostics"
-            title="导出结构化 JSON 诊断快照（gam-agent-diagnostics/v1），高度适合 AI Agent 分析排查"
-          >
-            {{ exportingDiag ? '生成中...' : '🤖 导出 Agent JSON' }}
           </button>
 
           <button class="btn-tool" @click="handleCopyAll" title="复制当前视图中所有日志">

@@ -38,6 +38,7 @@ export const DELIMITERS = {
  * Canonical account type identifiers and domain descriptors.
  */
 export const ACCOUNT_TYPES = {
+  GENERAL: 'General',
   GOOGLE: 'Google',
   CHATGPT: 'ChatGPT',
   GMAIL_DOMAIN: '@gmail.com',

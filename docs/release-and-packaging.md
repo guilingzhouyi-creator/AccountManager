@@ -2,7 +2,7 @@
 
 > [English](release-and-packaging.md) · [简体中文](release-and-packaging.zh-CN.md) · [Docs Hub](README.md) · [Changelog](../CHANGELOG.md)
 
-`Google Account Manager` enforces strict platform isolation (`-w` for Windows, `-m` for macOS) and four-dimensional version collision protection across local and CI release pipelines.
+`Account Manager` enforces strict platform isolation (`-w` for Windows, `-m` for macOS) and four-dimensional version collision protection across local and CI release pipelines.
 
 ---
 
@@ -10,8 +10,8 @@
 
 Running `npm run slice:all` (or `slice:w` / `slice:m`) generates isolated platform source trees under `dist-packages/`:
 
-- **`dist-packages/source-windows/`** (`vX.Y.Zw`): Targets `GoogleAccountManager-w.exe` + `Google-Account-Manager-w.exe` with `winreg` and `tauri-winres` enabled.
-- **`dist-packages/source-macos/`** (`vX.Y.Zm`): Strips Windows-only dependencies (`winreg`, `tauri-winres`) from `Cargo.toml` and `build.rs` so macOS Universal 2 (`aarch64-apple-darwin` + `x86_64-apple-darwin`) compiles cleanly.
+- **`dist-packages/source-windows/`** (`vX.Y.Zw`): Targets `AccountManager-w.exe` + `Account-Manager-w.exe` with `winreg`, `tauri-winres`, `mimalloc-alloc`, and stripped release linker flags enabled.
+- **`dist-packages/source-macos/`** (`vX.Y.Zm`): Strips Windows-only dependencies (`winreg`, `tauri-winres`) from `Cargo.toml` and `build.rs` so macOS Universal 2 (`aarch64-apple-darwin` + `x86_64-apple-darwin`) compiles cleanly with `-Wl,-dead_strip`.
 
 ---
 
@@ -33,18 +33,18 @@ Use `npm run version:bump` (`patch`), `npm run version:bump:minor`, or `npm run 
 dist-release/
 ├── RELEASE_LEDGER.json
 ├── windows/
-│   ├── Google-Account-Manager-vX.Y.Z-windows-x64-setup.exe
-│   ├── Google-Account-Manager-vX.Y.Z-windows-x64.zip
-│   ├── Google-Account-Manager-w.exe
-│   ├── GoogleAccountManager-w.exe
+│   ├── Account-Manager-vX.Y.Z-windows-x64-setup.exe
+│   ├── Account-Manager-vX.Y.Z-windows-x64.zip
+│   ├── Account-Manager-w.exe
+│   ├── AccountManager-w.exe
 │   ├── WebView2Loader.dll
 │   ├── 快捷方式创建助手.bat / 卸载快捷方式.bat / 使用与安装说明.txt
 │   ├── RELEASE_INFO.json
 │   └── SHA256SUMS.txt
 └── macos/
-    ├── GoogleAccountManager-m.app
-    ├── Google-Account-Manager-m.tar.gz
-    ├── GoogleAccountManager-m / Google-Account-Manager-m
+    ├── AccountManager-m.app
+    ├── Account-Manager-m.tar.gz
+    ├── AccountManager-m / Account-Manager-m
     ├── RELEASE_INFO.json
     └── SHA256SUMS.txt
 ```
@@ -55,8 +55,14 @@ dist-release/
 # Local Windows build + portable ZIP + NSIS installer + SHA256SUMS.txt
 npm run build:w
 
-# Sync local Desktop shortcut to dist-release/windows/GoogleAccountManager-w.exe
+# Verify zero-symbol PE32+, zero .pdb, zero console.*, and zero dev/diagnostic leaks
+npm run verify:prod
+
+# Sync local Desktop shortcut to dist-release/windows/AccountManager-w.exe
 npm run shortcut:update
+
+# Reclaim target/slice caches & prune stale binaries
+npm run clean:deep
 
 # Generate CycloneDX 1.5 SBOM locally
 node scripts/build/generate-sbom.mjs --platform=windows

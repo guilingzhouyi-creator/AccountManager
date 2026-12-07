@@ -95,7 +95,7 @@ function pruneOldWindowsReleases(keepCount) {
 
   const entries = fs.readdirSync(winReleaseDir);
   const versionMap = new Map();
-  const verRegex = /^Google-Account-Manager-v(\d+)\.(\d+)\.(\d+)-windows-x64(?:-setup\.exe|\.zip)$/i;
+  const verRegex = /^(?:Account-Manager|Google-Account-Manager)-v(\d+)\.(\d+)\.(\d+)-windows-x64(?:-setup\.exe|\.zip)$/i;
 
   for (const name of entries) {
     const m = verRegex.exec(name);
@@ -143,7 +143,7 @@ function main() {
   }
 
   for (const profile of ['debug', 'release']) {
-    for (const binName of ['GoogleAccountManager-w.exe', 'WebView2Loader.dll']) {
+    for (const binName of ['AccountManager-w.exe', 'GoogleAccountManager-w.exe', 'WebView2Loader.dll']) {
       const p = path.join(TAURI_DIR, 'target', profile, binName);
       if (fs.existsSync(p) && fs.statSync(p).size <= 64) {
         totalReclaimed += fs.statSync(p).size;
@@ -169,7 +169,15 @@ function main() {
   }
 
   if (isDeep) {
-    for (const rootBin of ['Google-Account-Manager.exe', 'Google-Account-Manager-w.exe', 'GoogleAccountManager-w.exe', 'WebView2Loader.dll']) {
+    for (const rootBin of [
+      'Account-Manager.exe',
+      'Account-Manager-w.exe',
+      'AccountManager-w.exe',
+      'Google-Account-Manager.exe',
+      'Google-Account-Manager-w.exe',
+      'GoogleAccountManager-w.exe',
+      'WebView2Loader.dll',
+    ]) {
       const full = path.join(ROOT_DIR, rootBin);
       if (fs.existsSync(full)) {
         const sz = fs.statSync(full).size;
@@ -178,6 +186,24 @@ function main() {
         console.log(`[clean:cache] Removed stale root build binary ${rootBin} (${fmtMb(sz)})`);
       }
     }
+    const releaseDir = path.join(ROOT_DIR, 'dist-release', 'windows');
+    if (fs.existsSync(releaseDir)) {
+      for (const fileName of fs.readdirSync(releaseDir)) {
+        if (
+          fileName.startsWith('Google-Account-Manager-') ||
+          fileName.startsWith('GoogleAccountManager-')
+        ) {
+          const legacyFull = path.join(releaseDir, fileName);
+          if (fs.existsSync(legacyFull) && fs.statSync(legacyFull).isFile()) {
+            const sz = fs.statSync(legacyFull).size;
+            fs.rmSync(legacyFull, { force: true });
+            totalReclaimed += sz;
+            console.log(`[clean:cache] Removed legacy Windows release artifact ${fileName} (${fmtMb(sz)})`);
+          }
+        }
+      }
+    }
+    totalReclaimed += pruneOldWindowsReleases(1);
   }
 
   if (pruneReleases) {

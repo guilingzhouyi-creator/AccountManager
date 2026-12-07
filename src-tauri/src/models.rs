@@ -20,17 +20,20 @@
 use serde::{Deserialize, Serialize};
 
 fn default_account_type() -> String {
-    "Google".to_string()
+    "General".to_string()
 }
 
-/// 账号数据实体（兼容 Google, ChatGPT, Other 全生态）
+/// 账号数据实体（兼容历史 Google / ChatGPT / Other 与通用自定义登录入口）
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AccountEntity {
     #[serde(default)]
     pub id: String,
 
     #[serde(default = "default_account_type")]
-    pub account_type: String, // "Google" | "ChatGPT" | "Other"
+    pub account_type: String, // 历史兼容分类 ("General" | "Google" | "ChatGPT" | "Other")
+
+    #[serde(default)]
+    pub login_url: String, // 自定义登录入口 URL（为空时回退历史 account_type 默认页）
 
     #[serde(default, alias = "account")]
     pub account_email: String,
@@ -107,6 +110,7 @@ impl Default for AccountEntity {
         Self {
             id: String::new(),
             account_type: default_account_type(),
+            login_url: String::new(),
             account_email: String::new(),
             account_name: String::new(),
             password: String::new(),
@@ -136,6 +140,7 @@ impl Default for AccountEntity {
 
 /// 向后兼容的别名，确保原有代码无缝编译
 pub type GoogleAccount = AccountEntity;
+pub type AccountRecord = AccountEntity;
 
 pub const CURRENT_VAULT_SCHEMA_VERSION: u32 = 2;
 

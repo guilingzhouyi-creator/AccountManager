@@ -1,5 +1,5 @@
 <template>
-  <div class="account-card" :class="[mode, (account.account_type || 'Google').toLowerCase(), { 'is-selected': selected }]">
+  <div class="account-card" :class="[mode, 'generic', { 'is-selected': selected }]">
     <!-- 顶部状态栏与操作 -->
     <div class="card-header">
       <div class="account-title-group">
@@ -10,15 +10,12 @@
           @change="$emit('toggle-select', account.id)"
           title="选择此账号进行批量操作"
         />
-        <div class="type-avatar" :class="(account.account_type || 'Google').toLowerCase()">
-          {{ (account.account_type || 'G').charAt(0).toUpperCase() }}
+        <div class="type-avatar generic">
+          {{ (account.account_name || account.account_email || 'A').charAt(0).toUpperCase() }}
         </div>
         <div class="title-details">
           <div class="name-row">
             <span class="account-name">{{ account.account_name || '未命名账号' }}</span>
-            <span class="type-badge" :class="(account.account_type || 'Google').toLowerCase()">
-              {{ account.account_type || 'Google' }}
-            </span>
             <AccountGroupSelect
               :current-group="account.group"
               :existing-groups="existingGroups"

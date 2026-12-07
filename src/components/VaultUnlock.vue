@@ -9,7 +9,7 @@
           </svg>
         </div>
         <div class="brand-title-wrap">
-          <h1>Google 账号管理保险箱</h1>
+          <h1>账号管理器</h1>
           <span
             v-if="appVersion"
             class="app-version-pill"
@@ -18,7 +18,7 @@
             {{ appVersion.formatted_version }}
           </span>
         </div>
-        <p class="subtitle">单文件本地离线加密存储 · 零网络外联 · 2FA 实时算法</p>
+        <p class="subtitle">本地离线单文件加密存储 · 零网络外联 · 2FA 实时动态验证</p>
       </div>
 
       <!-- Agy Studio OAuth 挂起提示条 -->

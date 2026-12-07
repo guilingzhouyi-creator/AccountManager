@@ -16,7 +16,7 @@
           <div class="nav-logo">🔐</div>
           <div>
             <div class="brand-title-row">
-              <span class="brand-title">Google & ChatGPT 智能账号管理器</span>
+              <span class="brand-title">账号管理器</span>
               <span
                 v-if="appVersion"
                 class="brand-version-chip"
@@ -53,7 +53,7 @@
               <span class="dd-status">{{ agyRunning ? '🟢 进程活跃' : '⚪ 待命中' }}</span>
             </div>
             <p class="dd-desc">
-              当 Agy Studio 发起 Google OAuth 时，由系统分发器自动拦截并唤醒本软件分配独立指纹与出口 IP。
+              当 Agy Studio 发起 OAuth 登录授权时，由系统分发器自动拦截并唤醒本软件分配独立指纹与出口 IP。
             </p>
             <div class="dd-actions">
               <button class="dd-btn primary" @click="handleRegisterShim(); showAgyMenu = false">
@@ -135,24 +135,6 @@
 
       <!-- 次级过滤与视图切换栏 -->
       <section class="toolbar-sub">
-        <!-- 平台生态筛选 -->
-        <div class="filter-group">
-          <span class="filter-label">平台:</span>
-          <div class="chip-group">
-            <button
-              v-for="p in platformTabs"
-              :key="p.value"
-              type="button"
-              class="chip-btn"
-              :class="{ active: selectedPlatform === p.value }"
-              @click="selectedPlatform = p.value"
-            >
-              {{ p.label }}
-              <span class="chip-count">{{ getPlatformCount(p.value) }}</span>
-            </button>
-          </div>
-        </div>
-
         <!-- 自定义分组筛选 -->
         <div class="filter-group">
           <span class="filter-label">分组:</span>
@@ -599,7 +581,6 @@ const vaultStatus = reactive<VaultStatus>({
 
 const accounts = ref<GoogleAccount[]>([]);
 const searchQuery = ref('');
-const selectedPlatform = ref('ALL');
 const selectedStatus = ref('ALL');
 const isSortMenuOpen = ref(false);
 const sortDropdownRef = ref<HTMLElement | null>(null);
@@ -773,13 +754,6 @@ const ringOffset = computed(() => {
   return ringCircumference * p;
 });
 
-const platformTabs = [
-  { label: '全部平台', value: 'ALL' },
-  { label: 'Google', value: 'Google' },
-  { label: 'ChatGPT', value: 'ChatGPT' },
-  { label: '其它', value: 'Other' },
-];
-
 const statusTabs = [
   { label: '全部状态', value: 'ALL' },
   { label: '使用中', value: 'ACTIVE' },
@@ -835,7 +809,6 @@ function handleGroupRenamed(oldName: string, newName: string) {
 
 function resetAllFilters() {
   searchQuery.value = '';
-  selectedPlatform.value = 'ALL';
   selectedGroup.value = 'ALL';
   selectedStatus.value = 'ALL';
   selectedOAuthFilter.value = 'ALL';
@@ -972,22 +945,10 @@ const shortVaultPath = computed(() => {
   return formatDisplayPath(vaultStatus.vault_path);
 });
 
-function getPlatformCount(p: string) {
-  if (p === 'ALL') return accounts.value.length;
-  return accounts.value.filter((a) => (a.account_type || 'Google').toLowerCase() === p.toLowerCase()).length;
-}
-
 const filteredAccounts = computed(() => {
   const q = searchQuery.value.trim().toLowerCase();
   const list = accounts.value.filter((a) => {
-    // 1. 平台过滤
-    if (selectedPlatform.value !== 'ALL') {
-      if ((a.account_type || 'Google').toLowerCase() !== selectedPlatform.value.toLowerCase()) {
-        return false;
-      }
-    }
-
-    // 2. 状态过滤
+    // 1. 状态过滤
     if (selectedStatus.value === 'ACTIVE' && a.deactivated_date) return false;
     if (selectedStatus.value === 'DEACTIVATED' && !a.deactivated_date) return false;
 
@@ -1131,7 +1092,8 @@ function openProxyEnvModal() {
   } else {
     proxyTargetAccount.value = {
       id: '0',
-      account_type: 'Google',
+      account_type: 'General',
+      login_url: '',
       account_email: 'proxy-probe@localhost',
       account_name: '本地代理环境探测',
       password: '',

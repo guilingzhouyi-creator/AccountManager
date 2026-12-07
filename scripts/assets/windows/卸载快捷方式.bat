@@ -1,19 +1,21 @@
 @echo off
 chcp 65001 >nul
-title Google 账号管理保险箱 - 快捷方式清理助手
+title 账号管理器 - 快捷方式清理助手
 
 echo ======================================================
-echo    Google 账号管理保险箱 (Windows) - 快捷方式清理
+echo    账号管理器 (Windows) - 快捷方式清理
 echo ======================================================
 echo.
 
 powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ^
     "$desktop = [Environment]::GetFolderPath('Desktop'); " ^
-    "$shortcutPath = Join-Path $desktop 'Google 账号管理保险箱.lnk'; " ^
+    "$shortcutPath = Join-Path $desktop '账号管理器.lnk'; " ^
     "if (Test-Path $shortcutPath) { Remove-Item $shortcutPath -Force; Write-Host '已移除桌面快捷方式。' }; " ^
+    "Get-ChildItem -LiteralPath $desktop -Filter '*Google*.lnk' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue; " ^
     "$startMenu = [Environment]::GetFolderPath('Programs'); " ^
-    "$startShortcutPath = Join-Path $startMenu 'Google 账号管理保险箱.lnk'; " ^
-    "if (Test-Path $startShortcutPath) { Remove-Item $startShortcutPath -Force; Write-Host '已移除开始菜单快捷方式。' }; "
+    "$startShortcutPath = Join-Path $startMenu '账号管理器.lnk'; " ^
+    "if (Test-Path $startShortcutPath) { Remove-Item $startShortcutPath -Force; Write-Host '已移除开始菜单快捷方式。' }; " ^
+    "Get-ChildItem -LiteralPath $startMenu -Filter '*Google*.lnk' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue; "
 
 echo.
 echo [完成] 快捷方式清理操作已执行完毕。

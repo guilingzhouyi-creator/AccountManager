@@ -2,15 +2,16 @@
 
 [English](CONTRIBUTING.md) · [简体中文](CONTRIBUTING.zh-CN.md) · [AI Agent 指南](AGENTS.md) · [文档中心](docs/README.zh-CN.md)
 
-感谢为 **Google Account Manager** 贡献代码。鉴于本项目直接处理本地加密保险箱、密钥派生与多实例浏览器凭据隔离，所有变更均需遵循严格的安全性、可靠性与代码卫生标准。
+感谢为 **账号管理器 (Account Manager)** 贡献代码。鉴于本项目直接处理本地加密保险箱、密钥派生与多实例浏览器凭据隔离，所有变更均需遵循严格的安全性、可靠性与代码卫生标准。
 
 ---
 
 ## 工程护栏与开发准则
 
-1. **Rust 与 Web 静态零告警门禁**：
-   - Rust 代码（含 `--no-default-features` 核心态与默认 `desktop` 桌面态）必须通过 `cargo clippy --all-targets -- -D warnings` 且保持零告警。
-   - 前端与工程脚本必须通过 `oxlint src scripts tests` 及 `vue-tsc && vite build` 严格类型校验。
+1. **Rust 与 Web 静态零告警与零 Panic 门禁**：
+   - Rust 代码（含 `--no-default-features` 核心态、`--features diagnostics,testing` 与默认 `desktop,mimalloc-alloc` 桌面态）强制启用 `unwrap_used`/`expect_used`/`panic`/`unsafe_op_in_unsafe_fn = deny`，并通过 `cargo clippy --all-targets -- -D warnings`。
+   - 前端与工程脚本必须通过 `oxlint src scripts tests`、`vue-tsc && vite build` 与 `npm run verify:prod`。
+   - 默认发行包严禁携带 `testing` / `diagnostics` 特性、`.pdb` 文件或 COFF 调试符号（`DebugDirectory == 0`）。
 2. **密码学与内存安全红线**：
    - 保持 `Argon2id`（`64 MiB` / `t=3` / `p=1`）+ `AES-256-GCM`、`zeroize` 内存清零、`.tmp` + `sync_all` 原子落盘与常量时间比对语义不被削弱。
    - 严禁在日志、测试样本或报错文案中泄露真实密码、2FA 密钥、Bearer Token、Cookie 或用户 `.vault` 数据。

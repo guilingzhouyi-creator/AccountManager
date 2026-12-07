@@ -21,7 +21,8 @@
  */
 export interface GoogleAccount {
   id: string;
-  account_type: string; // "Google" | "ChatGPT" | "Other"
+  account_type: string; // 兼容字段: "General" | "Google" | "ChatGPT" | "Other"
+  login_url?: string;
   account_email: string;
   account_name: string;
   password: string;
@@ -288,6 +289,8 @@ export interface AgentDiagnosticReport {
   recent_warnings: string[];
   recent_events: LogEventRecord[];
 }
+
+export type AccountRecord = GoogleAccount;
 
 export interface LogStats {
   path: string;

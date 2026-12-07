@@ -31,7 +31,7 @@
           >
             # <span class="sort-indicator">{{ getSortIndicator('time') }}</span>
           </th>
-          <th style="width: 85px;">平台</th>
+          <th style="width: 72px;">类别</th>
           <th
             style="width: 140px;"
             class="sortable-th"
@@ -106,9 +106,7 @@
 
           <!-- 平台 -->
           <td>
-            <span class="type-pill" :class="acc.account_type.toLowerCase()">
-              {{ acc.account_type }}
-            </span>
+            <span class="type-pill generic">账号</span>
           </td>
 
           <!-- 分组 (纯净深色浮动组件，绝无原生白框与弹窗) -->

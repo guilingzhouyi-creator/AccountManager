@@ -63,7 +63,9 @@ jobs:
           cargo fmt --manifest-path src-tauri/Cargo.toml --check
           cargo clippy --no-default-features --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
           cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --features diagnostics,testing --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
           cargo test --no-default-features --locked --manifest-path src-tauri/Cargo.toml
+          cargo test --no-default-features --features diagnostics,testing,mimalloc-alloc --locked --manifest-path src-tauri/Cargo.toml --lib
 
       - name: Test platform slicing & macOS Universal targets
         run: |

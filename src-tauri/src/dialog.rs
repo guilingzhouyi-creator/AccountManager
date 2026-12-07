@@ -36,7 +36,7 @@ pub struct VaultFileMetadata {
     pub is_dir_writable: bool,
 }
 
-/// 解析保险箱路径：如果是相对路径或仅文件名，则自动以默认用户数据目录 (~/.google_account_manager/) 为基准，并确保具有 .vault 扩展名
+/// 解析保险箱路径：如果是相对路径或仅文件名，则自动以默认用户数据目录 (~/.account_manager/) 为基准，并确保具有 .vault 扩展名
 pub fn resolve_vault_path(input: &str) -> PathBuf {
     crate::paths::normalize_vault_path(input)
 }
@@ -451,7 +451,7 @@ mod tests {
         let p = resolve_vault_path("my_vault");
         assert!(p.is_absolute());
         assert_eq!(p.extension().unwrap(), "vault");
-        assert!(p.to_string_lossy().contains(".google_account_manager"));
+        assert!(p.to_string_lossy().contains(".account_manager"));
     }
 
     #[test]

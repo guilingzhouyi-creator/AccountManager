@@ -1,4 +1,4 @@
-# Google & ChatGPT Account Manager
+# Account Manager
 
 > **Offline-First, Zero-Knowledge Encrypted Account Vault, Live RFC 6238 TOTP Engine, Isolated Fingerprint Browser Launcher & Proxy Orchestrator.**
 >
@@ -17,15 +17,15 @@
 
 ---
 
-## Why `Google Account Manager`?
+## Why `Account Manager`?
 
-Managing multi-account Google and ChatGPT credentials in cloud vaults or shared browser profiles introduces severe operational risks: centralized breach exposure, cross-account cookie/fingerprint correlation, manual 2FA look-ups, and brittle clipboard exports.
+Managing multi-account credentials and browser sessions in cloud vaults or shared browser profiles introduces severe operational risks: centralized breach exposure, cross-account cookie/fingerprint correlation, manual 2FA look-ups, and brittle clipboard exports.
 
-`Google Account Manager` combines a **Vue 3 + TypeScript** frontend with a **Rust + Tauri 2.1** security core around five practical guarantees:
+`Account Manager` combines a **Vue 3 + TypeScript** frontend with a **Rust + Tauri 2.1** (`mimalloc`) security core around five practical guarantees:
 
 | Pillar | What You Get Out of the Box |
 | :--- | :--- |
-| **Portable Offline `.vault`** | Zero cloud sync, zero telemetry egress. All credentials live in a single authenticated binary vault (`%USERPROFILE%\.google_account_manager\accounts.vault`) with atomic `.tmp` + `sync_all` persistence and rolling backups. |
+| **Portable Offline `.vault`** | Zero cloud sync, zero telemetry egress. All credentials live in a single authenticated binary vault (`%USERPROFILE%\.account_manager\accounts.vault`, with automatic lossless migration from legacy `.google_account_manager`) with atomic `.tmp` + `sync_all` persistence and rolling backups. |
 | **Bank-Grade Cryptography** | **Argon2id** (`m=64 MiB`, `t=3`, `p=1`) key derivation + **AES-256-GCM** AEAD encryption + automatic `zeroize` scrubbing on lock or drop. |
 | **Live RFC 6238 TOTP** | Millisecond-aligned 6-digit 2FA token generation with synchronized 30-second countdown ring and critical 5-second visual warning. |
 | **Anti-Association Isolation** | Per-account Chromium `User Data Dir`, deterministic hardware/WebGPU/Canvas/Audio stealth profile, automatic credential scrubbing on inactive profiles, and live Clash/Mihomo/v2rayN proxy node probing & switching. |
@@ -39,18 +39,18 @@ Managing multi-account Google and ChatGPT credentials in cloud vaults or shared 
 flowchart LR
     UI["Vue 3 + TypeScript UI<br/>(App.vue + composables/ + components/)"] -->|"Tauri IPC (primary)"| Cmds["Rust Commands<br/>(commands.rs)"]
     UI -->|"Loopback HTTP + Bearer Token (fallback)"| Server["Local HTTP Gateway<br/>(server.rs · 127.0.0.1:28888)"]
-    Cmds --> Core["Core Engine (google_account_manager_core)"]
+    Cmds --> Core["Core Engine (account_manager_core)"]
     Server --> Core
     Core --> Vault["Crypto & Vault<br/>(crypto.rs · vault.rs · totp.rs)"]
     Core --> Browser["Browser Isolation<br/>(browser/{detector,fingerprint,geo,launcher,session}.rs)"]
     Core --> Proxy["Proxy Orchestrator<br/>(proxy/{types,discovery,controller,parser,allocator}.rs)"]
-    Core --> Logger["Dual-Sink Telemetry & Diagnostics<br/>(logger/{mod,sanitizer,rotation,diagnostics}.rs)"]
-    Vault --> Disk["~/.google_account_manager/*.vault"]
+    Core --> Logger["Logging System<br/>(logger/{mod,sanitizer,rotation}.rs)"]
+    Vault --> Disk["~/.account_manager/*.vault"]
     Browser --> Chromium["Isolated Chromium Profile + CDP Stealth"]
 ```
 
-- **Desktop GUI (`GoogleAccountManager-w` / `GoogleAccountManager-m`)**: Tauri v2 WebView2/WKWebView desktop shell (`default` `desktop` feature).
-- **Standalone Portable Bootstrapper (`Google-Account-Manager-w` / `Google-Account-Manager-m`)**: `--no-default-features` single-file self-extracting launcher embedding compressed runtime payloads (`--version` prints `vX.Y.Zw` / `vX.Y.Zm`).
+- **Desktop GUI (`AccountManager-w` / `AccountManager-m`)**: Tauri v2 WebView2/WKWebView desktop shell (`default = ["desktop", "mimalloc-alloc"]`), stripped PE32+ binaries (`DebugDirectory == 0`, zero COFF symbols, zero `diagnostics`/`testing` code in release).
+- **Standalone Portable Bootstrapper (`Account-Manager-w` / `Account-Manager-m`)**: `--no-default-features --features mimalloc-alloc` single-file self-extracting launcher embedding compressed runtime payloads (`--version` prints `vX.Y.Zw` / `vX.Y.Zm`).
 
 ---
 
@@ -59,10 +59,10 @@ flowchart LR
 ### Option A — Prebuilt Binaries
 
 - **Windows (`vX.Y.Zw`)**:
-  - **Installer**: `Google-Account-Manager-vX.Y.Z-windows-x64-setup.exe` (NSIS per-user install, no UAC elevation required).
-  - **Portable ZIP**: `Google-Account-Manager-vX.Y.Z-windows-x64.zip` (extract and launch `Google-Account-Manager-w.exe`, or run `快捷方式创建助手.bat`).
+  - **Installer**: `Account-Manager-vX.Y.Z-windows-x64-setup.exe` (NSIS per-user install, no UAC elevation required).
+  - **Portable ZIP**: `Account-Manager-vX.Y.Z-windows-x64.zip` (extract and launch `Account-Manager-w.exe`, or run `快捷方式创建助手.bat`).
 - **macOS (`vX.Y.Zm`)**:
-  - Extract `Google-Account-Manager-m.tar.gz` and copy `GoogleAccountManager-m.app` (Universal 2: Apple Silicon + Intel) to `/Applications`.
+  - Extract `Account-Manager-m.tar.gz` and copy `AccountManager-m.app` (Universal 2: Apple Silicon + Intel) to `/Applications`.
 
 See [`docs/release-and-packaging.md`](docs/release-and-packaging.md) and [`CHANGELOG.md`](CHANGELOG.md) for artifact manifests and `SHA256SUMS.txt` verification.
 

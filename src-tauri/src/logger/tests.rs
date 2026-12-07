@@ -124,6 +124,7 @@ fn test_clean_stale_logs_policy() {
     let _ = fs::remove_dir_all(&temp_dir);
 }
 
+#[cfg(feature = "diagnostics")]
 #[test]
 fn test_export_diagnostic_bundle_file() {
     let temp_dir = std::env::temp_dir().join(format!("gam_diag_test_{}", std::process::id()));
@@ -134,7 +135,7 @@ fn test_export_diagnostic_bundle_file() {
     assert!(res.is_ok());
     assert!(target_file.exists());
     let content = fs::read_to_string(&target_file).unwrap();
-    assert!(content.contains("ENTERPRISE DIAGNOSTIC REPORT"));
+    assert!(content.contains("DIAGNOSTIC REPORT"));
     assert!(content.contains("App Version:"));
 
     let _ = fs::remove_dir_all(&temp_dir);
@@ -206,6 +207,7 @@ fn test_clean_stale_logs_handles_jsonl_backups() {
     let _ = fs::remove_dir_all(&temp_dir);
 }
 
+#[cfg(feature = "diagnostics")]
 #[test]
 fn test_generate_agent_diagnostic_json_structure() {
     let report = generate_agent_diagnostic_json();
@@ -373,13 +375,17 @@ fn test_subsystem_inference_extended_tags() {
 }
 
 #[test]
-fn test_window_state_and_agent_diagnostics_are_ascii_english() {
+fn test_window_state_is_ascii_english() {
     let state_summary = crate::window_state::WindowState::default().to_string();
     assert!(
         state_summary.is_ascii(),
         "WindowState Display must stay ASCII English: {state_summary}"
     );
+}
 
+#[cfg(feature = "diagnostics")]
+#[test]
+fn test_agent_diagnostics_are_ascii_english() {
     let diag = generate_agent_diagnostic_json();
     assert!(
         diag.proxy.client_name.is_ascii(),

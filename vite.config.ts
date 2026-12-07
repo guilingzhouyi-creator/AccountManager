@@ -38,8 +38,7 @@ export default defineConfig(({ mode }) => ({
   esbuild:
     mode === 'production'
       ? {
-          drop: ['debugger'],
-          pure: ['console.debug'],
+          drop: ['console', 'debugger'],
         }
       : undefined,
   server: {

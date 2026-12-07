@@ -28,7 +28,7 @@
                 type="text"
                 v-model="rawGroupName"
                 class="form-input"
-                placeholder="例如: Google / 运营"
+                placeholder="例如: 运营 / 主力"
                 list="batch-rename-groups-datalist"
                 @input="handleGroupInput"
               />
@@ -52,7 +52,7 @@
               type="text"
               v-model="customPrefix"
               class="form-input"
-              placeholder="例如: Google / 运营"
+              placeholder="例如: 运营 / 主力"
             />
           </div>
         </div>

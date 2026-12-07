@@ -131,7 +131,7 @@ export function buildCycloneDxBom({ platform, targetTriple = '', version = getAp
       timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
       component: {
         type: 'application',
-        name: `Google-Account-Manager (${platform})`,
+        name: `Account-Manager (${platform})`,
         version,
       },
     },
@@ -157,7 +157,7 @@ function main() {
   const { platform, targetTriple, outFile } = parseCliArgs(process.argv.slice(2));
   const version = getAppVersion();
   const suffix = platform === 'macos' ? 'macos-universal' : 'windows-x64';
-  const defaultOut = path.join(ROOT_DIR, 'dist-release', platform, `Google-Account-Manager-v${version}-${suffix}-sbom.cdx.json`);
+  const defaultOut = path.join(ROOT_DIR, 'dist-release', platform, `Account-Manager-v${version}-${suffix}-sbom.cdx.json`);
   const targetOut = outFile ? path.resolve(ROOT_DIR, outFile) : defaultOut;
 
   fs.mkdirSync(path.dirname(targetOut), { recursive: true });

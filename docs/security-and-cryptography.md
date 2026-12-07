@@ -4,7 +4,7 @@
 
 ## 1. Single-File `.vault` Binary Format (`GACV`)
 
-All credentials persist offline inside a single authenticated binary container (default `~/.google_account_manager/accounts.vault`):
+All credentials persist offline inside a single authenticated binary container (default `~/.account_manager/accounts.vault`, automatically migrated from legacy `~/.google_account_manager/`):
 
 ```text
 +-------------------+--------------------+--------------------+--------------------+----------------------------+

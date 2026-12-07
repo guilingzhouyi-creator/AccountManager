@@ -1022,10 +1022,12 @@ fn handle_api_request(
             Ok(report) => send_json_response(stream, 200, &report),
             Err(e) => send_error_response(stream, 500, &e),
         },
+        #[cfg(feature = "diagnostics")]
         "/api/export_diagnostic_report" => {
             let report = crate::logger::generate_diagnostic_report();
             send_json_response(stream, 200, &report);
         }
+        #[cfg(feature = "diagnostics")]
         "/api/export_diagnostic_file" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let target_path = json_opt_str(&val, &["targetPath", "target_path"]).map(PathBuf::from);
@@ -1056,6 +1058,7 @@ fn handle_api_request(
                 send_error_response(stream, 400, "Missing 'level' field in JSON request");
             }
         }
+        #[cfg(feature = "diagnostics")]
         "/api/get_agent_diagnostics" => {
             let report = crate::logger::generate_agent_diagnostic_json();
             send_json_response(stream, 200, &report);
@@ -1177,7 +1180,7 @@ mod tests {
     #[test]
     fn test_default_vault_file_path() {
         let p = get_default_vault_file_path();
-        assert!(p.to_string_lossy().contains(".google_account_manager"));
+        assert!(p.to_string_lossy().contains(".account_manager"));
         assert!(p.to_string_lossy().ends_with("accounts.vault"));
     }
 

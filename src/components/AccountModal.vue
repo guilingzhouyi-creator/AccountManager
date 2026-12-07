@@ -4,9 +4,6 @@
       <div class="modal-header">
         <div class="modal-title-row">
           <h2>{{ isEdit ? '编辑账号信息' : '新增 / 智能导入账号' }}</h2>
-          <div class="header-badges">
-            <span class="type-pill" :class="form.account_type.toLowerCase()">{{ form.account_type }}</span>
-          </div>
         </div>
         <button class="close-btn" @click="$emit('close')">×</button>
       </div>
@@ -16,7 +13,7 @@
         <div class="smart-header">
           <div class="smart-title">
             <span>⚡ 快递式智能粘贴解析</span>
-            <span class="smart-tag">容错支持换行、空格、制表符、---- 任意分隔与 ChatGPT 块状格式</span>
+            <span class="smart-tag">容错支持换行、空格、制表符、---- 及常见账密块状格式</span>
           </div>
           <button v-if="smartRawText" type="button" class="clear-link" @click="smartRawText = ''">清空</button>
         </div>
@@ -25,8 +22,8 @@
           @input="handleSmartInput"
           rows="3"
           placeholder="在此直接粘贴账号文本（支持多行批量），例如:
-user@gmail.com----pwd123----recovery@outlook.com----JBSWY3DPEHPK3PXP
-或 ChatGPT 购买记录/账密格式"
+user@example.com----pwd123----recovery@example.com----JBSWY3DPEHPK3PXP
+或常见账密采购记录块状格式"
           class="smart-textarea mono"
         ></textarea>
 
@@ -69,23 +66,17 @@ user@gmail.com----pwd123----recovery@outlook.com----JBSWY3DPEHPK3PXP
       </div>
 
       <form @submit.prevent="handleSave" class="modal-form">
-        <!-- 账号类型 -->
+        <!-- 自定义登录入口 URL -->
         <div class="form-group">
-          <label>平台生态类型</label>
-          <div class="type-selector">
-            <label class="radio-pill" :class="{ active: form.account_type === 'Google' }">
-              <input type="radio" v-model="form.account_type" value="Google" />
-              <span>🌐 Google 账号</span>
-            </label>
-            <label class="radio-pill" :class="{ active: form.account_type === 'ChatGPT' }">
-              <input type="radio" v-model="form.account_type" value="ChatGPT" />
-              <span>🤖 ChatGPT / OpenAI</span>
-            </label>
-            <label class="radio-pill" :class="{ active: form.account_type === 'Other' }">
-              <input type="radio" v-model="form.account_type" value="Other" />
-              <span>🔑 其他平台</span>
-            </label>
+          <div class="label-header">
+            <label>登录入口 URL (选填，留空自动匹配)</label>
           </div>
+          <input
+            type="text"
+            v-model="form.login_url"
+            placeholder="例如: https://accounts.example.com/ (留空按账号特征自动路由)"
+            class="mono"
+          />
         </div>
 
         <!-- 邮箱与名称与自定义分组 -->
@@ -97,7 +88,7 @@ user@gmail.com----pwd123----recovery@outlook.com----JBSWY3DPEHPK3PXP
             <input
               type="text"
               v-model="form.account_email"
-              placeholder="例如: example@gmail.com"
+              placeholder="例如: user@example.com"
               required
               class="mono"
             />
@@ -118,7 +109,7 @@ user@gmail.com----pwd123----recovery@outlook.com----JBSWY3DPEHPK3PXP
             <input
               type="text"
               v-model="form.account_name"
-              :placeholder="suggestedAlias ? `例如: ${suggestedAlias}` : '例如: Google1 / 主力号'"
+              :placeholder="suggestedAlias ? `例如: ${suggestedAlias}` : '例如: 主力号 / 运营1'"
             />
           </div>
           <div class="form-group flex-1">
@@ -372,7 +363,8 @@ const batchGroup = ref('');
 
 const form = reactive<GoogleAccount>({
   id: '',
-  account_type: 'Google',
+  account_type: 'General',
+  login_url: '',
   account_email: '',
   account_name: '',
   group: '',
@@ -441,6 +433,7 @@ function handleSmartInput() {
   if (list.length === 1) {
     const item = list[0];
     if (item.account_type) form.account_type = item.account_type;
+    if (item.login_url) form.login_url = item.login_url;
     if (item.account_email) form.account_email = item.account_email;
     if (item.account_name) form.account_name = item.account_name;
     if (item.group) handleGroupChange(item.group);
@@ -540,6 +533,7 @@ function handleSave() {
 
   const payload: GoogleAccount = {
     ...form,
+    login_url: (form.login_url || '').trim(),
     group: finalGroup,
     account_email: form.account_email.trim(),
     account_name: finalName,

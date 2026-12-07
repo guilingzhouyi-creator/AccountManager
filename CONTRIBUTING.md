@@ -1,16 +1,17 @@
-# Contributing to `Google Account Manager`
+# Contributing to `Account Manager`
 
 [English](CONTRIBUTING.md) · [简体中文](CONTRIBUTING.zh-CN.md) · [AI Agent Guide](AGENTS.md) · [Docs Hub](docs/README.md)
 
-Thank you for contributing to **Google Account Manager**. Because this repository handles encrypted local vaults, cryptographic key derivation, and browser credential isolation, every change is held to strict correctness, security, and hygiene standards.
+Thank you for contributing to **Account Manager**. Because this repository handles encrypted local vaults, cryptographic key derivation, and browser credential isolation, every change is held to strict correctness, security, and hygiene standards.
 
 ---
 
 ## Engineering Guardrails
 
-1. **Zero-Warning Rust & Web Static Gates**:
-   - Rust code (`--no-default-features` and default `desktop` feature) must pass `cargo clippy --all-targets -- -D warnings` with zero warnings.
-   - Frontend and build/QA scripts must pass `oxlint src scripts tests` and `vue-tsc && vite build`.
+1. **Zero-Warning & Zero-Panic Rust/Web Static Gates**:
+   - Rust code (`--no-default-features`, `--features diagnostics,testing`, and default `desktop,mimalloc-alloc`) enforces `deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::panic_in_result_fn, clippy::todo, clippy::unimplemented)` and `unsafe_op_in_unsafe_fn = "deny"`, and must pass `cargo clippy --all-targets -- -D warnings`.
+   - Frontend and build/QA scripts must pass `oxlint src scripts tests`, `vue-tsc && vite build`, and `npm run verify:prod`.
+   - Production releases must never enable `testing` or `diagnostics` features or ship `.pdb` / COFF debug symbols (`DebugDirectory == 0`).
 2. **Cryptographic & Memory Hygiene**:
    - Preserve `Argon2id` (`64 MiB` / `t=3` / `p=1`) + `AES-256-GCM` parameters, `zeroize` key cleanup, `.tmp` + `sync_all` atomic persistence, and constant-time secret comparisons.
    - Never log unredacted passwords, 2FA secrets, Bearer tokens, cookies, or personal `.vault` contents.

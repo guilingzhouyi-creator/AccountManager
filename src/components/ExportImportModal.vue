@@ -35,11 +35,9 @@
         </div>
 
         <div v-if="exportFormat === 'text'" class="filter-row">
-          <span class="filter-label">导出平台范围:</span>
+          <span class="filter-label">导出账号范围:</span>
           <select v-model="exportPlatform" @change="refreshExport" class="platform-select">
             <option value="">全部账号</option>
-            <option value="Google">仅 Google</option>
-            <option value="ChatGPT">仅 ChatGPT</option>
           </select>
         </div>
 
@@ -62,7 +60,7 @@
       <!-- 导入选项卡 -->
       <div v-else class="tab-body">
         <div class="info-banner">
-          💡 智能容错支持：直接粘贴 JSON 数组，或多行文本（支持 ---- 分隔、制表符、空格、换行拼接与 ChatGPT 账密格式）。
+          💡 智能容错支持：直接粘贴 JSON 数组，或多行文本（支持 ---- 分隔、制表符、空格、换行拼接与块状账密格式）。
         </div>
 
         <div class="form-group">
@@ -77,8 +75,8 @@
             @input="handleImportInput"
             rows="8"
             placeholder="例如:
-user1@gmail.com----pwd123----recovery1@outlook.com----JBSWY3DPEHPK3PXP
-user2@gmail.com----pwd456----recovery2@outlook.com----HXDMVJECJJWSRB3H
+user1@example.com----pwd123----recovery1@example.com----JBSWY3DPEHPK3PXP
+user2@example.com----pwd456----recovery2@example.com----HXDMVJECJJWSRB3H
 或直接粘贴由本系统导出的完整 JSON"
             class="mono import-textarea"
           ></textarea>

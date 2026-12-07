@@ -43,7 +43,7 @@ async function main() {
   const { fast, skipRust } = parseCliArgs();
 
   console.log('=================================================================');
-  console.log('🔍 [Google Account Manager] 全仓一键工业级质量综合审计看板');
+  console.log('🔍 [Account Manager] 全仓一键工业级质量综合审计看板');
   console.log('=================================================================');
 
   const startTotal = Date.now();

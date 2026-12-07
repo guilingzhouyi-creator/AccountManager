@@ -41,6 +41,7 @@ const MAX_REGION_NAME_LENGTH = 32;
 export interface ParsedRecord {
   id?: string;
   account_type: string;
+  login_url?: string;
   account_email: string;
   account_name: string;
   password: string;

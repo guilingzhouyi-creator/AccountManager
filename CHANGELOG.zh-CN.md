@@ -2,7 +2,7 @@
 
 > [English Changelog](CHANGELOG.md) · [简体中文更新日志](CHANGELOG.zh-CN.md) · [项目主页 (中文)](README.zh-CN.md) · [README (EN)](README.md)
 
-本文件以清晰可读的 Keep a Changelog 结构完整记录 **Google Account Manager** 自 `v0.1.0` 起全部版本的**新增能力（Added）、安全加固（Security）、问题修复（Fixed）与架构变更（Changed）**。各版本完整制品与校验档案见 [`docs/releases/`](docs/releases/)。
+本文件以清晰可读的 Keep a Changelog 结构完整记录 **Account Manager (账号管理器)** 自 `v0.1.0` 起全部版本的**新增能力（Added）、安全加固（Security）、问题修复（Fixed）与架构变更（Changed）**。各版本完整制品与校验档案见 [`docs/releases/`](docs/releases/)。
 
 ## [Unreleased]
 
@@ -12,6 +12,9 @@
 - **对标 Maint 的安全审计与可溯源发布流水线**：新增 `.github/workflows/security-audit.yml`（`cargo-audit`、`cargo-deny`、`zizmor` 与仓库卫生检查）与 `scripts/build/generate-sbom.mjs`（CycloneDX 1.5 SBOM）；全面升级 `windows-ci.yml`、`macos-ci.yml` 与 `release.yml`，引入全量 SHA 固定 Action、最小权限隔离、Tag/清单/更新日志一致性核验、草稿先行原子发布与 SLSA 构建出处证明。
 
 ### 架构与变更（Changed）
+- **品牌统一为「账号管理器」、发行版零调试剥离与对标 Maint 性能/体积优化**：
+  - 将应用名称、窗口标题、二进制与包名全面统一为**账号管理器 / Account Manager**（`AccountManager-w.exe`、`Account-Manager-w.exe`、`AccountManager-m.app`、`com.local.accountmanager`），前端合并账号管理视图并支持自定义 `login_url`，运行时数据目录迁至 `~/.account_manager/` 并支持从旧版 `~/.google_account_manager/` 自动无损兼容迁移；同时更新桌面 `.lnk` 快捷方式并清理旧版图标。
+  - 对齐 `Maint` 工程基线：默认启用 `mimalloc` 全局分配器，强制非测试代码 `unwrap_used`/`expect_used`/`panic`/`unsafe_op_in_unsafe_fn = deny`；将诊断与测试封装迁至可选 Cargo Feature（`diagnostics` / `testing`），默认发行版严格仅保留运行日志系统；Vite 生产包全面剔除 `console.*`/`debugger` 与 sourcemap，链接阶段剥离符号（`-s` / `/DEBUG:NONE` / `-Wl,-dead_strip`），并新增 `npm run verify:prod`（PE32+ 零符号/零调试目录校验）与 `npm run clean:deep` 磁盘回收。
 - **底层无头遥测全英文化与 CLI 凭据防泄露加固**：将全部底层运行日志（`app.log`、`events.jsonl`、`crash.log`、Panic 钩子、`log_from_frontend`）、`WindowState` 输出、`gam-agent-diagnostics/v1` 诊断异常建议与 `proxy.client_name` 以及无头 CLI 子命令统一规范为纯正 ASCII 英文与标准子系统标签（`PROXY`、`WINDOW`、`CLI`、`VERSION`、`SHIM`、`MAIN`、`PANIC`）；`list` 命令默认掩码密码并新增 `--reveal-secrets` 显式开关（同时保留桌面 GUI 本地化交互体验），并配套自动化回归单测防止非 ASCII 日志回流。
 - **macOS 原生 Agy Studio 接管对齐、模块化拆分与静态零告警收口**：在 macOS 补齐与 Windows 等价的 Agy Studio OAuth 接管全链路（`CoreFoundation`/`CoreServices` Launch Services 默认浏览器备份/切换/退出还原、`lsregister` 注册、`Info.plist` `CFBundleURLTypes` `http`/`https` 声明、`tauri::RunEvent::Opened` 事件捕获、防自循环透传、`GoogleAccountManager-m` 桌面特性构建及单实例 `--oauth-url` 转发）；拆解 `logger.rs` 与 `src/App.vue`；移除失效远端 Linux SSH 工具并统一 `macos-latest` 原生 CI；补齐 `license = "MIT"` 并升级 `Cargo.lock` 修复上游依赖告警；消除包括 macOS `scutil` `manual_strip` 在内的全平台 Clippy `-D warnings`、`rustfmt` 与 Oxlint 告警。
 

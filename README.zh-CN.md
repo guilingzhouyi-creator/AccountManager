@@ -1,4 +1,4 @@
-# Google & ChatGPT 智能账号管理保险箱
+# 账号管理器 (Account Manager)
 
 > **纯离线、零知识单文件加密保险箱、毫秒级 RFC 6238 TOTP 动态口令引擎、多实例指纹浏览器隔离与代理节点协同调度器。**
 >
@@ -21,11 +21,11 @@
 
 在多账号运营与研发场景下，依赖云端密码库或共用浏览器配置往往会带来集中泄密、Cookie/浏览器指纹串号关联、手动翻找 2FA 验证码及异构账号文本难整理等问题。
 
-`Google Account Manager` 基于 **Vue 3 + TypeScript** 与 **Rust + Tauri 2.1** 安全内核构建，提供五项核心工程保障：
+`账号管理器 (Account Manager)` 基于 **Vue 3 + TypeScript** 与 **Rust + Tauri 2.1**（`mimalloc` 内存分配器）安全内核构建，提供五项核心工程保障：
 
 | 核心支柱 | 开箱即用能力 |
 | :--- | :--- |
-| **便携式单文件离线 `.vault`** | 零云端上报、零外部遥测。所有凭据封装于单一认证加密文件（`%USERPROFILE%\.google_account_manager\accounts.vault`），支持 `.tmp` + `sync_all` 崩溃安全原子落盘与备份轮转。 |
+| **便携式单文件离线 `.vault`** | 零云端上报、零外部遥测。所有凭据封装于单一认证加密文件（`%USERPROFILE%\.account_manager\accounts.vault`，并自动无损兼容迁移旧 `.google_account_manager`），支持 `.tmp` + `sync_all` 崩溃安全原子落盘与备份轮转。 |
 | **银行级密码学防护** | **Argon2id**（`m=64 MiB`、`t=3`、`p=1`）强抗碰撞密钥派生 + **AES-256-GCM** 认证加密 + 锁库/析构时 `zeroize` 内存清零。 |
 | **实时 RFC 6238 TOTP 引擎** | 本地毫秒级同步计算 6 位动态口令，支持 30 秒倒计时进度环与最后 5 秒临界变色预警。 |
 | **防关联浏览器与代理隔离** | 为每个账号绑定独立 Chromium `User Data Dir` 与确定性指纹配置（WebGPU/Canvas/Audio/字体/时区对齐），自动清理非活跃配置凭据，并联动 Clash Verge / Mihomo / v2rayN 探活与一键切节点。 |
@@ -39,18 +39,18 @@
 flowchart LR
     UI["Vue 3 + TypeScript UI<br/>(App.vue + composables/ + components/)"] -->|"Tauri IPC (主通道)"| Cmds["Rust IPC 命令分发<br/>(commands.rs)"]
     UI -->|"Loopback HTTP + Bearer Token (降级通道)"| Server["本地 HTTP 网关<br/>(server.rs · 127.0.0.1:28888)"]
-    Cmds --> Core["核心引擎 (google_account_manager_core)"]
+    Cmds --> Core["核心引擎 (account_manager_core)"]
     Server --> Core
     Core --> Vault["密码学与保险箱<br/>(crypto.rs · vault.rs · totp.rs)"]
     Core --> Browser["浏览器指纹隔离<br/>(browser/{detector,fingerprint,geo,launcher,session}.rs)"]
     Core --> Proxy["代理嗅探与节点切换<br/>(proxy/{types,discovery,controller,parser,allocator}.rs)"]
-    Core --> Logger["双通道日志与诊断<br/>(logger/{mod,sanitizer,rotation,diagnostics}.rs)"]
-    Vault --> Disk["~/.google_account_manager/*.vault"]
+    Core --> Logger["运行日志系统<br/>(logger/{mod,sanitizer,rotation}.rs)"]
+    Vault --> Disk["~/.account_manager/*.vault"]
     Browser --> Chromium["独立 Chromium 沙箱 + CDP 注入"]
 ```
 
-- **桌面端主程序（`GoogleAccountManager-w` / `GoogleAccountManager-m`）**：Tauri v2 原生桌面应用（默认 `desktop` feature）。
-- **独立便携启动器（`Google-Account-Manager-w` / `Google-Account-Manager-m`）**：`--no-default-features` 单文件自解压启动器（支持 `--version` 秒级输出 `vX.Y.Zw` / `vX.Y.Zm`）。
+- **桌面端主程序（`AccountManager-w` / `AccountManager-m`）**：启用 `desktop` 与 `mimalloc-alloc` 的 Tauri v2 原生桌面应用，发行版严格剥离 COFF/调试目录（`DebugDirectory == 0`、零 `.pdb`）及所有测试/诊断代码。
+- **独立便携启动器（`Account-Manager-w` / `Account-Manager-m`）**：`--no-default-features --features mimalloc-alloc` 单文件自解压启动器（支持 `--version` 秒级输出 `vX.Y.Zw` / `vX.Y.Zm`）。
 
 ---
 
@@ -59,10 +59,10 @@ flowchart LR
 ### 方式一：直接使用预编译发行版
 
 - **Windows（`vX.Y.Zw`）**：
-  - **标准安装向导**：`Google-Account-Manager-vX.Y.Z-windows-x64-setup.exe`（NSIS 用户级安装，无需管理员 UAC 提权）。
-  - **绿色便携包**：`Google-Account-Manager-vX.Y.Z-windows-x64.zip`（解压后运行 `Google-Account-Manager-w.exe`，或运行 `快捷方式创建助手.bat` 创建桌面快捷方式）。
+  - **标准安装向导**：`Account-Manager-vX.Y.Z-windows-x64-setup.exe`（NSIS 用户级安装，无需管理员 UAC 提权）。
+  - **绿色便携包**：`Account-Manager-vX.Y.Z-windows-x64.zip`（解压后运行 `Account-Manager-w.exe`，或运行 `快捷方式创建助手.bat` 创建桌面快捷方式）。
 - **macOS（`vX.Y.Zm`）**：
-  - 解压 `Google-Account-Manager-m.tar.gz`，将 Universal 2（Apple Silicon + Intel）原生应用 `GoogleAccountManager-m.app` 拖入 `/Applications`。
+  - 解压 `Account-Manager-m.tar.gz`，将 Universal 2（Apple Silicon + Intel）原生应用 `AccountManager-m.app` 拖入 `/Applications`。
 
 完整产物清单与 `SHA256SUMS.txt` 校验方式见 [`docs/release-and-packaging.zh-CN.md`](docs/release-and-packaging.zh-CN.md) 与 [`CHANGELOG.zh-CN.md`](CHANGELOG.zh-CN.md)。
 

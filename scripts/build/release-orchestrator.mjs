@@ -78,7 +78,7 @@ async function main() {
   const { bumpType, explicitVer, skipBuild, skipPush, dryRun } = parseArgs();
 
   console.log('=================================================================');
-  console.log(`🚀 [Google Account Manager] 一键全自动生产级发布推进器${dryRun ? ' (DRY-RUN)' : ''}`);
+  console.log(`🚀 [Account Manager] 一键全自动生产级发布推进器${dryRun ? ' (DRY-RUN)' : ''}`);
   console.log('=================================================================');
 
   // 1. 本地前置质量门禁审查 (文档 + Lint + 单元测试 + 前端构建)

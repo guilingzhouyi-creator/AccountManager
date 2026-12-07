@@ -21,9 +21,13 @@
 
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 /// 默认根数据文件夹名称
-pub const APP_DATA_DIR_NAME: &str = ".google_account_manager";
+pub const APP_DATA_DIR_NAME: &str = ".account_manager";
+
+/// 旧版本遗留数据文件夹名称（启动时自动兼容/无损迁移）
+pub const LEGACY_APP_DATA_DIR_NAME: &str = ".google_account_manager";
 
 /// 默认保险箱文件名
 pub const DEFAULT_VAULT_FILENAME: &str = "accounts.vault";
@@ -31,14 +35,55 @@ pub const DEFAULT_VAULT_FILENAME: &str = "accounts.vault";
 /// 保险箱文件标准扩展名
 pub const VAULT_EXTENSION: &str = "vault";
 
-/// 获取跨平台统一的应用数据根目录 (`~/.google_account_manager`)
+static MIGRATED_APP_HOME: OnceLock<PathBuf> = OnceLock::new();
+
+fn copy_missing_entries_recursive(src: &Path, dst: &Path) {
+    let Ok(entries) = std::fs::read_dir(src) else {
+        return;
+    };
+    let _ = std::fs::create_dir_all(dst);
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name_lossy = name.to_string_lossy();
+        if name_lossy.ends_with(".lock") {
+            continue;
+        }
+        let src_path = entry.path();
+        let dst_path = dst.join(&name);
+        if src_path.is_dir() {
+            copy_missing_entries_recursive(&src_path, &dst_path);
+        } else if src_path.is_file() && !dst_path.exists() {
+            let _ = std::fs::copy(&src_path, &dst_path);
+        }
+    }
+}
+
+fn ensure_migrated_dir(base_dir: &Path) -> PathBuf {
+    let target = base_dir.join(APP_DATA_DIR_NAME);
+    let legacy = base_dir.join(LEGACY_APP_DATA_DIR_NAME);
+    if legacy.is_dir() {
+        if !target.exists() {
+            if std::fs::rename(&legacy, &target).is_err() {
+                copy_missing_entries_recursive(&legacy, &target);
+            }
+        } else {
+            copy_missing_entries_recursive(&legacy, &target);
+        }
+    }
+    let _ = std::fs::create_dir_all(&target);
+    target
+}
+
+/// 获取跨平台统一的应用数据根目录 (`~/.account_manager`，自动无损兼容/迁移旧 `~/.google_account_manager`)
 pub fn get_app_home_dir() -> PathBuf {
-    let home = std::env::var("USERPROFILE")
-        .or_else(|_| std::env::var("HOME"))
-        .unwrap_or_else(|_| ".".into());
-    let dir = PathBuf::from(home).join(APP_DATA_DIR_NAME);
-    let _ = std::fs::create_dir_all(&dir);
-    dir
+    MIGRATED_APP_HOME
+        .get_or_init(|| {
+            let home = std::env::var("USERPROFILE")
+                .or_else(|_| std::env::var("HOME"))
+                .unwrap_or_else(|_| ".".into());
+            ensure_migrated_dir(&PathBuf::from(home))
+        })
+        .clone()
 }
 
 /// 获取默认保险箱文件的完整绝对路径 (`~/.google_account_manager/accounts.vault`)
@@ -91,9 +136,23 @@ pub fn get_browser_hijack_state_path() -> PathBuf {
         .or_else(|_| std::env::var("USERPROFILE"))
         .or_else(|_| std::env::var("HOME"))
         .unwrap_or_else(|_| ".".into());
-    PathBuf::from(base)
+    let base_path = PathBuf::from(base);
+    let target = base_path
         .join(APP_DATA_DIR_NAME)
-        .join("browser_hijack_active.json")
+        .join("browser_hijack_active.json");
+    let legacy = base_path
+        .join(LEGACY_APP_DATA_DIR_NAME)
+        .join("browser_hijack_active.json");
+    if !target.exists() && legacy.is_file() {
+        if let Some(parent) = target.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if std::fs::rename(&legacy, &target).is_err() {
+            let _ = std::fs::copy(&legacy, &target);
+            let _ = std::fs::remove_file(&legacy);
+        }
+    }
+    target
 }
 
 /// 获取本地 HTTP 网关运行时端口与会话 Bearer Token 信息文件路径 (`~/.google_account_manager/runtime_gateway.json`)
@@ -327,5 +386,29 @@ mod tests {
         assert_eq!(list[1].file_name, "accounts10.vault");
         // vault_beta (exists: false) should be last
         assert_eq!(list[2].file_name, "accounts1.vault");
+    }
+
+    #[test]
+    fn test_ensure_migrated_dir_moves_legacy_vault_losslessly() {
+        let sandbox = std::env::temp_dir().join(format!("am_migrate_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&sandbox);
+        let legacy = sandbox.join(LEGACY_APP_DATA_DIR_NAME);
+        let _ = std::fs::create_dir_all(legacy.join("browsers").join("p1"));
+        let _ = std::fs::write(legacy.join("accounts.vault"), b"LEGACY_VAULT_BYTES");
+        let _ = std::fs::write(legacy.join("browsers").join("p1").join("state.json"), b"{}");
+
+        let target = ensure_migrated_dir(&sandbox);
+        assert_eq!(target, sandbox.join(APP_DATA_DIR_NAME));
+        assert_eq!(
+            std::fs::read(target.join("accounts.vault")).unwrap(),
+            b"LEGACY_VAULT_BYTES"
+        );
+        assert!(target
+            .join("browsers")
+            .join("p1")
+            .join("state.json")
+            .is_file());
+
+        let _ = std::fs::remove_dir_all(&sandbox);
     }
 }

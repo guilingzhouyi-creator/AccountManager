@@ -136,6 +136,16 @@ fn main() {
     println!("cargo:rustc-env=GAM_TARGET_TRIPLE={target}");
     println!("cargo:rerun-if-changed=.git/HEAD");
 
+    if profile == "release" {
+        if target.contains("windows-msvc") {
+            println!("cargo:rustc-link-arg=/DEBUG:NONE");
+        } else if target.contains("windows-gnu") {
+            println!("cargo:rustc-link-arg=-s");
+        } else if target.contains("apple") {
+            println!("cargo:rustc-link-arg=-Wl,-dead_strip");
+        }
+    }
+
     #[cfg(feature = "desktop")]
     tauri_build::build();
 
@@ -156,9 +166,13 @@ fn main() {
                 .unwrap_or(false)
         };
 
-        // Remove any legacy 17-byte GAM_PREBUILD_STUB files that block real builds/packaging
+        // Remove any legacy 17-byte prebuild stub files that block real builds/packaging
         for dir in [&target_profile_dir, &target_release_dir] {
-            for name in ["GoogleAccountManager-w.exe", "WebView2Loader.dll"] {
+            for name in [
+                "AccountManager-w.exe",
+                "GoogleAccountManager-w.exe",
+                "WebView2Loader.dll",
+            ] {
                 let p = dir.join(name);
                 if let Ok(meta) = std::fs::metadata(&p) {
                     if meta.is_file() && meta.len() <= 64 {
@@ -180,10 +194,10 @@ fn main() {
         }
 
         let core_candidates: Vec<std::path::PathBuf> = [
-            Some(target_release_dir.join("GoogleAccountManager-w.exe")),
+            Some(target_release_dir.join("AccountManager-w.exe")),
             out_profile_dir.as_ref().and_then(|d| {
                 d.parent()
-                    .map(|p| p.join("release").join("GoogleAccountManager-w.exe"))
+                    .map(|p| p.join("release").join("AccountManager-w.exe"))
             }),
         ]
         .into_iter()
@@ -213,13 +227,13 @@ fn main() {
             None => {
                 if profile == "release"
                     && std::env::var_os("CARGO_BIN_NAME").as_deref()
-                        == Some(std::ffi::OsStr::new("Google-Account-Manager-w"))
+                        == Some(std::ffi::OsStr::new("Account-Manager-w"))
                 {
-                    println!("cargo:warning=GoogleAccountManager-w.exe not yet built; build core desktop binary before standalone release packaging.");
+                    println!("cargo:warning=AccountManager-w.exe not yet built; build core desktop binary before standalone release packaging.");
                 }
-                let stub = out_dir.join("gam_prebuild_stub_core.exe");
+                let stub = out_dir.join("am_prebuild_stub_core.exe");
                 if !stub.exists() {
-                    let _ = std::fs::write(&stub, b"GAM_PREBUILD_STUB");
+                    let _ = std::fs::write(&stub, b"AM_PREBUILD_STUB");
                 }
                 stub
             }
@@ -230,13 +244,13 @@ fn main() {
             None => {
                 if profile == "release"
                     && std::env::var_os("CARGO_BIN_NAME").as_deref()
-                        == Some(std::ffi::OsStr::new("Google-Account-Manager-w"))
+                        == Some(std::ffi::OsStr::new("Account-Manager-w"))
                 {
                     println!("cargo:warning=WebView2Loader.dll not found in build output; build desktop target first.");
                 }
-                let stub = out_dir.join("gam_prebuild_stub_webview2.dll");
+                let stub = out_dir.join("am_prebuild_stub_webview2.dll");
                 if !stub.exists() {
-                    let _ = std::fs::write(&stub, b"GAM_PREBUILD_STUB");
+                    let _ = std::fs::write(&stub, b"AM_PREBUILD_STUB");
                 }
                 stub
             }
@@ -280,13 +294,10 @@ fn main() {
 
         let mut res = tauri_winres::WindowsResource::new();
         res.set_icon("icons/icon.ico");
-        res.set("ProductName", "Google Account Manager");
-        res.set(
-            "FileDescription",
-            "Google & ChatGPT Account Manager (Windows)",
-        );
-        res.set("OriginalFilename", "GoogleAccountManager-w.exe");
-        res.set("InternalName", "GoogleAccountManager-w");
+        res.set("ProductName", "Account Manager");
+        res.set("FileDescription", "Account Manager (Windows)");
+        res.set("OriginalFilename", "AccountManager-w.exe");
+        res.set("InternalName", "AccountManager-w");
         res.set("LegalCopyright", "Copyright (c) 2026");
         res.set("FileVersion", pkg_version);
         res.set("ProductVersion", pkg_version);

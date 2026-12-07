@@ -12,6 +12,7 @@
 //!     - Primary artifacts: `app.log`, `events.jsonl`, `crash.log`
 //!     - Diagnostics: `generate_agent_diagnostic_json()`, `generate_diagnostic_report()`
 
+#[cfg(feature = "diagnostics")]
 mod diagnostics;
 mod rotation;
 mod sanitizer;
@@ -19,8 +20,12 @@ mod sanitizer;
 #[cfg(test)]
 mod tests;
 
+#[cfg(feature = "diagnostics")]
 pub use diagnostics::*;
-pub use rotation::{clean_stale_logs, compress_uncompressed_backups};
+pub use rotation::{
+    clean_stale_logs, collect_log_dir_metrics, compress_uncompressed_backups,
+    read_raw_lines_chronological, remove_backup_slot,
+};
 pub use sanitizer::sanitize_sensitive_data;
 
 use serde::Serialize;
@@ -567,6 +572,7 @@ pub fn default_log_dir() -> PathBuf {
     crate::paths::get_logs_dir()
 }
 
+#[cfg(feature = "diagnostics")]
 pub(super) fn dirs_home() -> Option<PathBuf> {
     std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
@@ -785,4 +791,259 @@ macro_rules! scoped_timer {
         let _scoped_timer =
             $crate::logger::ScopedTimer::with_threshold($name, file!(), line!(), $threshold);
     };
+}
+
+/// Read recent N log lines across `.gz` archives, rotated backups, and active `app.log`.
+pub fn read_recent_logs_from_path(main_log: &Path, max_lines: usize) -> Vec<String> {
+    let mut lines = read_raw_lines_chronological(main_log, "log");
+    if lines.len() > max_lines {
+        lines.split_off(lines.len() - max_lines)
+    } else {
+        lines
+    }
+}
+
+pub fn read_recent_logs(max_lines: usize) -> Vec<String> {
+    flush_logger_coalesced();
+    read_recent_logs_from_path(&default_log_path(), max_lines)
+}
+
+/// Read crash dump log (`crash.log`) when non-empty.
+pub fn read_crash_log() -> Option<String> {
+    let crash_path = crate::paths::get_crash_log_path();
+    if crash_path.exists() {
+        if let Ok(content) = fs::read_to_string(&crash_path) {
+            if !content.trim().is_empty() {
+                return Some(content);
+            }
+        }
+    }
+    None
+}
+
+/// Remove `crash.log` after inspection or clearing.
+pub fn remove_crash_log_file() -> Result<(), String> {
+    let crash_path = crate::paths::get_crash_log_path();
+    if crash_path.exists() {
+        fs::remove_file(&crash_path).map_err(|e| format!("Failed to remove crash.log: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Clear all active/rotated logs (`app.log`, `events.jsonl`, `.gz`, `.tmp`, `crash.log`) and reopen logger handles.
+pub fn clear_all_logs() -> Result<(), String> {
+    let main_log = default_log_path();
+    let events_log = companion_events_path(&main_log);
+    let dir = default_log_dir();
+
+    if let Some(lock) = LOGGER_INSTANCE.get() {
+        if let Ok(mut logger) = lock.try_lock() {
+            logger.coalesce = None;
+            logger.current_file = None;
+            logger.events_file = None;
+        }
+    }
+
+    if let Ok(mut f) = OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .create(true)
+        .open(&main_log)
+    {
+        let _ = writeln!(
+            f,
+            "[{}] [INFO ] [PID:{}] [logger/mod.rs] [LOGGER] Logs cleared by user; restarted stream",
+            get_timestamp_string(),
+            std::process::id()
+        );
+    }
+
+    let _ = OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .create(true)
+        .open(&events_log);
+
+    for i in 1..=MAX_BACKUP_FILES {
+        remove_backup_slot(&main_log, i, "log");
+        remove_backup_slot(&events_log, i, "jsonl");
+    }
+
+    if let Ok(entries) = fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_file() {
+                let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                if name.ends_with(".tmp")
+                    || (name != "app.log"
+                        && name != "events.jsonl"
+                        && (name.contains(".log") || name.contains(".jsonl")))
+                {
+                    let _ = fs::remove_file(p);
+                }
+            }
+        }
+    }
+
+    let crash = crate::paths::get_crash_log_path();
+    if crash.exists() {
+        let _ = fs::remove_file(crash);
+    }
+
+    if let Some(lock) = LOGGER_INSTANCE.get() {
+        if let Ok(mut logger) = lock.try_lock() {
+            logger.current_file = OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&logger.file_path)
+                .ok();
+            logger.current_size = fs::metadata(&logger.file_path)
+                .map(|m| m.len())
+                .unwrap_or(0);
+            logger.events_file = OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&logger.events_path)
+                .ok();
+            logger.events_size = fs::metadata(&logger.events_path)
+                .map(|m| m.len())
+                .unwrap_or(0);
+        }
+    }
+
+    Ok(())
+}
+
+/// Read recent N structured JSONL events across `.jsonl.gz` archives and active `events.jsonl`.
+pub fn read_recent_events_from_log(main_log: &Path, max_events: usize) -> Vec<LogEventRecord> {
+    let events_path = companion_events_path(main_log);
+    let raw_lines = read_raw_lines_chronological(&events_path, "jsonl");
+    let mut records = Vec::with_capacity(raw_lines.len());
+
+    for line in raw_lines {
+        if let Ok(rec) = serde_json::from_str::<LogEventRecord>(line.trim()) {
+            records.push(rec);
+        }
+    }
+
+    if records.len() > max_events {
+        records.split_off(records.len() - max_events)
+    } else {
+        records
+    }
+}
+
+pub fn read_recent_events(max_events: usize) -> Vec<LogEventRecord> {
+    flush_logger_coalesced();
+    read_recent_events_from_log(&default_log_path(), max_events)
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LogStatsSnapshot {
+    pub path: String,
+    pub size_bytes: u64,
+    pub size_mb: String,
+    pub exists: bool,
+    pub events_path: String,
+    pub events_size_bytes: u64,
+    pub total_dir_bytes: u64,
+    pub total_dir_mb: String,
+    pub archive_count: usize,
+    pub compressed_count: usize,
+    pub suppressed_duplicates: u64,
+    pub max_log_size_bytes: u64,
+    pub max_total_bytes: u64,
+    pub retention_days: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LogMaintenanceReport {
+    pub flushed_coalesced: bool,
+    pub compressed_files: usize,
+    pub saved_bytes: u64,
+    pub deleted_stale_files: usize,
+    pub total_dir_bytes: u64,
+    pub archive_count: usize,
+    pub compressed_count: usize,
+}
+
+pub fn get_log_stats_snapshot() -> LogStatsSnapshot {
+    let _ = flush_logger_coalesced();
+    let path = default_log_path();
+    let size_bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    let events_path = companion_events_path(&path);
+    let events_size_bytes = fs::metadata(&events_path).map(|m| m.len()).unwrap_or(0);
+    let dir = path
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(default_log_dir);
+    let (total_dir_bytes, archive_count, compressed_count) = collect_log_dir_metrics(&dir);
+
+    LogStatsSnapshot {
+        path: path.to_string_lossy().to_string(),
+        size_bytes,
+        size_mb: format!("{:.2} MB", (size_bytes as f64) / (1024.0 * 1024.0)),
+        exists: path.exists(),
+        events_path: events_path.to_string_lossy().to_string(),
+        events_size_bytes,
+        total_dir_bytes,
+        total_dir_mb: format!("{:.2} MB", (total_dir_bytes as f64) / (1024.0 * 1024.0)),
+        archive_count,
+        compressed_count,
+        suppressed_duplicates: SUPPRESSED_DUPLICATES_TOTAL.load(Ordering::Relaxed),
+        max_log_size_bytes: MAX_LOG_SIZE,
+        max_total_bytes: MAX_TOTAL_LOG_BYTES,
+        retention_days: MAX_RETENTION_DAYS,
+    }
+}
+
+/// Flush coalesced logs, compress rotated backups, and evict expired/over-quota archives.
+pub fn run_log_maintenance_in_dir(dir: &Path) -> Result<LogMaintenanceReport, String> {
+    let flushed_coalesced = flush_logger_coalesced();
+    let (compressed_files, saved_bytes) = compress_uncompressed_backups(dir)?;
+    let deleted_stale_files = clean_stale_logs(dir)?;
+    let (total_dir_bytes, archive_count, compressed_count) = collect_log_dir_metrics(dir);
+
+    Ok(LogMaintenanceReport {
+        flushed_coalesced,
+        compressed_files,
+        saved_bytes,
+        deleted_stale_files,
+        total_dir_bytes,
+        archive_count,
+        compressed_count,
+    })
+}
+
+pub fn run_log_maintenance() -> Result<LogMaintenanceReport, String> {
+    run_log_maintenance_in_dir(&default_log_dir())
+}
+
+/// Open the active log directory in the host file manager.
+pub fn open_log_directory() -> Result<(), String> {
+    let dir = default_log_dir();
+    let _ = fs::create_dir_all(&dir);
+
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer")
+            .arg(&dir)
+            .spawn()
+            .map_err(|e| format!("Failed to open log directory: {e}"))?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&dir)
+            .spawn()
+            .map_err(|e| format!("Failed to open log directory: {e}"))?;
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&dir)
+            .spawn()
+            .map_err(|e| format!("Failed to open log directory: {e}"))?;
+    }
+    Ok(())
 }

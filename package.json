@@ -1,5 +1,5 @@
 {
-  "name": "google-account-manager-ui",
+  "name": "account-manager-ui",
   "private": true,
   "version": "0.2.3",
   "type": "module",
@@ -17,9 +17,10 @@
     "lint:rust:fmt": "cargo fmt --manifest-path src-tauri/Cargo.toml --check",
     "lint:rust": "cargo clippy --no-default-features --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
     "lint:rust:desktop": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
+    "verify:prod": "node scripts/qa/verify-prod.mjs",
     "clean:cache": "node scripts/ops/clean-cache.mjs",
     "clean:deep": "node scripts/ops/clean-cache.mjs --deep",
-    "build:single": "npm run build && cd src-tauri && cargo build --release --bin GoogleAccountManager-w && cargo build --release --bin Google-Account-Manager-w --no-default-features && powershell -Command \"New-Item -ItemType Directory -Force ../dist-release/windows | Out-Null; Copy-Item target/release/Google-Account-Manager-w.exe ../dist-release/windows/ -Force; Copy-Item target/release/GoogleAccountManager-w.exe ../dist-release/windows/ -Force\"",
+    "build:single": "npm run build && cd src-tauri && cargo build --release --bin AccountManager-w && cargo build --release --bin Account-Manager-w --no-default-features && powershell -Command \"New-Item -ItemType Directory -Force ../dist-release/windows | Out-Null; Copy-Item target/release/Account-Manager-w.exe ../dist-release/windows/ -Force; Copy-Item target/release/AccountManager-w.exe ../dist-release/windows/ -Force\"",
     "slice:w": "node scripts/build/slice-platform.mjs --platform=windows",
     "slice:m": "node scripts/build/slice-platform.mjs --platform=macos",
     "slice:all": "node scripts/build/slice-platform.mjs --all",

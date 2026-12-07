@@ -15,7 +15,7 @@
  *     - IPC Failure: Automatically degrades to local HTTP gateway without dropping requests.
  *   - Agent Quick Reference:
  *     - Primary dispatch: `tauriInvoke<T>(cmd, args)`
- *     - Diagnostic export: `exportDiagnosticReport()`, `exportDiagnosticFile()`
+ *     - Logging API: `getRecentLogs()`, `getRecentEvents()`, `getLogStats()`
  */
 
 import type {
@@ -26,7 +26,6 @@ import type {
   ProxyEnvironment,
   LaunchResult,
   AppVersionInfo,
-  AgentDiagnosticReport,
   LogEventRecord,
   LogStats,
   LogMaintenanceReport,
@@ -290,27 +289,6 @@ export const api = {
     }
   },
   setLogLevel: (level: string) => tauriInvoke<void>('set_log_level', { level }),
-  exportDiagnosticReport: async (): Promise<string> => {
-    try {
-      return (await tauriInvoke<string>('export_diagnostic_report')) || '';
-    } catch (e: unknown) {
-      throw new Error(`导出诊断报告失败: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  },
-  exportDiagnosticFile: async (targetPath?: string): Promise<string> => {
-    try {
-      return await tauriInvoke<string>('export_diagnostic_file', { targetPath });
-    } catch (e: unknown) {
-      throw new Error(`导出诊断包文件失败: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  },
-  getAgentDiagnostics: async (): Promise<AgentDiagnosticReport> => {
-    try {
-      return await tauriInvoke<AgentDiagnosticReport>('get_agent_diagnostics');
-    } catch (e: unknown) {
-      throw new Error(`获取 Agent 诊断快照失败: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  },
   getRecentEvents: (maxEvents?: number) =>
     tauriInvoke<LogEventRecord[]>('get_recent_events', { maxEvents: maxEvents || 200 }),
   getAppVersionInfo: () => tauriInvoke<AppVersionInfo>('get_app_version_info'),

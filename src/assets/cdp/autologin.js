@@ -405,7 +405,7 @@
       'div[data-challengetype="6"], li div[data-challengetype="6"]'
     );
     if (totpChallengeOption && isVisible(totpChallengeOption) && getActiveTotpSecret() && (force || canRunStep('google_pick_totp', 4200))) {
-      setStatus('⚡ 请点击下方 Google 身份验证器选项进行 2FA 验证');
+      setStatus('⚡ 已点击验证码选项，请按提示完成 2FA 验证');
       return;
     }
     const recChallengeOption = document.querySelector(

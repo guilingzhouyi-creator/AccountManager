@@ -86,6 +86,9 @@ incremental = false
 opt-level = "z"
 lto = "fat"
 codegen-units = 1
+debug = 0
+debug-assertions = false
+overflow-checks = false
 strip = "symbols"
 panic = "abort"
 `;
@@ -160,7 +163,7 @@ function sliceForWindows(outDir) {
 
   // 3. 生成专属 Windows package.json
   const winPkgJson = {
-    name: "google-account-manager-ui-windows",
+    name: "account-manager-ui-windows",
     private: true,
     version: appVersion,
     type: "module",
@@ -169,8 +172,8 @@ function sliceForWindows(outDir) {
       "build": "vue-tsc && vite build",
       "preview": "vite preview",
       "test": "node --experimental-strip-types --test tests/*.test.ts",
-      "build:binary": "npm run build && cd src-tauri && cargo build --release --bin GoogleAccountManager-w && cargo build --release --bin Google-Account-Manager-w --no-default-features",
-      "pack": "npm run build:binary && powershell -Command \"New-Item -ItemType Directory -Force ../../dist-release/windows; Copy-Item src-tauri/target/release/Google-Account-Manager-w.exe ../../dist-release/windows/ -Force; Copy-Item src-tauri/target/release/GoogleAccountManager-w.exe ../../dist-release/windows/ -Force; if (Test-Path src-tauri/target/release/WebView2Loader.dll) { Copy-Item src-tauri/target/release/WebView2Loader.dll ../../dist-release/windows/ -Force }\"",
+      "build:binary": "npm run build && cd src-tauri && cargo build --release --bin AccountManager-w && cargo build --release --bin Account-Manager-w --no-default-features",
+      "pack": "npm run build:binary && powershell -Command \"New-Item -ItemType Directory -Force ../../dist-release/windows; Copy-Item src-tauri/target/release/Account-Manager-w.exe ../../dist-release/windows/ -Force; Copy-Item src-tauri/target/release/AccountManager-w.exe ../../dist-release/windows/ -Force; if (Test-Path src-tauri/target/release/WebView2Loader.dll) { Copy-Item src-tauri/target/release/WebView2Loader.dll ../../dist-release/windows/ -Force }\"",
       "tauri": "tauri"
     },
     dependencies: {
@@ -178,7 +181,7 @@ function sliceForWindows(outDir) {
       "vue": "^3.5.13"
     },
     devDependencies: {
-      "@tauri-apps/cli": "^2.1.0",
+      "@tauri-apps/cli": "^2.12.4",
       "@vitejs/plugin-vue": "^5.2.1",
       "typescript": "^5.7.2",
       "vite": "^6.0.1",
@@ -189,23 +192,29 @@ function sliceForWindows(outDir) {
 
   // 4. 生成专属 Windows Cargo.toml
   const winCargoToml = `[package]
-name = "google-account-manager-windows"
+name = "account-manager-windows"
 version = "${appVersion}"
 edition = "2021"
 license = "MIT"
-default-run = "GoogleAccountManager-w"
+default-run = "AccountManager-w"
 
 [lib]
-name = "google_account_manager_core"
+name = "account_manager_core"
 path = "src/lib.rs"
+bench = false
 
 [[bin]]
-name = "GoogleAccountManager-w"
+name = "AccountManager-w"
 path = "src/main.rs"
+bench = false
 
 [[bin]]
-name = "Google-Account-Manager-w"
+name = "Account-Manager-w"
 path = "src/bin/standalone.rs"
+bench = false
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
 
 [dependencies]
 tauri = { version = "2.1", features = [], optional = true }
@@ -221,13 +230,17 @@ zeroize = { version = "1.8", features = ["derive"] }
 uuid = { version = "1.10", features = ["v4", "serde"] }
 thiserror = "1.0"
 flate2 = "1.0"
+mimalloc = { version = "0.1", default-features = false, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
 
 [features]
-default = ["desktop"]
+default = ["desktop", "mimalloc-alloc"]
 desktop = ["dep:tauri", "dep:tauri-build"]
+mimalloc-alloc = ["dep:mimalloc"]
+diagnostics = []
+testing = []
 
 [build-dependencies]
 tauri-build = { version = "2.0", features = [], optional = true }
@@ -239,9 +252,9 @@ ${SHARED_CARGO_PROFILES}`;
   // 5. 生成专属 Windows tauri.conf.json
   const winTauriConf = {
     "$schema": "https://schema.tauri.app/config/2",
-    "productName": "GoogleAccountManager-w",
+    "productName": "AccountManager-w",
     "version": appVersion,
-    "identifier": "com.local.googleaccountmanager.windows",
+    "identifier": "com.local.accountmanager.windows",
     "build": {
       "frontendDist": "../dist"
     },
@@ -249,7 +262,7 @@ ${SHARED_CARGO_PROFILES}`;
       "windows": [
         {
           "label": "main",
-          "title": "Google 账号管理保险箱 (Windows)",
+          "title": "账号管理器 (Windows)",
           "width": 1100,
           "height": 760,
           "minWidth": 900,
@@ -280,21 +293,21 @@ ${SHARED_CARGO_PROFILES}`;
     platformSuffix: "w",
     expectedVersion: `v${appVersion}w`,
     binaries: [
-      { name: "GoogleAccountManager-w", file: "GoogleAccountManager-w.exe", type: "core" },
-      { name: "Google-Account-Manager-w", file: "Google-Account-Manager-w.exe", type: "standalone" }
+      { name: "AccountManager-w", file: "AccountManager-w.exe", type: "core" },
+      { name: "Account-Manager-w", file: "Account-Manager-w.exe", type: "standalone" }
     ],
     generatedAt: new Date().toISOString()
   };
   fs.writeFileSync(path.join(outDir, 'PLATFORM_MANIFEST.json'), JSON.stringify(manifest, null, 2), 'utf-8');
 
-  const readme = `# Google 账号管理保险箱 - Windows 专属构建源码包
+  const readme = `# 账号管理器 - Windows 专属构建源码包
 
 本目录由主代码仓库平台切分引擎自动生成，为专供 Windows 平台编译与封装的纯净构建源码。
 
 ## 产物命名与规范
 - 规范化版本号: \`v${appVersion}w\`
-- 核心图形应用: \`GoogleAccountManager-w.exe\`
-- 免安装独立启动器: \`Google-Account-Manager-w.exe\`
+- 核心图形应用: \`AccountManager-w.exe\`
+- 免安装独立启动器: \`Account-Manager-w.exe\`
 
 ## 构建指令
 \`\`\`bash
@@ -350,7 +363,7 @@ function sliceForMacOS(outDir) {
 
   // 3. 生成专属 macOS package.json
   const macPkgJson = {
-    name: "google-account-manager-ui-macos",
+    name: "account-manager-ui-macos",
     private: true,
     version: appVersion,
     type: "module",
@@ -359,8 +372,8 @@ function sliceForMacOS(outDir) {
       "build": "vue-tsc && vite build",
       "preview": "vite preview",
       "test": "node --experimental-strip-types --test tests/*.test.ts",
-      "build:binary": "npm run build && cd src-tauri && cargo build --release --bin GoogleAccountManager-m && cargo build --release --bin Google-Account-Manager-m --no-default-features",
-      "pack": "npm run build:binary && mkdir -p ../../dist-release/macos && cp src-tauri/target/release/Google-Account-Manager-m ../../dist-release/macos/ && cp src-tauri/target/release/GoogleAccountManager-m ../../dist-release/macos/",
+      "build:binary": "npm run build && cd src-tauri && cargo build --release --bin AccountManager-m && cargo build --release --bin Account-Manager-m --no-default-features",
+      "pack": "npm run build:binary && mkdir -p ../../dist-release/macos && cp src-tauri/target/release/Account-Manager-m ../../dist-release/macos/ && cp src-tauri/target/release/AccountManager-m ../../dist-release/macos/",
       "tauri": "tauri"
     },
     dependencies: {
@@ -368,7 +381,7 @@ function sliceForMacOS(outDir) {
       "vue": "^3.5.13"
     },
     devDependencies: {
-      "@tauri-apps/cli": "^2.1.0",
+      "@tauri-apps/cli": "^2.12.4",
       "@vitejs/plugin-vue": "^5.2.1",
       "typescript": "^5.7.2",
       "vite": "^6.0.1",
@@ -379,23 +392,29 @@ function sliceForMacOS(outDir) {
 
   // 4. 生成专属 macOS Cargo.toml (彻底移除 winreg 和 tauri-winres)
   const macCargoToml = `[package]
-name = "google-account-manager-macos"
+name = "account-manager-macos"
 version = "${appVersion}"
 edition = "2021"
 license = "MIT"
-default-run = "GoogleAccountManager-m"
+default-run = "AccountManager-m"
 
 [lib]
-name = "google_account_manager_core"
+name = "account_manager_core"
 path = "src/lib.rs"
+bench = false
 
 [[bin]]
-name = "GoogleAccountManager-m"
+name = "AccountManager-m"
 path = "src/main.rs"
+bench = false
 
 [[bin]]
-name = "Google-Account-Manager-m"
+name = "Account-Manager-m"
 path = "src/bin/standalone.rs"
+bench = false
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
 
 [dependencies]
 tauri = { version = "2.1", features = [], optional = true }
@@ -411,10 +430,14 @@ zeroize = { version = "1.8", features = ["derive"] }
 uuid = { version = "1.10", features = ["v4", "serde"] }
 thiserror = "1.0"
 flate2 = "1.0"
+mimalloc = { version = "0.1", default-features = false, optional = true }
 
 [features]
-default = ["desktop"]
+default = ["desktop", "mimalloc-alloc"]
 desktop = ["dep:tauri", "dep:tauri-build"]
+mimalloc-alloc = ["dep:mimalloc"]
+diagnostics = []
+testing = []
 
 [build-dependencies]
 tauri-build = { version = "2.0", features = [], optional = true }
@@ -494,13 +517,21 @@ fn get_git_hash() -> String {
 
 fn main() {
     let git_hash = get_git_hash();
-    let build_time = get_utc_timestamp();
+    let profile = std::env::var("PROFILE").unwrap_or_else(|_| "debug".to_string());
+    let build_time = if profile == "release" {
+        get_utc_timestamp()
+    } else {
+        "dev-cached".to_string()
+    };
     let target = std::env::var("TARGET").unwrap_or_else(|_| "unknown".to_string());
 
     println!("cargo:rustc-env=GAM_BUILD_GIT_HASH={}", git_hash);
     println!("cargo:rustc-env=GAM_BUILD_TIME={}", build_time);
     println!("cargo:rustc-env=GAM_TARGET_TRIPLE={}", target);
     println!("cargo:rerun-if-changed=.git/HEAD");
+    if profile == "release" && target.contains("apple") {
+        println!("cargo:rustc-link-arg=-Wl,-dead_strip");
+    }
 
     #[cfg(feature = "desktop")]
     tauri_build::build();
@@ -511,9 +542,9 @@ fn main() {
   // 6. 生成专属 macOS tauri.conf.json
   const macTauriConf = {
     "$schema": "https://schema.tauri.app/config/2",
-    "productName": "GoogleAccountManager-m",
+    "productName": "AccountManager-m",
     "version": appVersion,
-    "identifier": "com.local.googleaccountmanager.macos",
+    "identifier": "com.local.accountmanager.macos",
     "build": {
       "frontendDist": "../dist"
     },
@@ -521,7 +552,7 @@ fn main() {
       "windows": [
         {
           "label": "main",
-          "title": "Google 账号管理保险箱 (macOS)",
+          "title": "账号管理器 (macOS)",
           "width": 1100,
           "height": 760,
           "minWidth": 900,
@@ -555,21 +586,21 @@ fn main() {
     platformSuffix: "m",
     expectedVersion: `v${appVersion}m`,
     binaries: [
-      { name: "GoogleAccountManager-m", file: "GoogleAccountManager-m", type: "core" },
-      { name: "Google-Account-Manager-m", file: "Google-Account-Manager-m", type: "standalone" }
+      { name: "AccountManager-m", file: "AccountManager-m", type: "core" },
+      { name: "Account-Manager-m", file: "Account-Manager-m", type: "standalone" }
     ],
     generatedAt: new Date().toISOString()
   };
   fs.writeFileSync(path.join(outDir, 'PLATFORM_MANIFEST.json'), JSON.stringify(manifest, null, 2), 'utf-8');
 
-  const readme = `# Google 账号管理保险箱 - macOS 专属构建源码包
+  const readme = `# 账号管理器 - macOS 专属构建源码包
 
 本目录由主代码仓库平台切分引擎自动生成，为专供 macOS 平台编译与封装的纯净构建源码。已完全剥离所有 Windows 依赖（如 winreg、tauri-winres 等）。
 
 ## 产物命名与规范
 - 规范化版本号: \`v${appVersion}m\`
-- 核心图形应用: \`GoogleAccountManager-m\` (或 \`GoogleAccountManager-m.app\`)
-- 终端与独立启动器: \`Google-Account-Manager-m\`
+- 核心图形应用: \`AccountManager-m\` (或 \`AccountManager-m.app\`)
+- 终端与独立启动器: \`Account-Manager-m\`
 
 ## 构建指令
 \`\`\`bash

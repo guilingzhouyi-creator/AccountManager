@@ -1,4 +1,4 @@
-# AGENTS.md — `google-account-manager`
+# AGENTS.md — `Account Manager`
 
 Desktop offline-first encrypted vault, RFC 6238 TOTP engine, and anti-association browser/proxy launcher built with Vue 3 + TypeScript + Vite (`src/`) and Rust + Tauri v2 (`src-tauri/`), hosted on ReFS Dev Drive (`R:\CODE\google-account-manager`).
 
@@ -6,12 +6,12 @@ Desktop offline-first encrypted vault, RFC 6238 TOTP engine, and anti-associatio
 
 ## 1. Architecture & Binaries
 
-- **Core Desktop GUI (`GoogleAccountManager-w` / `-m`)**: `src-tauri/src/main.rs` (`default = ["desktop"]`, Tauri WebView container).
-- **Standalone Portable Bootstrapper (`Google-Account-Manager-w` / `-m`)**: `src-tauri/src/bin/standalone.rs` (`--no-default-features`, embeds compressed release payloads at build time via `src-tauri/build.rs`).
+- **Core Desktop GUI (`AccountManager-w` / `-m`)**: `src-tauri/src/main.rs` (`default = ["desktop", "mimalloc-alloc"]`, Tauri WebView container, stripped PE32+ zero COFF/DebugDirectory, zero `diagnostics`/`testing` in production).
+- **Standalone Portable Bootstrapper (`Account-Manager-w` / `-m`)**: `src-tauri/src/bin/standalone.rs` (`--no-default-features --features mimalloc-alloc`, embeds compressed release payloads at build time via `src-tauri/build.rs`).
 - **Modular Subsystems**:
-  - Frontend (`src/`): `App.vue`, `composables/` (`useVaultSettings`, `useAccountSelection`, `useAgyOAuthBridge`), `components/`, `utils/`, `constants/`, `assets/cdp/`.
-  - Rust (`src-tauri/src/`): `crypto.rs`, `vault.rs`, `totp.rs`, `browser/`, `proxy/`, `logger/` (`mod`, `sanitizer`, `rotation`, `diagnostics`), `server.rs`, `shim.rs`, `commands.rs`, `paths.rs`, `constants.rs`.
-- **User Runtime Data Boundary**: Vault files (`accounts*.vault`), logs (`app.log`, `events.jsonl`, `crash.log`), browser profiles, and `runtime_gateway.json` live strictly under `%USERPROFILE%\.google_account_manager\`. Never store or commit real `*.vault` files in the repository.
+  - Frontend (`src/`): `App.vue`, `composables/` (`useVaultSettings`, `useAccountSelection`, `useAgyOAuthBridge`), `components/`, `utils/`, `constants/`, `assets/cdp/`. Vite production builds drop `console.*` and `debugger` with zero sourcemaps.
+  - Rust (`src-tauri/src/`): `crypto.rs`, `vault.rs`, `totp.rs`, `browser/`, `proxy/`, `logger/` (`mod`, `sanitizer`, `rotation`, plus feature-gated `diagnostics`), `server.rs`, `shim.rs`, `commands.rs`, `paths.rs`, `constants.rs`. Production crates enforce `deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::panic_in_result_fn, clippy::todo, clippy::unimplemented)` and `unsafe_op_in_unsafe_fn = "deny"`.
+- **User Runtime Data Boundary**: Vault files (`accounts*.vault`), logs (`app.log`, `events.jsonl`, `crash.log`), browser profiles, and `runtime_gateway.json` live under `%USERPROFILE%\.account_manager\` (with automatic lossless migration from legacy `%USERPROFILE%\.google_account_manager\`). Never store or commit real `*.vault` files in the repository.
 
 ## 2. R: Dev Drive Toolchain Alignment
 
@@ -23,11 +23,12 @@ Desktop offline-first encrypted vault, RFC 6238 TOTP engine, and anti-associatio
 
 - **Unit tests**: `npm test` (TS) and `cargo test --no-default-features --manifest-path src-tauri/Cargo.toml`
 - **Zero-warning linters**: `npm run lint:web` (`oxlint src scripts tests`), `npm run lint:rust:fmt` (`cargo fmt --check`), `npm run lint:rust` (`cargo clippy --no-default-features --all-targets -- -D warnings`), and `npm run lint:rust:desktop` (`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`)
+- **Production purity gate**: `npm run verify:prod` (`scripts/qa/verify-prod.mjs`: PE32+ zero-COFF/DebugDir, zero `.pdb`, zero `console.*`/sourcemap in `dist/`, zero `diagnostics`/`testing` markers)
 - **Docs & storefront gate**: `npm run docs:verify` (bilingual `*.md` / `*.zh-CN.md` parity, links, BOM/EOF, changelog sync, zero host leaks)
 - **Frontend build**: `npm run build` (`vue-tsc && vite build`)
 - **Full quality audit**: `npm run audit` / `npm run ci:local` (`scripts/qa/audit-all.mjs`, includes platform slicing)
 - **Static review**: `npm run review` / `npm run review:gate`
-- **Windows release, SBOM & shortcut sync**: `npm run build:w`, `node scripts/build/generate-sbom.mjs --platform=windows`, and `npm run shortcut:update`
+- **Windows release, SBOM & shortcut sync**: `npm run build:w`, `npm run verify:prod`, `node scripts/build/generate-sbom.mjs --platform=windows`, and `npm run shortcut:update`
 - **CI/CD**: `.github/workflows/{windows-ci,macos-ci,security-audit,release,labels-sync}.yml` (SHA-pinned actions, `cargo-deny`/`cargo-audit`/`zizmor`, native `macos-latest`, draft-first releases + CycloneDX SBOM + SLSA provenance)
-- **Cache cleanup**: `npm run clean:cache`
+- **Cache cleanup**: `npm run clean:cache` / `npm run clean:deep` (reclaims target/slice caches and prunes legacy binaries)
 - **Git hooks**: `core.hooksPath = .githooks` (`pre-commit` + `commit-msg` Conventional Commits; install via `npm run hooks:install`)

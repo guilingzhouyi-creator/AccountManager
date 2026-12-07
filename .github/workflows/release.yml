@@ -154,15 +154,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           $ver = (Get-Content -Raw package.json | ConvertFrom-Json).version
-          $setupExe = "dist-release/windows/Google-Account-Manager-v$ver-windows-x64-setup.exe"
-          $portableZip = "dist-release/windows/Google-Account-Manager-v$ver-windows-x64.zip"
-          foreach ($req in @($setupExe, $portableZip, 'dist-release/windows/Google-Account-Manager-w.exe', 'dist-release/windows/GoogleAccountManager-w.exe')) {
+          $setupExe = "dist-release/windows/Account-Manager-v$ver-windows-x64-setup.exe"
+          $portableZip = "dist-release/windows/Account-Manager-v$ver-windows-x64.zip"
+          foreach ($req in @($setupExe, $portableZip, 'dist-release/windows/Account-Manager-w.exe', 'dist-release/windows/AccountManager-w.exe')) {
             if (-not (Test-Path -LiteralPath $req)) {
               throw "Missing expected Windows release artifact: $req"
             }
           }
 
           node scripts/build/generate-sbom.mjs --platform=windows --target=x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          npm run verify:prod
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload Windows release artifacts
@@ -202,7 +205,7 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/build/build-platform.mjs --platform=macos --allow-overlap --ci
-          for req in dist-release/macos/GoogleAccountManager-m-macOS.zip dist-release/macos/Google-Account-Manager-m.tar.gz dist-release/macos/GoogleAccountManager-m dist-release/macos/Google-Account-Manager-m; do
+          for req in dist-release/macos/AccountManager-m-macOS.zip dist-release/macos/Account-Manager-m.tar.gz dist-release/macos/AccountManager-m dist-release/macos/Account-Manager-m; do
             test -f "$req" || { echo "Missing expected macOS release artifact: $req" >&2; exit 1; }
           done
           node scripts/build/generate-sbom.mjs --platform=macos --target=aarch64-apple-darwin
@@ -262,13 +265,13 @@ jobs:
 
           cp downloaded/windows/*-setup.exe release-assets/
           cp downloaded/windows/*.zip release-assets/
-          cp downloaded/windows/Google-Account-Manager-w.exe release-assets/
+          cp downloaded/windows/Account-Manager-w.exe release-assets/
           cp downloaded/windows/*-sbom.cdx.json release-assets/
 
           cp downloaded/macos/*.tar.gz release-assets/
           cp downloaded/macos/*.zip release-assets/
-          cp downloaded/macos/Google-Account-Manager-m release-assets/
-          cp downloaded/macos/GoogleAccountManager-m release-assets/
+          cp downloaded/macos/Account-Manager-m release-assets/
+          cp downloaded/macos/AccountManager-m release-assets/
           cp downloaded/macos/*-sbom.cdx.json release-assets/
 
           APP_VER="$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).version")"
@@ -295,7 +298,7 @@ jobs:
           const changelogBody = sectionMatch ? sectionMatch[1].trim() : '';
           const sums = fs.readFileSync('release-assets/SHA256SUMS.txt', 'utf8').trim();
           const notes = [
-            `## Google Account Manager ${tagName}`,
+            `## Account Manager ${tagName}`,
             '',
             'Offline-first local encrypted vault (`Argon2id` + `AES-256-GCM`), RFC 6238 TOTP generator, and multi-profile isolated Chromium launcher.',
             '',
@@ -303,15 +306,15 @@ jobs:
             '### Distribution Assets',
             '',
             '- **Windows (x64)**:',
-            `  - Installer: \`Google-Account-Manager-v${appVer}-windows-x64-setup.exe\``,
-            `  - Portable Zip: \`Google-Account-Manager-v${appVer}-windows-x64.zip\``,
-            '  - Standalone Bootstrapper: `Google-Account-Manager-w.exe`',
-            `  - SBOM: \`Google-Account-Manager-v${appVer}-windows-x64-sbom.cdx.json\``,
+            `  - Installer: \`Account-Manager-v${appVer}-windows-x64-setup.exe\``,
+            `  - Portable Zip: \`Account-Manager-v${appVer}-windows-x64.zip\``,
+            '  - Standalone Bootstrapper: `Account-Manager-w.exe`',
+            `  - SBOM: \`Account-Manager-v${appVer}-windows-x64-sbom.cdx.json\``,
             '- **macOS (Universal 2: arm64 + x86_64)**:',
-            '  - Native App Bundle: `GoogleAccountManager-m-macOS.zip`',
-            '  - CLI + Bundle Archive: `Google-Account-Manager-m.tar.gz`',
-            '  - Standalone Universal Binaries: `GoogleAccountManager-m`, `Google-Account-Manager-m`',
-            `  - SBOM: \`Google-Account-Manager-v${appVer}-macos-universal-sbom.cdx.json\``,
+            '  - Native App Bundle: `AccountManager-m-macOS.zip`',
+            '  - CLI + Bundle Archive: `Account-Manager-m.tar.gz`',
+            '  - Standalone Universal Binaries: `AccountManager-m`, `Account-Manager-m`',
+            `  - SBOM: \`Account-Manager-v${appVer}-macos-universal-sbom.cdx.json\``,
             '',
             '### SHA-256 Checksums',
             '',
@@ -339,7 +342,7 @@ jobs:
           if [ "$PRERELEASE" = "true" ]; then
             EXTRA_FLAGS+=(--prerelease)
           fi
-          gh release create "$TAG_NAME" "${ASSETS[@]}" --draft --verify-tag --title "Google Account Manager $TAG_NAME" --notes-file RELEASE_NOTES.md "${EXTRA_FLAGS[@]}"
+          gh release create "$TAG_NAME" "${ASSETS[@]}" --draft --verify-tag --title "Account Manager $TAG_NAME" --notes-file RELEASE_NOTES.md "${EXTRA_FLAGS[@]}"
 
       - name: Generate SLSA build provenance attestations
         if: steps.consolidate.outputs.should_publish == 'true'

@@ -400,11 +400,13 @@ pub fn maintain_logs() -> Result<crate::logger::LogMaintenanceReport, String> {
     crate::logger::run_log_maintenance()
 }
 
+#[cfg(feature = "diagnostics")]
 #[tauri::command]
 pub fn export_diagnostic_report() -> Result<String, String> {
     Ok(crate::logger::generate_diagnostic_report())
 }
 
+#[cfg(feature = "diagnostics")]
 #[tauri::command]
 pub fn export_diagnostic_file(target_path: Option<String>) -> Result<String, String> {
     let path =
@@ -441,6 +443,7 @@ pub fn get_app_version_info() -> Result<crate::version::AppVersionInfo, String> 
     Ok(crate::version::get_version_info())
 }
 
+#[cfg(feature = "diagnostics")]
 #[tauri::command]
 pub fn get_agent_diagnostics() -> Result<crate::logger::AgentDiagnosticReport, String> {
     Ok(crate::logger::generate_agent_diagnostic_json())

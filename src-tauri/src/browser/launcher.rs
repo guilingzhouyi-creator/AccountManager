@@ -43,13 +43,32 @@ pub use super::session::{
     ActiveBrowserSession,
 };
 
-/// 根据目标账号类型解析初始导航主页 URL (例如 Google 或 ChatGPT)
+/// 根据账号自定义登录 URL 或历史类型解析初始导航主页 URL
 pub fn get_target_url(account_type: &str) -> &'static str {
     if account_type.eq_ignore_ascii_case("google") {
         "https://accounts.google.com/"
-    } else {
+    } else if account_type.eq_ignore_ascii_case("chatgpt") {
         "https://chatgpt.com/"
+    } else {
+        "https://www.google.com/"
     }
+}
+
+pub fn resolve_target_url(account: &AccountEntity, target_url_override: Option<&str>) -> String {
+    if let Some(override_url) = target_url_override {
+        let trimmed = override_url.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    let custom = account.login_url.trim();
+    if !custom.is_empty() {
+        if custom.starts_with("http://") || custom.starts_with("https://") {
+            return custom.to_string();
+        }
+        return format!("https://{custom}");
+    }
+    get_target_url(&account.account_type).to_string()
 }
 
 const DIR_USER_DATA: &str = "User Data";
@@ -415,9 +434,7 @@ pub fn build_browser_launch_args_with_url_and_geo(
         }
     };
 
-    let mut target_url = target_url_override
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| get_target_url(&account.account_type).to_string());
+    let mut target_url = resolve_target_url(account, target_url_override);
 
     // 对 Google 登录与 OAuth 授权页面，若无 hl 参数则智能对齐出口语言 (例如 hl=zh-TW)，确保页面呈现原生繁体
     if (target_url.contains("accounts.google.com") || target_url.contains("myaccount.google.com"))
@@ -792,9 +809,7 @@ pub fn launch_account_browser_with_options(
         "",
     );
 
-    let target_url = target_url_override
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| get_target_url(&effective_acc.account_type).to_string());
+    let target_url = resolve_target_url(&effective_acc, target_url_override);
 
     log_info!(
         "[BROWSER] Launch arguments generated: exe={exe}, profile_code={fp_code}, argc={argc}",

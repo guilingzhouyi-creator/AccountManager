@@ -1,10 +1,10 @@
-# Google Account Manager Documentation Hub
+# Account Manager Documentation Hub
 
 > [English](README.md) · [简体中文](README.zh-CN.md) · [Project Root README](../README.md) · [Changelog](../CHANGELOG.md)
 >
 > Last Verified: 2026-12-07 (`v0.2.3`)
 
-Unified documentation index for **Google Account Manager**, covering offline `.vault` cryptography, isolated fingerprint browser orchestration, Clash/Mihomo proxy integration, AI agent diagnostics, and cross-platform Windows/macOS packaging.
+Unified documentation index for **Account Manager**, covering offline `.vault` cryptography, isolated fingerprint browser orchestration, Clash/Mihomo proxy integration, runtime logging, and cross-platform Windows/macOS packaging.
 
 ---
 
@@ -22,7 +22,7 @@ Unified documentation index for **Google Account Manager**, covering offline `.v
 ## 2. Complete Documentation Layout
 
 ```text
-GoogleAccountManager/
+AccountManager/
 ├── README.{md,zh-CN.md}                        # Overview, pillars, quick start & verification
 ├── AGENTS.md                                   # Root orientation & toolchain invariants for AI agents
 ├── CHANGELOG.{md,zh-CN.md}                     # Bilingual release notes (v0.1.0 .. v0.2.3)
@@ -34,7 +34,7 @@ GoogleAccountManager/
     ├── README.{md,zh-CN.md}                    # This bilingual documentation index
     ├── architecture.{md,zh-CN.md}              # Dual-engine IPC/HTTP, browser & proxy subsystems
     ├── security-and-cryptography.{md,zh-CN.md} # GACV vault format, Argon2id/AES-GCM, CDP & log redaction
-    ├── agent-guide.{md,zh-CN.md}               # Agent diagnostics schema, events.jsonl & verification gates
+    ├── agent-guide.{md,zh-CN.md}               # Logging schema, events.jsonl, verify:prod & verification gates
     ├── release-and-packaging.{md,zh-CN.md}     # Platform slicing, version guard & NSIS/macOS bundles
     ├── releases/                               # Immutable SemVer release dossiers (v0.1.0 .. v0.2.3)
     └── archive/plans/                          # Historical implementation planning snapshots

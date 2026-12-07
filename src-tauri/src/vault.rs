@@ -888,7 +888,7 @@ mod tests {
         let data: VaultData = serde_json::from_str(old_v1_json).expect("Must parse legacy V1");
         assert_eq!(data.accounts.len(), 1);
         let acc = &data.accounts[0];
-        assert_eq!(acc.account_type, "Google");
+        assert_eq!(acc.account_type, "General");
         assert!(!acc.password_modified);
         assert!(!acc.twofa_modified);
         assert_eq!(acc.initial_two_factor_secret, "");

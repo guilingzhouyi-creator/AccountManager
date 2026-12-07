@@ -20,13 +20,28 @@
 //!     - IPC command registration: `tauri::generate_handler![...]`
 
 #![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::todo,
+        clippy::unimplemented
+    )
+)]
+#![cfg_attr(
     all(not(debug_assertions), feature = "desktop"),
     windows_subsystem = "windows"
 )]
 
+#[cfg(feature = "mimalloc-alloc")]
+#[global_allocator]
+static GLOBAL_ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 #[cfg(feature = "desktop")]
-use google_account_manager_core::commands::*;
-use google_account_manager_core::{
+use account_manager_core::commands::*;
+use account_manager_core::{
     get_current_totp, init_logger, log_debug, log_error, log_info, log_warn,
     server::{read_runtime_gateway_info, set_pending_oauth_url},
     shim::is_agy_oauth,
@@ -52,10 +67,10 @@ fn post_local_http(port: u16, path: &str, body: &str) -> Result<String, String> 
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(500))
         .map_err(|e| format!("Connect failed: {e}"))?;
     let _ = stream.set_read_timeout(Some(Duration::from_millis(
-        google_account_manager_core::constants::CONTROLLER_HTTP_TIMEOUT_MS,
+        account_manager_core::constants::CONTROLLER_HTTP_TIMEOUT_MS,
     )));
     let _ = stream.set_write_timeout(Some(Duration::from_millis(
-        google_account_manager_core::constants::CONTROLLER_HTTP_TIMEOUT_MS,
+        account_manager_core::constants::CONTROLLER_HTTP_TIMEOUT_MS,
     )));
     let body_len = body.len();
     let auth_line = match bearer_token {
@@ -101,39 +116,41 @@ fn bring_main_window_to_front() {
         }
 
         unsafe extern "system" fn enum_window_proc(hwnd: isize, _lparam: isize) -> i32 {
-            if IsWindowVisible(hwnd) != 0 {
-                let mut buf = [0u16; 512];
-                let len = GetWindowTextW(hwnd, buf.as_mut_ptr(), 512);
-                if len > 0 {
-                    let title = String::from_utf16_lossy(&buf[..len as usize]);
-                    if title.contains("Google 账号管理保险箱") {
-                        // 探测窗口此前是否处于全屏/最大化状态，防止 SW_RESTORE 强行将最大化窗口缩小
-                        let mut wp = WindowPlacement {
-                            length: std::mem::size_of::<WindowPlacement>() as u32,
-                            flags: 0,
-                            show_cmd: 0,
-                            pt_min_position: [0; 2],
-                            pt_max_position: [0; 2],
-                            rc_normal_position: [0; 4],
-                        };
-                        GetWindowPlacement(hwnd, &mut wp);
-                        let was_max = IsZoomed(hwnd) != 0
-                            || (wp.flags & 0x0002 /* WPF_RESTORETOMAXIMIZED */) != 0
-                            || wp.show_cmd == 3 /* SW_SHOWMAXIMIZED */;
+            unsafe {
+                if IsWindowVisible(hwnd) != 0 {
+                    let mut buf = [0u16; 512];
+                    let len = GetWindowTextW(hwnd, buf.as_mut_ptr(), 512);
+                    if len > 0 {
+                        let title = String::from_utf16_lossy(&buf[..len as usize]);
+                        if title.contains("账号管理器") || title.contains("Account Manager") {
+                            // 探测窗口此前是否处于全屏/最大化状态，防止 SW_RESTORE 强行将最大化窗口缩小
+                            let mut wp = WindowPlacement {
+                                length: std::mem::size_of::<WindowPlacement>() as u32,
+                                flags: 0,
+                                show_cmd: 0,
+                                pt_min_position: [0; 2],
+                                pt_max_position: [0; 2],
+                                rc_normal_position: [0; 4],
+                            };
+                            GetWindowPlacement(hwnd, &mut wp);
+                            let was_max = IsZoomed(hwnd) != 0
+                                || (wp.flags & 0x0002 /* WPF_RESTORETOMAXIMIZED */) != 0
+                                || wp.show_cmd == 3 /* SW_SHOWMAXIMIZED */;
 
-                        if IsIconic(hwnd) != 0 {
-                            if was_max {
+                            if IsIconic(hwnd) != 0 {
+                                if was_max {
+                                    ShowWindow(hwnd, 3 /* SW_MAXIMIZE */);
+                                } else {
+                                    ShowWindow(hwnd, 9 /* SW_RESTORE */);
+                                }
+                            } else if was_max {
                                 ShowWindow(hwnd, 3 /* SW_MAXIMIZE */);
                             } else {
-                                ShowWindow(hwnd, 9 /* SW_RESTORE */);
+                                ShowWindow(hwnd, 5 /* SW_SHOW */);
                             }
-                        } else if was_max {
-                            ShowWindow(hwnd, 3 /* SW_MAXIMIZE */);
-                        } else {
-                            ShowWindow(hwnd, 5 /* SW_SHOW */);
+                            SetForegroundWindow(hwnd);
+                            return 0; // 找到目标窗口，停止遍历
                         }
-                        SetForegroundWindow(hwnd);
-                        return 0; // 找到目标窗口，停止遍历
                     }
                 }
             }
@@ -148,7 +165,7 @@ fn bring_main_window_to_front() {
 fn bring_main_window_to_front() {
     let _ = std::process::Command::new("osascript")
         .arg("-e")
-        .arg("tell application \"Google Account Manager\" to activate")
+        .arg("tell application \"Account Manager\" to activate")
         .spawn();
 }
 
@@ -171,7 +188,7 @@ fn setup_win_exit_handler() {
         }
 
         unsafe extern "system" fn ctrl_handler(_ctrl_type: u32) -> i32 {
-            let _ = google_account_manager_core::shim::restore_default_browser();
+            let _ = account_manager_core::shim::restore_default_browser();
             0
         }
 
@@ -188,7 +205,7 @@ fn passthrough_to_real_browser(url: &str) {
         return;
     }
 
-    if let Some((exe, args)) = google_account_manager_core::shim::find_real_browser_command(url) {
+    if let Some((exe, args)) = account_manager_core::shim::find_real_browser_command(url) {
         log_info!(
             "[SHIM] Forwarding non-OAuth URL to system browser: exe={} args={:?}",
             exe,
@@ -246,7 +263,7 @@ fn handle_macos_opened_url(url: &str) {
             "[OAUTH] Intercepted Agy Studio OAuth URL via macOS Launch Services: {}",
             trimmed
         );
-        google_account_manager_core::server::notify_oauth_request(trimmed);
+        account_manager_core::server::notify_oauth_request(trimmed);
         bring_main_window_to_front();
     } else {
         log_debug!(
@@ -314,12 +331,12 @@ fn run_shim(args: &[String]) {
                 client_res.err()
             );
             if let Ok(exe) = std::env::current_exe() {
-                #[cfg(any(test, debug_assertions))]
+                #[cfg(any(test, debug_assertions, feature = "testing"))]
                 let is_test_runner = {
                     let exe_str = exe.to_string_lossy().to_lowercase();
                     exe_str.contains("target\\debug\\deps") || exe_str.contains("target/debug/deps")
                 };
-                #[cfg(not(any(test, debug_assertions)))]
+                #[cfg(not(any(test, debug_assertions, feature = "testing")))]
                 let is_test_runner = false;
 
                 if !is_test_runner {
@@ -350,7 +367,7 @@ fn start_agy_process_watcher() {
         let mut last_state = false;
         loop {
             std::thread::sleep(std::time::Duration::from_secs(3));
-            let is_running = google_account_manager_core::shim::is_agy_studio_running();
+            let is_running = account_manager_core::shim::is_agy_studio_running();
 
             if is_running != last_state {
                 last_state = is_running;
@@ -421,7 +438,7 @@ struct SingleInstanceFileLock {
 impl SingleInstanceFileLock {
     fn acquire(name: &str) -> Option<Self> {
         use std::os::unix::io::AsRawFd;
-        let lock_path = google_account_manager_core::paths::get_lock_file_path(name);
+        let lock_path = account_manager_core::paths::get_lock_file_path(name);
 
         let file = std::fs::OpenOptions::new()
             .read(true)
@@ -499,13 +516,13 @@ fn show_message_dialog(title: &str, message: &str, _is_error: bool) {
 }
 
 fn print_usage() {
-    println!("=== Google & ChatGPT Account Manager Core CLI ===");
+    println!("=== Account Manager Core CLI ===");
     println!("Usage:");
-    println!("  google-account-manager server [port]                                 Start headless HTTP API daemon (default port: 28888)");
-    println!("  google-account-manager totp <BASE32_SECRET>                          Compute current 6-digit RFC 6238 TOTP code");
-    println!("  google-account-manager create <PATH> <PASSWORD>                      Create a new encrypted vault file");
-    println!("  google-account-manager list <PATH> <PASSWORD> [--reveal-secrets]     List accounts in vault (secrets masked unless --reveal-secrets)");
-    println!("  google-account-manager add <PATH> <PASSWORD> <EMAIL> <NAME> <PWD> [REC_EMAIL] [REC_PHONE] [2FA] [TYPE]");
+    println!("  account-manager server [port]                                 Start headless HTTP API daemon (default port: 28888)");
+    println!("  account-manager totp <BASE32_SECRET>                          Compute current 6-digit RFC 6238 TOTP code");
+    println!("  account-manager create <PATH> <PASSWORD>                      Create a new encrypted vault file");
+    println!("  account-manager list <PATH> <PASSWORD> [--reveal-secrets]     List accounts in vault (secrets masked unless --reveal-secrets)");
+    println!("  account-manager add <PATH> <PASSWORD> <EMAIL> <NAME> <PWD> [REC_EMAIL] [REC_PHONE] [2FA] [TYPE]");
 }
 
 fn run_cli(args: &[String]) {
@@ -517,9 +534,7 @@ fn run_cli(args: &[String]) {
                 28888
             };
             let vault = Arc::new(Mutex::new(VaultManager::new()));
-            if let Err(e) =
-                google_account_manager_core::server::start_http_server(vault, port, None)
-            {
+            if let Err(e) = account_manager_core::server::start_http_server(vault, port, None) {
                 eprintln!("[CLI] Failed to start headless HTTP server: {}", e);
                 return;
             }
@@ -647,12 +662,12 @@ fn main() {
     let args: Vec<String> = env::args().collect();
     let safe_args_summary: Vec<String> = args
         .iter()
-        .map(|a| google_account_manager_core::logger::sanitize_sensitive_data(a))
+        .map(|a| account_manager_core::logger::sanitize_sensitive_data(a))
         .collect();
     log_info!("[MAIN] Process started: args={:?}", safe_args_summary);
 
     if args.len() > 1 && matches!(args[1].as_str(), "--version" | "-v" | "version") {
-        let ver = google_account_manager_core::version::get_formatted_version();
+        let ver = account_manager_core::version::get_formatted_version();
         println!("{}", ver);
         eprintln!("{}", ver);
         log_info!("[VERSION] formatted_version={}", ver);
@@ -666,7 +681,7 @@ fn main() {
 
     if args.len() > 1 && args[1] == "register-shim" {
         log_info!("[MAIN] Executing CLI register-shim command");
-        match google_account_manager_core::shim::backup_and_set_as_default_browser() {
+        match account_manager_core::shim::backup_and_set_as_default_browser() {
             Ok(msg) => {
                 log_info!("[MAIN] CLI register-shim succeeded");
                 println!("[SHIM] Registered default browser URL handler: {}", msg);
@@ -684,7 +699,7 @@ fn main() {
 
     if args.len() > 1 && args[1] == "unregister-shim" {
         log_info!("[MAIN] Executing CLI unregister-shim command");
-        match google_account_manager_core::shim::restore_default_browser() {
+        match account_manager_core::shim::restore_default_browser() {
             Ok(msg) => {
                 log_info!("[MAIN] CLI unregister-shim succeeded");
                 println!("[SHIM] Restored default browser URL handler: {}", msg);
@@ -703,7 +718,7 @@ fn main() {
     if args.len() > 2 && args[1] == "--oauth-url" {
         log_info!(
             "[MAIN] Launching GUI with --oauth-url payload: {}",
-            google_account_manager_core::logger::sanitize_sensitive_data(&args[2])
+            account_manager_core::logger::sanitize_sensitive_data(&args[2])
         );
         set_pending_oauth_url(args[2].clone());
     }
@@ -731,15 +746,15 @@ fn main() {
     {
         // 1. 启动前安全自愈：检测此前是否遭遇异常断电或强杀，清理残留接管标记与非活跃沙箱扩展明文凭据
         #[cfg(any(target_os = "windows", target_os = "macos"))]
-        let _ = google_account_manager_core::shim::check_and_recover_stale_hijack();
-        let _ = google_account_manager_core::browser::scrub_inactive_profile_credentials(
-            &google_account_manager_core::paths::get_app_home_dir(),
+        let _ = account_manager_core::shim::check_and_recover_stale_hijack();
+        let _ = account_manager_core::browser::scrub_inactive_profile_credentials(
+            &account_manager_core::paths::get_app_home_dir(),
         );
 
         // 2. 单实例互斥体检测：防止多开导致 WebView2 目录冲突与闪退 (0x800700AA)
         #[cfg(target_os = "windows")]
         let _instance_guard = match SingleInstanceMutex::acquire(
-            "Global\\GoogleAccountManager_SingleInstance_Mutex_2026",
+            "Global\\AccountManager_SingleInstance_Mutex_2026",
         ) {
             Some(guard) => guard,
             None => {
@@ -749,7 +764,7 @@ fn main() {
 
                 bring_main_window_to_front();
                 show_message_dialog(
-                    "Google 账号管理保险箱",
+                    "账号管理器",
                     "程序已经在运行中，已为您切换至已打开的窗口。",
                     false,
                 );
@@ -758,7 +773,7 @@ fn main() {
         };
 
         #[cfg(all(unix, feature = "desktop"))]
-        let _instance_guard = match SingleInstanceFileLock::acquire("google_account_manager") {
+        let _instance_guard = match SingleInstanceFileLock::acquire("account_manager") {
             Some(guard) => guard,
             None => {
                 if try_forward_oauth_to_running_instance(&args) {
@@ -768,7 +783,7 @@ fn main() {
                 #[cfg(target_os = "macos")]
                 bring_main_window_to_front();
                 show_message_dialog(
-                    "Google 账号管理保险箱",
+                    "账号管理器",
                     "程序已经在运行中，已为您切换至已打开的窗口。",
                     false,
                 );
@@ -784,7 +799,7 @@ fn main() {
         impl Drop for BrowserHijackGuard {
             fn drop(&mut self) {
                 log_info!("[SHIM] BrowserHijackGuard drop triggered; restoring OS default browser");
-                let _ = google_account_manager_core::shim::restore_default_browser();
+                let _ = account_manager_core::shim::restore_default_browser();
             }
         }
 
@@ -793,7 +808,7 @@ fn main() {
 
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         {
-            if let Err(e) = google_account_manager_core::shim::backup_and_set_as_default_browser() {
+            if let Err(e) = account_manager_core::shim::backup_and_set_as_default_browser() {
                 log_warn!(
                     "[SHIM] Default browser URL shim setup skipped/warned: {}",
                     e
@@ -810,7 +825,7 @@ fn main() {
         // 4. 隔离并配置专属 WebView2 用户数据目录，避免跨 exe 冲突 (Windows 专属)
         #[cfg(target_os = "windows")]
         {
-            let webview_dir = google_account_manager_core::paths::get_webview2_user_data_dir();
+            let webview_dir = account_manager_core::paths::get_webview2_user_data_dir();
 
             // 设置当前进程独占的 WebView2 数据目录环境变量
             unsafe {
@@ -821,8 +836,7 @@ fn main() {
         // 5. 同时启动本地 HTTP 守护服务（端口 28888），与桌面端共享同一个 VaultManager
         let shared_vault = Arc::new(Mutex::new(VaultManager::new()));
         let s_vault = Arc::clone(&shared_vault);
-        if let Err(e) = google_account_manager_core::server::start_http_server(s_vault, 28888, None)
-        {
+        if let Err(e) = account_manager_core::server::start_http_server(s_vault, 28888, None) {
             log_warn!(
                 "[SERVER] Local HTTP bridge startup notice (port 28888): {}",
                 e
@@ -833,16 +847,16 @@ fn main() {
         start_agy_process_watcher();
 
         log_info!("[MAIN] Initializing Tauri desktop runtime...");
-        let app_res = tauri::Builder::default()
+        let builder = tauri::Builder::default()
             .setup(|app| {
                 log_info!("[MAIN] Tauri setup callback executing");
-                google_account_manager_core::server::set_tauri_app(app.handle().clone());
+                account_manager_core::server::set_tauri_app(app.handle().clone());
 
                 // 恢复先前调整过的视图，或首次启动应用时默认全屏 (最大化)
                 use tauri::Manager;
                 if let Some(main_window) = app.get_webview_window("main") {
                     let win = main_window.as_ref().window();
-                    google_account_manager_core::window_state::apply_saved_state_or_default(&win);
+                    account_manager_core::window_state::apply_saved_state_or_default(&win);
                 }
 
                 log_info!("[MAIN] Tauri setup completed; URL shim and OAuth interceptor active");
@@ -851,30 +865,37 @@ fn main() {
             .on_window_event(|window, event| {
                 match event {
                     tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Moved(_) => {
-                        google_account_manager_core::window_state::track_window_geometry(window);
+                        account_manager_core::window_state::track_window_geometry(window);
                     }
                     tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed => {
                         // 保存当前调整过的视图状态（尺寸、位置、是否最大化）
-                        google_account_manager_core::window_state::save_current_window_state(window);
-                        let _ = google_account_manager_core::browser::scrub_inactive_profile_credentials(
-                            &google_account_manager_core::paths::get_app_home_dir(),
+                        account_manager_core::window_state::save_current_window_state(window);
+                        let _ = account_manager_core::browser::scrub_inactive_profile_credentials(
+                            &account_manager_core::paths::get_app_home_dir(),
                         );
-                        google_account_manager_core::server::cleanup_runtime_gateway_file();
+                        account_manager_core::server::cleanup_runtime_gateway_file();
 
                         #[cfg(any(target_os = "windows", target_os = "macos"))]
                         {
-                            log_info!("[SHIM] Window closing/destroyed; restoring OS default browser");
-                            let _ = google_account_manager_core::shim::restore_default_browser();
+                            log_info!(
+                                "[SHIM] Window closing/destroyed; restoring OS default browser"
+                            );
+                            let _ = account_manager_core::shim::restore_default_browser();
                         }
                         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
                         {
-                            log_info!("[MAIN] Window closing/destroyed; host default browser unchanged");
+                            log_info!(
+                                "[MAIN] Window closing/destroyed; host default browser unchanged"
+                            );
                         }
                     }
                     _ => {}
                 }
             })
-            .manage(shared_vault)
+            .manage(shared_vault);
+
+        #[cfg(feature = "diagnostics")]
+        let app_res = builder
             .invoke_handler(tauri::generate_handler![
                 get_vault_status,
                 get_default_vault_path,
@@ -932,6 +953,62 @@ fn main() {
             ])
             .build(tauri::generate_context!());
 
+        #[cfg(not(feature = "diagnostics"))]
+        let app_res = builder
+            .invoke_handler(tauri::generate_handler![
+                get_vault_status,
+                get_default_vault_path,
+                pick_vault_file,
+                save_vault_file,
+                get_vault_metadata,
+                reveal_vault_in_explorer,
+                list_discovered_vault_files,
+                create_vault,
+                unlock_vault,
+                lock_vault,
+                change_vault_password,
+                get_http_bridge_info,
+                list_accounts,
+                create_account,
+                update_account,
+                batch_update_accounts,
+                delete_account,
+                batch_import_accounts,
+                batch_set_account_group,
+                rename_account_group,
+                delete_account_group,
+                create_group,
+                list_groups,
+                get_totp,
+                export_accounts_text,
+                export_accounts_json,
+                import_accounts_json,
+                launch_browser,
+                detect_proxy_environment,
+                switch_clash_node,
+                bind_account_proxy_node,
+                set_account_node_lock,
+                get_pending_oauth,
+                clear_pending_oauth,
+                submit_oauth_request,
+                log_from_frontend,
+                register_url_shim,
+                unregister_url_shim,
+                check_agy_status,
+                get_recent_logs,
+                clear_logs,
+                open_logs_dir,
+                get_log_stats,
+                maintain_logs,
+                get_crash_log,
+                clear_crash_log,
+                get_log_level,
+                set_log_level,
+                get_app_version_info,
+                get_recent_events,
+            ])
+            .build(tauri::generate_context!());
+
         match app_res {
             Ok(app) => {
                 app.run(|_app_handle, event| match event {
@@ -945,27 +1022,27 @@ fn main() {
                         log_info!(
                             "[SHIM] Tauri RunEvent::Exit triggered; performing final default browser restore"
                         );
-                        google_account_manager_core::server::cleanup_runtime_gateway_file();
-                        let _ = google_account_manager_core::shim::restore_default_browser();
+                        account_manager_core::server::cleanup_runtime_gateway_file();
+                        let _ = account_manager_core::shim::restore_default_browser();
                     }
                     _ => {}
                 });
                 log_info!("[MAIN] Desktop event loop exited cleanly; cleaning up resources");
-                google_account_manager_core::server::cleanup_runtime_gateway_file();
-                let _ = google_account_manager_core::shim::restore_default_browser();
+                account_manager_core::server::cleanup_runtime_gateway_file();
+                let _ = account_manager_core::shim::restore_default_browser();
             }
             Err(e) => {
                 let crash_log_entry = format!("[MAIN] Desktop startup failed: {e}");
                 log_error!("{}", crash_log_entry);
                 let _ = std::fs::write(
-                    google_account_manager_core::paths::get_crash_log_path(),
+                    account_manager_core::paths::get_crash_log_path(),
                     &crash_log_entry,
                 );
-                let _ = google_account_manager_core::shim::restore_default_browser();
+                let _ = account_manager_core::shim::restore_default_browser();
                 #[cfg(target_os = "windows")]
                 {
-                    let err_msg = format!("桌面程序启动遇到异常:\n{e}\n\n若提示资源在使用中，请检查任务管理器中是否有残留的 WebView2 或 GoogleAccountManager 进程。");
-                    show_message_dialog("Google 账号管理保险箱 - 启动失败", &err_msg, true);
+                    let err_msg = format!("桌面程序启动遇到异常:\n{e}\n\n若提示资源在使用中，请检查任务管理器中是否有残留的 WebView2 或 AccountManager 进程。");
+                    show_message_dialog("账号管理器 - 启动失败", &err_msg, true);
                 }
                 std::process::exit(1);
             }
@@ -975,7 +1052,7 @@ fn main() {
     #[cfg(not(feature = "desktop"))]
     {
         let server_args = vec![
-            "google-account-manager".to_string(),
+            "account-manager".to_string(),
             "server".to_string(),
             "28888".to_string(),
         ];

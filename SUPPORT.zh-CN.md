@@ -7,7 +7,7 @@
 | 问题类型 | 反馈渠道 | 建议附带信息 |
 | :--- | :--- | :--- |
 | **日常使用与功能咨询** | **GitHub Discussions** | 应用版本号（`vX.Y.Zw` / `vX.Y.Zm`）、操作系统、浏览器与代理客户端版本 |
-| **缺陷反馈、浏览器拉起或代理嗅探异常** | **GitHub Issues**（`Bug Report` 模板） | 脱敏后的 `GAM_Diagnostic_Report_*.txt` 摘要或相关时间段日志 |
+| **缺陷反馈、浏览器拉起或代理嗅探异常** | **GitHub Issues**（`Bug Report` 模板） | 脱敏后的 `am_app_*.log` / `events.jsonl` 相关时间段日志 |
 | **新特性与跨平台建议** | **GitHub Issues**（`Feature Request` 模板） | 使用场景、Windows/macOS 行为预期及离线安全影响 |
 | **安全漏洞与凭据泄露风险** | **GitHub Security Advisories** *(仅限私密提交)* | 见 [`SECURITY.zh-CN.md`](SECURITY.zh-CN.md) |
 
@@ -15,13 +15,13 @@
 
 ```powershell
 # 1. 验证独立启动器版本号
-.\dist-release\windows\Google-Account-Manager-w.exe --version
+.\dist-release\windows\Account-Manager-w.exe --version
 
-# 2. 在应用内导出已自动脱敏的诊断报告包：
-#    点击「日志查看器」->「导出完整诊断包」，生成 GAM_Diagnostic_Report_*.txt
+# 2. 在应用内导出已自动脱敏的日志片段：
+#    点击「日志」->「下载日志」，生成脱敏后的 am_app_*.log
 
 # 3. 检查本地日志与崩溃记录位置（切勿上传 *.vault 文件！）
-Get-ChildItem "$env:USERPROFILE\.google_account_manager\logs"
+Get-ChildItem "$env:USERPROFILE\.account_manager\logs"
 ```
 
 严禁向公开 Issue 上传 `*.vault` 保险箱文件、含真实密钥的代理配置或未脱敏的 OAuth 授权回调链接。

@@ -132,7 +132,7 @@ mod macos_ls {
     const K_CF_STRING_ENCODING_UTF8: CFStringEncoding = 0x0800_0100;
     const LSREGISTER_BIN: &str =
         "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
-    pub const DEFAULT_FALLBACK_BUNDLE_ID: &str = "com.local.googleaccountmanager.macos";
+    pub const DEFAULT_FALLBACK_BUNDLE_ID: &str = "com.local.accountmanager.macos";
 
     #[link(name = "CoreFoundation", kind = "framework")]
     extern "C" {
@@ -267,9 +267,9 @@ mod macos_ls {
     }
 
     pub fn is_our_bundle_id(bundle_id: &str) -> bool {
-        bundle_id
-            .to_ascii_lowercase()
-            .starts_with("com.local.googleaccountmanager")
+        let low = bundle_id.to_ascii_lowercase();
+        low.starts_with("com.local.accountmanager")
+            || low.starts_with("com.local.googleaccountmanager")
     }
 }
 
@@ -291,33 +291,33 @@ pub fn register_shim_protocol() -> Result<String, String> {
 
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
 
-        // 1. HKCU\Software\Classes\GoogleAccountManager.Url
+        // 1. HKCU\Software\Classes\AccountManager.Url
         let (url_key, _) = hkcu
-            .create_subkey(r#"Software\Classes\GoogleAccountManager.Url"#)
-            .map_err(|e| format!("创建 GoogleAccountManager.Url 失败: {}", e))?;
+            .create_subkey(r#"Software\Classes\AccountManager.Url"#)
+            .map_err(|e| format!("创建 AccountManager.Url 失败: {}", e))?;
         url_key
-            .set_value("", &"Google Account Manager URL Handler")
+            .set_value("", &"Account Manager URL Handler")
             .map_err(|e| format!("设置 FriendlyName 失败: {}", e))?;
 
-        // 2. HKCU\Software\Classes\GoogleAccountManager.Url\shell\open\command
+        // 2. HKCU\Software\Classes\AccountManager.Url\shell\open\command
         let (cmd_key, _) = hkcu
-            .create_subkey(r#"Software\Classes\GoogleAccountManager.Url\shell\open\command"#)
+            .create_subkey(r#"Software\Classes\AccountManager.Url\shell\open\command"#)
             .map_err(|e| format!("创建 shell open command 失败: {}", e))?;
         cmd_key
             .set_value("", &shim_target)
             .map_err(|e| format!("设置 command 失败: {}", e))?;
 
-        // 3. HKCU\Software\Clients\StartMenuInternet\GoogleAccountManager
+        // 3. HKCU\Software\Clients\StartMenuInternet\AccountManager
         let (app_key, _) = hkcu
-            .create_subkey(r#"Software\Clients\StartMenuInternet\GoogleAccountManager"#)
+            .create_subkey(r#"Software\Clients\StartMenuInternet\AccountManager"#)
             .map_err(|e| format!("创建 StartMenuInternet 键失败: {}", e))?;
         app_key
-            .set_value("", &"Google Account Manager")
+            .set_value("", &"Account Manager")
             .map_err(|e| format!("设置应用名称失败: {}", e))?;
 
         // 4. DefaultIcon
         let (icon_key, _) = hkcu
-            .create_subkey(r#"Software\Clients\StartMenuInternet\GoogleAccountManager\DefaultIcon"#)
+            .create_subkey(r#"Software\Clients\StartMenuInternet\AccountManager\DefaultIcon"#)
             .map_err(|e| format!("创建 DefaultIcon 失败: {}", e))?;
         icon_key
             .set_value("", &icon_target)
@@ -326,7 +326,7 @@ pub fn register_shim_protocol() -> Result<String, String> {
         // 5. StartMenuInternet shell open command
         let (app_cmd_key, _) = hkcu
             .create_subkey(
-                r#"Software\Clients\StartMenuInternet\GoogleAccountManager\shell\open\command"#,
+                r#"Software\Clients\StartMenuInternet\AccountManager\shell\open\command"#,
             )
             .map_err(|e| format!("创建 App Command 失败: {}", e))?;
         app_cmd_key
@@ -335,28 +335,26 @@ pub fn register_shim_protocol() -> Result<String, String> {
 
         // 6. Capabilities
         let (cap_key, _) = hkcu
-            .create_subkey(
-                r#"Software\Clients\StartMenuInternet\GoogleAccountManager\Capabilities"#,
-            )
+            .create_subkey(r#"Software\Clients\StartMenuInternet\AccountManager\Capabilities"#)
             .map_err(|e| format!("创建 Capabilities 失败: {}", e))?;
         cap_key
-            .set_value(
-                "ApplicationDescription",
-                &"Google & ChatGPT Account Manager OAuth Shim",
-            )
+            .set_value("ApplicationDescription", &"Account Manager OAuth Shim")
             .map_err(|e| format!("设置 Description 失败: {}", e))?;
         cap_key
-            .set_value("ApplicationName", &"GoogleAccountManager")
+            .set_value("ApplicationName", &"AccountManager")
             .map_err(|e| format!("设置 AppName 失败: {}", e))?;
 
         // 7. URLAssociations (http / https)
-        let (url_assoc_key, _) = hkcu.create_subkey(r#"Software\Clients\StartMenuInternet\GoogleAccountManager\Capabilities\URLAssociations"#)
+        let (url_assoc_key, _) = hkcu
+            .create_subkey(
+                r#"Software\Clients\StartMenuInternet\AccountManager\Capabilities\URLAssociations"#,
+            )
             .map_err(|e| format!("创建 URLAssociations 失败: {}", e))?;
         url_assoc_key
-            .set_value("http", &"GoogleAccountManager.Url")
+            .set_value("http", &"AccountManager.Url")
             .map_err(|e| format!("设置 http 关联失败: {}", e))?;
         url_assoc_key
-            .set_value("https", &"GoogleAccountManager.Url")
+            .set_value("https", &"AccountManager.Url")
             .map_err(|e| format!("设置 https 关联失败: {}", e))?;
 
         // 8. RegisteredApplications
@@ -365,8 +363,8 @@ pub fn register_shim_protocol() -> Result<String, String> {
             .map_err(|e| format!("创建 RegisteredApplications 失败: {}", e))?;
         reg_apps_key
             .set_value(
-                "GoogleAccountManager",
-                &r#"Software\Clients\StartMenuInternet\GoogleAccountManager\Capabilities"#,
+                "AccountManager",
+                &r#"Software\Clients\StartMenuInternet\AccountManager\Capabilities"#,
             )
             .map_err(|e| format!("注册应用 Capabilities 失败: {}", e))?;
 
@@ -405,12 +403,15 @@ pub fn unregister_shim_protocol() -> Result<String, String> {
 
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
 
+        let _ = hkcu.delete_subkey_all(r#"Software\Classes\AccountManager.Url"#);
+        let _ = hkcu.delete_subkey_all(r#"Software\Clients\StartMenuInternet\AccountManager"#);
         let _ = hkcu.delete_subkey_all(r#"Software\Classes\GoogleAccountManager.Url"#);
         let _ =
             hkcu.delete_subkey_all(r#"Software\Clients\StartMenuInternet\GoogleAccountManager"#);
         if let Ok(reg_apps_key) =
             hkcu.open_subkey_with_flags(r#"Software\RegisteredApplications"#, KEY_SET_VALUE)
         {
+            let _ = reg_apps_key.delete_value("AccountManager");
             let _ = reg_apps_key.delete_value("GoogleAccountManager");
         }
 
@@ -475,7 +476,9 @@ pub fn backup_and_set_as_default_browser() -> Result<String, String> {
             // 检查 HKCU 中是否已经存在非本程序的自定义指令
             if let Ok(existing_key) = hkcu.open_subkey(&subkey_path) {
                 if let Ok(val) = existing_key.get_value::<String, _>("") {
-                    if !val.contains("GoogleAccountManager")
+                    if !val.contains("AccountManager")
+                        && !val.contains("Account-Manager")
+                        && !val.contains("GoogleAccountManager")
                         && !val.contains("Google-Account-Manager")
                     {
                         previous_commands.insert(progid.clone(), val);
@@ -545,7 +548,7 @@ pub fn backup_and_set_as_default_browser() -> Result<String, String> {
         let Some(app_bundle) = macos_ls::resolve_enclosing_app_bundle() else {
             crate::log_info!("[SHIM] Not running inside an .app bundle; skipping macOS Launch Services registration");
             return Ok(
-                "当前未在 GoogleAccountManager-m.app 中运行，已跳过 Launch Services 默认浏览器切换"
+                "当前未在 AccountManager-m.app 中运行，已跳过 Launch Services 默认浏览器切换"
                     .to_string(),
             );
         };
@@ -607,7 +610,7 @@ pub fn backup_and_set_as_default_browser() -> Result<String, String> {
             Ok(msg)
         } else {
             let msg = format!(
-                "⚠️ 已向 macOS 请求切换默认浏览器至 {}（当前生效: {}），请在系统弹出确认框时点击使用「Google 账号管理保险箱」或于「系统设置 -> 桌面与程序坞 -> 默认网页浏览器」确认",
+                "⚠️ 已向 macOS 请求切换默认浏览器至 {}（当前生效: {}），请在系统弹出确认框时点击使用「账号管理器」或于「系统设置 -> 桌面与程序坞 -> 默认网页浏览器」确认",
                 our_bundle_id,
                 if confirmed_https.is_empty() { "系统待确认" } else { &confirmed_https }
             );
