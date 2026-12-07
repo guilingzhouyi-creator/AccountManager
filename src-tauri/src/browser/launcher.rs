@@ -273,10 +273,10 @@ pub fn sync_browser_password_vault(profile_dir: &Path, exe_path: &Path) {
     let dst_login_data = default_dir.join("Login Data");
     if src_login_data.exists() && dst_login_data.exists() {
         log_debug!(
-            "[BROWSER] 沙箱已存在原生密码库 (Login Data)，跳过外部覆写以保护沙箱内凭据独立性"
+            "[BROWSER] Isolated sandbox already has Login Data; skipping host copy to preserve sandbox credentials"
         );
     } else if src_login_data.exists() && std::fs::copy(&src_login_data, &dst_login_data).is_ok() {
-        log_info!("[BROWSER] ✅ 成功将宿主浏览器密码库 (Login Data) 首次挂载至隔离沙箱，支持原生密码箱弹窗与自动填充");
+        log_info!("[BROWSER] Mounted host browser Login Data into isolated sandbox for initial password autofill");
     }
 
     // 3. 拷贝 Web Data (表单辅助、通行密钥 Passkey 元数据)
@@ -738,14 +738,14 @@ pub fn launch_account_browser_with_options(
             effective_acc.proxy_node = alloc_node;
         }
         log_info!(
-            "[BROWSER] 账号代理自动分配完成: url={}, node={}",
+            "[BROWSER] Auto-assigned proxy for account launch: url={}, node={}",
             effective_acc.proxy_url,
             effective_acc.proxy_node
         );
     }
 
     log_info!(
-        "[BROWSER] 准备启动账号独立指纹浏览器: email={}, id={}, proxy={}, node={}, has_override_url={}",
+        "[BROWSER] Launching isolated browser profile: email={}, id={}, proxy={}, node={}, has_override_url={}",
         mask_email_for_log(&effective_acc.account_email),
         effective_acc.id,
         effective_acc.proxy_url,
@@ -755,7 +755,7 @@ pub fn launch_account_browser_with_options(
 
     let exe = find_chromium_executable().ok_or_else(|| {
         let msg = get_missing_browser_error_message();
-        log_error!("[BROWSER] {}", msg);
+        log_error!("[BROWSER] Chromium executable not found on host platform");
         msg
     })?;
 
@@ -765,7 +765,7 @@ pub fn launch_account_browser_with_options(
     if sync_host_passwords {
         sync_browser_password_vault(&profile_dir, &exe);
     } else {
-        log_info!("[BROWSER] 用户已禁用宿主浏览器密码库同步，保持沙箱完全隔离");
+        log_info!("[BROWSER] Host browser password sync disabled; keeping sandbox fully isolated");
     }
     let args = build_browser_launch_args_with_url_and_geo(
         &effective_acc,
@@ -797,7 +797,7 @@ pub fn launch_account_browser_with_options(
         .unwrap_or_else(|| get_target_url(&effective_acc.account_type).to_string());
 
     log_info!(
-        "[BROWSER] 启动参数已生成: exe={exe}, profile_code={fp_code}, argc={argc}",
+        "[BROWSER] Launch arguments generated: exe={exe}, profile_code={fp_code}, argc={argc}",
         exe = exe.display(),
         fp_code = fp.profile_code,
         argc = args.len()
@@ -814,8 +814,13 @@ pub fn launch_account_browser_with_options(
         &active_sessions,
     );
 
-    if let Some(ref warn_msg) = collision_warning {
-        log_warn!("[BROWSER] {}", warn_msg);
+    if collision_warning.is_some() {
+        log_warn!(
+            "[BROWSER] Proxy port collision detected for port {:?} (account_id={}, node={})",
+            proxy_port,
+            effective_acc.id,
+            effective_acc.proxy_node
+        );
     }
 
     // 启动前联动：若账号指定了代理节点，自动尝试将本地 Clash 策略组对齐切换至目标节点
@@ -826,7 +831,7 @@ pub fn launch_account_browser_with_options(
         let _ = crate::proxy::execute_switch_clash_node_auto(&effective_acc.proxy_node);
     } else if collision_warning.is_some() && can_auto_switch_node {
         log_warn!(
-            "[BROWSER] ⚠️ 检测到代理端口冲突，已主动阻断 Clash 节点切换，保全后台在线账号连接"
+            "[BROWSER] Blocked automatic Clash node switch due to proxy port collision to protect active session connectivity"
         );
     }
 
@@ -843,7 +848,7 @@ pub fn launch_account_browser_with_options(
         Ok(mut child) => {
             let pid = child.id();
             log_info!(
-                "[BROWSER] 指纹浏览器进程成功创建, PID={pid}, profile_dir={profile_path}",
+                "[BROWSER] Isolated browser process spawned: PID={pid}, profile_dir={profile_path}",
                 pid = pid,
                 profile_path = profile_dir.display()
             );

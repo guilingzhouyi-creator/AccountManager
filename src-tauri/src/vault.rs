@@ -249,7 +249,7 @@ impl VaultManager {
 
         if migrated {
             crate::log_info!(
-                "[VAULT] 保险箱已从旧版 Schema 自动升阶迁移至 v{}，正在无损持久化...",
+                "[VAULT] Auto-migrated vault schema to v{}; persisting lossless upgrade",
                 crate::models::CURRENT_VAULT_SCHEMA_VERSION
             );
             let _ = self.persist();
@@ -324,7 +324,7 @@ impl VaultManager {
             old_salt.zeroize();
         }
 
-        crate::log_info!("[VAULT] 主密码修改与主密钥轮转重加密完成");
+        crate::log_info!("[VAULT] Vault master password updated and master key rotated");
         Ok(())
     }
 

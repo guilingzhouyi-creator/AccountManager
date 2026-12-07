@@ -16,6 +16,10 @@
 
 ## 2. 结构化 Agent 诊断契约（`gam-agent-diagnostics/v1`）
 
+全部底层无头遥测（`app.log`、`events.jsonl`、`crash.log`）、结构化诊断输出（`gam-agent-diagnostics/v1` 中的 `anomalies` 与 `proxy.client_name`）及独立 CLI 子命令（`--help`、`list`、`totp`、`server`、`create`、`add`、`register-shim`、`unregister-shim`、`--version`）统一采用**纯正 ASCII 英文**（无中文字符与装饰 Emoji），并使用规范子系统标签（`MAIN`、`SERVER`、`OAUTH`、`SHIM`、`BROWSER`、`PROXY`、`VAULT`、`WINDOW`、`LOGGER`、`CLI`、`VERSION`、`PANIC`）；前端桌面 GUI 弹窗与交互提示保留面向终端用户的本地化显示。
+
+`list` 子命令默认屏蔽账户密码（`password`）与 TOTP 密钥（`two_factor_secret`），仅在显式传入 `--reveal-secrets` 时回显明文密码。
+
 | 观测产物 | 数据格式 | 用途说明 |
 | :--- | :--- | :--- |
 | `~/.google_account_manager/logs/app.log` | 文本流（含 `[DEDUP xN]` 折叠） | 脱敏后可读运行日志，单文件达 `10 MiB` 自动 `.gz` 轮转（保留 5 档） |

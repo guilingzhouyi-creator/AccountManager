@@ -164,7 +164,7 @@ pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment 
                             });
                         }
                         proxies_body = Some(body);
-                        log_info!("[PROXY] 成功通过命名管道连接至 {matched_name}: {pipe_path}");
+                        log_info!("[PROXY] Connected to {matched_name} controller via NamedPipe: {pipe_path}");
                         break;
                     }
                 }
@@ -199,7 +199,7 @@ pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment 
                         }
                         proxies_body = Some(body);
                         log_info!(
-                            "[PROXY] 成功通过 Unix Socket 连接至 {matched_name}: {sock_path}"
+                            "[PROXY] Connected to {matched_name} controller via UnixSocket: {sock_path}"
                         );
                         break;
                     }
@@ -248,7 +248,7 @@ pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment 
                                 });
                             }
                             proxies_body = Some(body);
-                            log_info!("[PROXY] 成功通过 HTTP 连接至 {matched_name} 控制器: 127.0.0.1:{cp}");
+                            log_info!("[PROXY] Connected to {matched_name} controller via HTTP: 127.0.0.1:{cp}");
                             break;
                         }
                     }
@@ -301,7 +301,7 @@ pub fn probe_proxy_environment(_account_type: Option<&str>) -> ProxyEnvironment 
         let local_nodes = scan_all_local_nodes(&db);
         if !local_nodes.is_empty() {
             log_info!(
-                "[PROXY] 成功从本地配置文件中扫描到 {} 个可用节点",
+                "[PROXY] Discovered {} proxy node(s) from local client configs",
                 local_nodes.len()
             );
             nodes = local_nodes;

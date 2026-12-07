@@ -16,6 +16,10 @@ This guide defines the structured diagnostic artifacts, runtime boundaries, and 
 
 ## 2. Structured Agent Observability (`gam-agent-diagnostics/v1`)
 
+All headless runtime telemetry (`app.log`, `events.jsonl`, `crash.log`), structured diagnostic fields (`gam-agent-diagnostics/v1` `anomalies`, `proxy.client_name`), and standalone CLI subcommands (`--help`, `list`, `totp`, `server`, `create`, `add`, `register-shim`, `unregister-shim`, `--version`) emit **strict ASCII English** (zero CJK characters, zero decorative emojis) with stable subsystem tags (`MAIN`, `SERVER`, `OAUTH`, `SHIM`, `BROWSER`, `PROXY`, `VAULT`, `WINDOW`, `LOGGER`, `CLI`, `VERSION`, `PANIC`). Desktop GUI modals and toasts remain localized separately for interactive users.
+
+`list` masks account `password` and 2FA secrets (`two_factor_secret`) by default; pass `--reveal-secrets` explicitly only when plaintext password inspection is required.
+
 | Artifact / Endpoint | Format | Purpose |
 | :--- | :--- | :--- |
 | `~/.google_account_manager/logs/app.log` | Text (`[ts] [LVL] [PID:n] [file:line] msg`) | Human-readable sanitized log with gzip rotation (`MAX_LOG_SIZE = 10 MiB`, 5 backups) |

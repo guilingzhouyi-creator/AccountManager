@@ -142,7 +142,8 @@ fn test_export_diagnostic_bundle_file() {
 
 #[test]
 fn test_sanitize_utf8_and_diagnostic_code_preservation() {
-    let msg = "账号 İ 状态 exit_code=0 status_code=200 profile_code=p123 access_token=tok_abc_123";
+    let msg =
+        "account İ status exit_code=0 status_code=200 profile_code=p123 access_token=tok_abc_123";
     let clean = sanitize_sensitive_data(msg);
     assert!(clean.contains("exit_code=0"));
     assert!(clean.contains("status_code=200"));
@@ -162,13 +163,13 @@ fn test_dual_sink_events_jsonl_and_subsystem_inference() {
         LogLevel::Warn,
         "proxy/controller.rs",
         12,
-        "[PROXIES] 控制器 fallback token=sec_99",
+        "[PROXIES] controller fallback token=sec_99",
     );
     logger.write_entry(
         LogLevel::Info,
         "browser/launcher.rs",
         88,
-        "[BROWSER] 启动完成 exit_code=0",
+        "[BROWSER] launch completed exit_code=0",
     );
 
     let events_file = temp_dir.join("events.jsonl");
@@ -263,7 +264,7 @@ fn test_gzip_rotation_and_transparent_archive_reading() {
             LogLevel::Info,
             "browser/launcher.rs",
             100 + i,
-            &format!("[BROWSER] 启动第 {i} 个沙盒配置并填充长消息文本用于触发测试轮转压缩边界"),
+            &format!("[BROWSER] Launched sandbox {i} with padded diagnostic payload to trigger gzip rotation boundary cleanly"),
         );
         logger.rotate_if_needed_with_limit(256);
     }
@@ -282,25 +283,29 @@ fn test_gzip_rotation_and_transparent_archive_reading() {
 
     let restored_logs = read_recent_logs_from_path(&log_file, 500);
     assert!(
-        restored_logs.iter().any(|l| l.contains("启动第 0 个沙盒"))
-            && restored_logs.iter().any(|l| l.contains("启动第 7 个沙盒")),
+        restored_logs
+            .iter()
+            .any(|l| l.contains("Launched sandbox 0"))
+            && restored_logs
+                .iter()
+                .any(|l| l.contains("Launched sandbox 7")),
         "transparent reader must reconstruct rotated .gz archives in order"
     );
 
     let restored_events = read_recent_events_from_log(&log_file, 500);
     assert!(restored_events
         .iter()
-        .any(|e| e.msg.contains("启动第 0 个沙盒")));
+        .any(|e| e.msg.contains("Launched sandbox 0")));
     assert!(restored_events
         .iter()
-        .any(|e| e.msg.contains("启动第 7 个沙盒")));
+        .any(|e| e.msg.contains("Launched sandbox 7")));
 
     for i in 8..14 {
         logger.write_entry(
             LogLevel::Info,
             "browser/launcher.rs",
             100 + i,
-            &format!("[BROWSER] 启动第 {i} 个沙盒配置并填充长消息文本用于触发测试轮转压缩边界"),
+            &format!("[BROWSER] Launched sandbox {i} with padded diagnostic payload to trigger gzip rotation boundary cleanly"),
         );
         logger.rotate_if_needed_with_limit(256);
     }
@@ -338,4 +343,137 @@ fn test_log_maintenance_compresses_backups_and_cleans_tmp() {
     assert_eq!(report.archive_count, 2);
 
     let _ = fs::remove_dir_all(&temp_dir);
+}
+
+#[test]
+fn test_subsystem_inference_extended_tags() {
+    assert_eq!(
+        infer_subsystem("main.rs", "[MACOS-OPENED] Dispatch"),
+        "SHIM"
+    );
+    assert_eq!(
+        infer_subsystem("window_state.rs", "[WINDOW] Saved bounds"),
+        "WINDOW"
+    );
+    assert_eq!(
+        infer_subsystem("logger/mod.rs", "[LOGGER] Rotated file"),
+        "LOGGER"
+    );
+    assert_eq!(infer_subsystem("main.rs", "[VERSION] v0.2.3"), "VERSION");
+    assert_eq!(infer_subsystem("main.rs", "[CLI] Missing flag"), "CLI");
+    assert_eq!(
+        infer_subsystem("logger/mod.rs", "[FATAL PANIC] oops"),
+        "PANIC"
+    );
+    assert_eq!(infer_subsystem("main.rs", "[LIFECYCLE] Shutdown"), "MAIN");
+    assert_eq!(
+        infer_subsystem("proxy/controller.rs", "[PROXIES] Switched"),
+        "PROXY"
+    );
+}
+
+#[test]
+fn test_window_state_and_agent_diagnostics_are_ascii_english() {
+    let state_summary = crate::window_state::WindowState::default().to_string();
+    assert!(
+        state_summary.is_ascii(),
+        "WindowState Display must stay ASCII English: {state_summary}"
+    );
+
+    let diag = generate_agent_diagnostic_json();
+    assert!(
+        diag.proxy.client_name.is_ascii(),
+        "Agent diagnostic proxy.client_name must stay ASCII English: {}",
+        diag.proxy.client_name
+    );
+    for anomaly in &diag.anomalies {
+        assert!(
+            anomaly.message.is_ascii()
+                && anomaly.hint.is_ascii()
+                && anomaly.subsystem.is_ascii()
+                && anomaly.code.is_ascii(),
+            "DiagnosticAnomaly must stay strictly ASCII English: {:?}",
+            anomaly
+        );
+    }
+}
+
+fn collect_rust_sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_rust_sources(&path, out);
+        } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
+            out.push(path);
+        }
+    }
+}
+
+#[test]
+fn test_backend_log_invocations_are_strictly_ascii() {
+    let src_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut rs_files = Vec::new();
+    collect_rust_sources(&src_root, &mut rs_files);
+    assert!(
+        !rs_files.is_empty(),
+        "Expected Rust source files under src/"
+    );
+
+    let macros = ["log_info!(", "log_warn!(", "log_error!(", "log_debug!("];
+    for file in rs_files {
+        let Ok(content) = fs::read_to_string(&file) else {
+            continue;
+        };
+        let bytes = content.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            let matched = macros.iter().find(|&&m| {
+                bytes[i..].starts_with(m.as_bytes())
+                    && (i == 0 || (!bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'_'))
+            });
+            if let Some(&macro_prefix) = matched {
+                let start = i;
+                i += macro_prefix.len();
+                let mut depth = 1usize;
+                let mut in_string = false;
+                let mut escaped = false;
+                while i < bytes.len() && depth > 0 {
+                    let b = bytes[i];
+                    if in_string {
+                        if escaped {
+                            escaped = false;
+                        } else if b == b'\\' {
+                            escaped = true;
+                        } else if b == b'"' {
+                            in_string = false;
+                        }
+                    } else if b == b'"' {
+                        in_string = true;
+                    } else if b == b'(' {
+                        depth += 1;
+                    } else if b == b')' {
+                        depth -= 1;
+                    }
+                    i += 1;
+                }
+                let call_slice = &content[start..i];
+                assert!(
+                    call_slice.is_ascii(),
+                    "Non-ASCII character found in backend log call in {}: {call_slice}",
+                    file.display()
+                );
+            } else {
+                i += 1;
+            }
+        }
+    }
 }

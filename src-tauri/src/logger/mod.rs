@@ -299,14 +299,20 @@ pub fn infer_subsystem(file: &str, message: &str) -> &'static str {
         ("[VAULT]", "VAULT"),
         ("[CRYPTO]", "CRYPTO"),
         ("[SHIM]", "SHIM"),
+        ("[MACOS-OPENED]", "SHIM"),
         ("[SERVER]", "SERVER"),
         ("[IPC]", "IPC"),
         ("[WATCHER]", "WATCHER"),
+        ("[WINDOW]", "WINDOW"),
+        ("[LOGGER]", "LOGGER"),
+        ("[VERSION]", "VERSION"),
+        ("[CLI]", "CLI"),
         ("[FE]", "FE"),
         ("[PERF]", "PERF"),
         ("[PANIC]", "PANIC"),
-        ("💥 [FATAL PANIC]", "PANIC"),
+        ("[FATAL PANIC]", "PANIC"),
         ("[MAIN]", "MAIN"),
+        ("[LIFECYCLE]", "MAIN"),
         ("[SYSTEM]", "SYSTEM"),
     ];
     for (prefix, subsystem) in tag_map {
@@ -594,10 +600,10 @@ pub fn install_panic_hook() {
         let session = get_session_id();
         let backtrace = std::backtrace::Backtrace::capture();
         let panic_msg = format!(
-            "💥 [FATAL PANIC] time={ts} session={session} pid={pid} version={} git={}\n\
-             触发未捕获异常: {payload}\n\
-             位置: {location}\n\
-             堆栈回溯:\n{backtrace}",
+            "[FATAL PANIC] time={ts} session={session} pid={pid} version={} git={}\n\
+             payload={payload}\n\
+             location={location}\n\
+             backtrace:\n{backtrace}",
             ver.formatted_version, ver.git_hash
         );
 
@@ -607,7 +613,7 @@ pub fn install_panic_hook() {
                 logger.write_entry(LogLevel::Error, "panic_handler", 0, &panic_msg);
             } else {
                 eprintln!(
-                    "[PANIC] LOGGER_INSTANCE 锁已被占用，跳过日志文件写入以防死锁:\n{panic_msg}"
+                    "[PANIC] LOGGER_INSTANCE lock busy; skipping file write to avoid deadlock:\n{panic_msg}"
                 );
             }
         } else {

@@ -60,7 +60,7 @@ pub fn read_crash_log() -> Option<String> {
 pub fn remove_crash_log_file() -> Result<(), String> {
     let crash_path = crate::paths::get_crash_log_path();
     if crash_path.exists() {
-        fs::remove_file(&crash_path).map_err(|e| format!("清理 crash.log 失败: {e}"))?;
+        fs::remove_file(&crash_path).map_err(|e| format!("Failed to remove crash.log: {e}"))?;
     }
     Ok(())
 }
@@ -384,23 +384,52 @@ pub fn open_log_directory() -> Result<(), String> {
         std::process::Command::new("explorer")
             .arg(&dir)
             .spawn()
-            .map_err(|e| format!("打开日志目录失败: {e}"))?;
+            .map_err(|e| format!("Failed to open log directory: {e}"))?;
     }
     #[cfg(target_os = "macos")]
     {
         std::process::Command::new("open")
             .arg(&dir)
             .spawn()
-            .map_err(|e| format!("打开日志目录失败: {e}"))?;
+            .map_err(|e| format!("Failed to open log directory: {e}"))?;
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         std::process::Command::new("xdg-open")
             .arg(&dir)
             .spawn()
-            .map_err(|e| format!("打开日志目录失败: {e}"))?;
+            .map_err(|e| format!("Failed to open log directory: {e}"))?;
     }
     Ok(())
+}
+
+fn normalize_diagnostic_client_name(proxy_env: &crate::proxy::ProxyEnvironment) -> String {
+    if proxy_env.client_name.is_ascii() && !proxy_env.client_name.trim().is_empty() {
+        return proxy_env.client_name.clone();
+    }
+    let running_clients: Vec<&str> = proxy_env
+        .detected_clients
+        .iter()
+        .filter(|c| c.is_running)
+        .map(|c| c.name.as_str())
+        .collect();
+    if proxy_env.controller_online {
+        let base = running_clients.first().copied().unwrap_or("Clash/Mihomo");
+        return format!("{base} controller online");
+    }
+    if !running_clients.is_empty() && !proxy_env.ports.is_empty() {
+        return format!(
+            "Detected {} running (proxy ports reachable)",
+            running_clients.join(", ")
+        );
+    }
+    if !proxy_env.ports.is_empty() {
+        return "Local proxy ports reachable".to_string();
+    }
+    if proxy_env.system_proxy.enabled && !proxy_env.system_proxy.server.is_empty() {
+        return format!("System proxy ({})", proxy_env.system_proxy.server);
+    }
+    "No local proxy client detected".to_string()
 }
 
 /// 生成高度结构化的 Agent 诊断 JSON 快照（`gam-agent-diagnostics/v1`）
@@ -473,8 +502,9 @@ pub fn generate_agent_diagnostic_json() -> AgentDiagnosticReport {
             severity: "critical".to_string(),
             code: "CRASH_LOG_PRESENT".to_string(),
             subsystem: "PANIC".to_string(),
-            message: "检测到非空的 crash.log 崩溃现场记录".to_string(),
-            hint: "检查 crash_log_path 内容或调用 get_crash_log 获取 panic 堆栈。".to_string(),
+            message: "Non-empty crash.log file detected".to_string(),
+            hint: "Inspect crash_log_path or invoke get_crash_log to review the panic backtrace."
+                .to_string(),
         });
     }
     if detected_chromium.is_none() {
@@ -482,8 +512,9 @@ pub fn generate_agent_diagnostic_json() -> AgentDiagnosticReport {
             severity: "critical".to_string(),
             code: "CHROMIUM_NOT_FOUND".to_string(),
             subsystem: "BROWSER".to_string(),
-            message: "未能探测到 Chrome/Edge/Brave 等 Chromium 内核浏览器可执行文件".to_string(),
-            hint: "确认系统安装有 Chrome 或 Edge，或检查注册表 App Paths。".to_string(),
+            message: "No supported Chromium browser executable (Chrome/Edge/Brave/Arc) detected"
+                .to_string(),
+            hint: "Verify Chrome or Edge installation, App Paths registry entries, or standard /Applications bundles.".to_string(),
         });
     }
     if proxy_env.system_proxy.enabled && !proxy_env.controller_online && proxy_env.ports.is_empty()
@@ -492,8 +523,10 @@ pub fn generate_agent_diagnostic_json() -> AgentDiagnosticReport {
             severity: "warning".to_string(),
             code: "SYSTEM_PROXY_NO_CONTROLLER".to_string(),
             subsystem: "PROXY".to_string(),
-            message: "系统代理已启用，但未探测到可用本地代理端口或控制器".to_string(),
-            hint: "检查代理客户端是否真正启动并监听预期本地端口。".to_string(),
+            message: "System proxy is enabled, but no local proxy port or controller is reachable"
+                .to_string(),
+            hint: "Verify the proxy client is running and listening on the expected local port."
+                .to_string(),
         });
     }
     if !proxy_env.controller_online && proxy_env.detected_clients.iter().any(|c| c.is_running) {
@@ -501,9 +534,8 @@ pub fn generate_agent_diagnostic_json() -> AgentDiagnosticReport {
             severity: "warning".to_string(),
             code: "PROXY_CONTROLLER_UNREACHABLE".to_string(),
             subsystem: "PROXY".to_string(),
-            message: "检测到代理客户端进程正在运行，但 External Controller REST/NamedPipe 不可达"
-                .to_string(),
-            hint: "检查代理客户端 External Controller 配置、端口或 secret 是否启用。".to_string(),
+            message: "Proxy client process is running, but external controller REST/IPC endpoint is unreachable".to_string(),
+            hint: "Verify external-controller address, port, socket permissions, or controller secret configuration.".to_string(),
         });
     }
     if proxy_env.controller_online
@@ -514,10 +546,8 @@ pub fn generate_agent_diagnostic_json() -> AgentDiagnosticReport {
             severity: "warning".to_string(),
             code: "PROXY_ACTIVE_NODE_DIRECT".to_string(),
             subsystem: "PROXY".to_string(),
-            message: "当前代理出站主节点处于 DIRECT 直连状态".to_string(),
-            hint:
-                "确认代理分组是否误切到 DIRECT（如需要跨境访问 Google/OAuth，应切换至代理节点）。"
-                    .to_string(),
+            message: "Active outbound proxy node is currently set to DIRECT".to_string(),
+            hint: "Confirm whether selector group routing should use a proxy node for Google/OAuth traffic.".to_string(),
         });
     }
     if proxy_env.controller_online && nodes_count == 0 {
@@ -525,8 +555,10 @@ pub fn generate_agent_diagnostic_json() -> AgentDiagnosticReport {
             severity: "warning".to_string(),
             code: "PROXY_NO_SELECTABLE_NODES".to_string(),
             subsystem: "PROXY".to_string(),
-            message: "代理控制器在线但可用节点列表为空".to_string(),
-            hint: "检查当前代理订阅与 Rule/Global 模式或 Selector 组映射。".to_string(),
+            message: "Proxy controller is online, but selectable outbound nodes list is empty"
+                .to_string(),
+            hint: "Check proxy subscription state, rule/global mode, and selector group mappings."
+                .to_string(),
         });
     }
     if !recent_errors.is_empty() {
@@ -534,10 +566,15 @@ pub fn generate_agent_diagnostic_json() -> AgentDiagnosticReport {
             severity: "warning".to_string(),
             code: "RECENT_RUNTIME_ERRORS".to_string(),
             subsystem: "SYSTEM".to_string(),
-            message: format!("最近日志中存在 {} 条 [ERROR] 记录", recent_errors.len()),
-            hint: "优先查看 recent_errors 与 events.jsonl 中对应时间段的上下文。".to_string(),
+            message: format!(
+                "{} recent [ERROR] log entries recorded",
+                recent_errors.len()
+            ),
+            hint: "Inspect recent_errors and corresponding timestamps in events.jsonl.".to_string(),
         });
     }
+
+    let diagnostic_client_name = normalize_diagnostic_client_name(&proxy_env);
 
     AgentDiagnosticReport {
         schema: "gam-agent-diagnostics/v1".to_string(),
@@ -569,7 +606,7 @@ pub fn generate_agent_diagnostic_json() -> AgentDiagnosticReport {
             active_sessions,
         },
         proxy: AgentDiagnosticProxy {
-            client_name: proxy_env.client_name,
+            client_name: diagnostic_client_name,
             controller_online: proxy_env.controller_online,
             system_proxy_enabled: proxy_env.system_proxy.enabled,
             system_proxy_server: proxy_env.system_proxy.server,
@@ -821,6 +858,7 @@ pub fn export_diagnostic_bundle_file(target_path: Option<PathBuf>) -> Result<Pat
         let _ = fs::create_dir_all(parent);
     }
 
-    fs::write(&file_path, report).map_err(|e| format!("写入诊断报告文件失败: {e}"))?;
+    fs::write(&file_path, report)
+        .map_err(|e| format!("Failed to write diagnostic report file: {e}"))?;
     Ok(file_path)
 }

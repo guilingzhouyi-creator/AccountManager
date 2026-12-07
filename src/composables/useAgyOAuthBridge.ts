@@ -29,7 +29,7 @@ export function useAgyOAuthBridge(options: {
       if (url) {
         if (pendingOAuthUrl.value !== url) {
           pendingOAuthUrl.value = url;
-          api.logFromFrontend('info', '前端捕获到待处理的 OAuth 认证请求: ' + url, 'App');
+          api.logFromFrontend('info', 'Queued pending OAuth request in frontend bridge: ' + url, 'App');
         }
         if (options.isUnlocked() && !showOAuthModal.value) {
           showOAuthModal.value = true;
@@ -83,7 +83,7 @@ export function useAgyOAuthBridge(options: {
       if (!res || !res.ok) {
         const errMsg = res?.error || '未能启动指纹浏览器';
         options.showToast(`❌ 启动失败: ${errMsg}`);
-        api.logFromFrontend('error', `启动 OAuth 浏览器失败: ${errMsg}`, 'App');
+        api.logFromFrontend('error', `Failed to launch OAuth browser: ${errMsg}`, 'App');
         return;
       }
       if (res.warning) {
@@ -112,7 +112,7 @@ export function useAgyOAuthBridge(options: {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       options.showToast(`启动失败: ${msg}`);
-      api.logFromFrontend('error', `启动 OAuth 浏览器失败: ${msg}`, 'App');
+      api.logFromFrontend('error', `Failed to launch OAuth browser: ${msg}`, 'App');
     } finally {
       oauthLaunchBusy.value = false;
     }

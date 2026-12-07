@@ -488,7 +488,7 @@ pub fn resolve_path_template(template: &str) -> Option<PathBuf> {
 pub fn load_proxy_database() -> ProxyDatabase {
     let default_str = include_str!("../proxy_db.json");
     let mut db: ProxyDatabase = serde_json::from_str(default_str).unwrap_or_else(|e| {
-        log_warn!("[PROXY] 无法解析内置 proxy_db.json: {e}");
+        log_warn!("[PROXY] Failed to parse embedded proxy_db.json: {e}");
         ProxyDatabase {
             version: 1,
             description: "Default Fallback".into(),
@@ -508,7 +508,7 @@ pub fn load_proxy_database() -> ProxyDatabase {
                     }
                 }
                 log_info!(
-                    "[PROXY] 成功加载外部 proxy_db 扩充库: {path}",
+                    "[PROXY] Loaded custom proxy_db extension entries from: {path}",
                     path = custom_path.display()
                 );
             }

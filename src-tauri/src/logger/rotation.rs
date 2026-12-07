@@ -99,13 +99,13 @@ pub(super) fn rotate_file_series_with_limit(
     if base_path.exists() {
         if let Err(e) = compress_file_to_gz(base_path, &first_gz) {
             eprintln!(
-                "[LOGGER] 轮转压缩失败 ({}): {e}，回退为普通轮转",
+                "[LOGGER] Gzip compression failed during rotation ({}): {e}; falling back to plain rename",
                 base_path.display()
             );
             let first_raw = base_path.with_extension(format!("1.{ext}"));
             if let Err(re) = fs::rename(base_path, &first_raw) {
                 eprintln!(
-                    "[LOGGER] 日志文件轮转重命名异常 ({}): {re}",
+                    "[LOGGER] Log rotation fallback rename failed ({}): {re}",
                     base_path.display()
                 );
             }
@@ -131,7 +131,7 @@ pub fn compress_uncompressed_backups(dir: &Path) -> Result<(usize, u64), String>
         return Ok((0, 0));
     }
 
-    let entries = fs::read_dir(dir).map_err(|e| format!("读取日志目录失败: {e}"))?;
+    let entries = fs::read_dir(dir).map_err(|e| format!("Failed to read log directory: {e}"))?;
     let mut compressed_files = 0usize;
     let mut saved_bytes = 0u64;
 
@@ -179,7 +179,7 @@ pub fn clean_stale_logs(dir: &Path) -> Result<usize, String> {
     let crash_retention_duration = Duration::from_secs(CRASH_RETENTION_DAYS * 86400);
     let stale_tmp_duration = Duration::from_secs(300);
 
-    let entries = fs::read_dir(dir).map_err(|e| format!("读取日志目录失败: {e}"))?;
+    let entries = fs::read_dir(dir).map_err(|e| format!("Failed to read log directory: {e}"))?;
     let mut log_files: Vec<(PathBuf, u64, SystemTime)> = Vec::new();
 
     for entry in entries.flatten() {

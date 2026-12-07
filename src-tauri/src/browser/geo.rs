@@ -342,7 +342,7 @@ pub fn probe_proxy_geo(proxy_url: &str) -> Option<GeoProfile> {
             .unwrap_or("");
 
         log_info!(
-            "[BROWSER] 🌐 成功通过出口代理探测到真实 GeoIP: country={country_code}, timezone={timezone}, egress={}",
+            "[BROWSER] Resolved egress GeoIP via proxy: country={country_code}, timezone={timezone}, egress={}",
             mask_ip_for_log(query_ip)
         );
         parsed_geo = Some(geo_profile_for_country(
@@ -374,7 +374,7 @@ pub fn resolve_geo_profile(account: &AccountEntity) -> GeoProfile {
         }
     }
     crate::log_debug!(
-        "[BROWSER] 代理节点名称与 GeoIP 均未解析出地域，使用默认区域配置 TW (Asia/Taipei)"
+        "[BROWSER] Neither proxy node name nor GeoIP probe resolved region; falling back to default TW (Asia/Taipei)"
     );
     geo_profile_for_country("TW", None)
 }

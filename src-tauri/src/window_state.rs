@@ -72,7 +72,7 @@ impl std::fmt::Display for WindowState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "{}x{} at ({}, {}), 最大化: {}",
+            "{}x{} at ({}, {}) maximized={}",
             self.width, self.height, self.x, self.y, self.is_maximized
         )
     }
@@ -109,7 +109,7 @@ pub fn load_window_state() -> Option<WindowState> {
     let content = match std::fs::read_to_string(&path) {
         Ok(c) => c,
         Err(e) => {
-            crate::log_warn!("[WINDOW] 打开 window_state.json 失败: {e}，重置为默认");
+            crate::log_warn!("[WINDOW] Failed to open window_state.json ({e}); using defaults");
             return None;
         }
     };
@@ -120,7 +120,7 @@ pub fn load_window_state() -> Option<WindowState> {
             Some(state)
         }
         Err(e) => {
-            crate::log_warn!("[WINDOW] 读取 window_state.json 解析失败: {e}，重置为默认");
+            crate::log_warn!("[WINDOW] Failed to parse window_state.json ({e}); using defaults");
             None
         }
     }
@@ -133,12 +133,13 @@ pub fn save_window_state(state: &WindowState) -> Result<(), String> {
         let _ = std::fs::create_dir_all(parent);
     }
 
-    let json_bytes =
-        serde_json::to_string_pretty(state).map_err(|e| format!("序列化窗口状态失败: {e}"))?;
+    let json_bytes = serde_json::to_string_pretty(state)
+        .map_err(|e| format!("Failed to serialize window state: {e}"))?;
 
-    std::fs::write(&path, json_bytes).map_err(|e| format!("写入 window_state.json 失败: {e}"))?;
+    std::fs::write(&path, json_bytes)
+        .map_err(|e| format!("Failed to write window_state.json: {e}"))?;
 
-    crate::log_debug!("[WINDOW] 窗口状态成功持久化: {state}");
+    crate::log_debug!("[WINDOW] Persisted window state: {state}");
     Ok(())
 }
 
@@ -168,7 +169,7 @@ pub fn track_window_geometry(window: &Window) {
 #[cfg(feature = "desktop")]
 pub fn apply_saved_state_or_default(window: &Window) {
     let Some(state) = load_window_state() else {
-        crate::log_info!("[WINDOW] 首次启动应用，执行商业标准策略：默认居中常规窗口呈现");
+        crate::log_info!("[WINDOW] Initial launch detected; using centered default geometry");
         let _ = window.unmaximize();
         let _ = window.set_size(Size::Physical(PhysicalSize::new(
             DEFAULT_NORMAL_WIDTH,
@@ -180,7 +181,7 @@ pub fn apply_saved_state_or_default(window: &Window) {
         return;
     };
 
-    crate::log_info!("[WINDOW] 发现历史窗口状态: {state}，执行几何恢复");
+    crate::log_info!("[WINDOW] Restoring persisted window geometry: {state}");
 
     // 存入内存跟踪器，以便退出时能保持未最大化时的真实尺寸
     if let Ok(mut lock) = LAST_NORMAL_GEOMETRY.lock() {

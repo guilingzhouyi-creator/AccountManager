@@ -284,7 +284,10 @@ pub fn register_shim_protocol() -> Result<String, String> {
         let shim_target = format!(r#""{}" shim "%1""#, exe_str);
         let icon_target = format!(r#""{}",0"#, exe_str);
 
-        crate::log_info!("[SHIM] 正在注册协议分发器与系统浏览器能力: exe={}", exe_str);
+        crate::log_info!(
+            "[SHIM] Registering URL protocol handler and browser capabilities: exe={}",
+            exe_str
+        );
 
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
 
@@ -368,7 +371,7 @@ pub fn register_shim_protocol() -> Result<String, String> {
             .map_err(|e| format!("注册应用 Capabilities 失败: {}", e))?;
 
         crate::log_info!(
-            "[SHIM] ✅ 已成功注册 URL 协议分发器与系统浏览器能力: {}",
+            "[SHIM] Registered URL protocol handler and browser capabilities: {}",
             exe_str
         );
         Ok("URL 分发器已成功在当前用户注册表中激活".to_string())
@@ -378,7 +381,7 @@ pub fn register_shim_protocol() -> Result<String, String> {
         if let Some(app_bundle) = macos_ls::resolve_enclosing_app_bundle() {
             macos_ls::register_app_bundle(&app_bundle)?;
             crate::log_info!(
-                "[SHIM] ✅ 已向 macOS Launch Services 注册 .app URL 处理能力: {}",
+                "[SHIM] Registered .app URL handler with macOS Launch Services: {}",
                 app_bundle.display()
             );
             return Ok(format!(
@@ -411,7 +414,7 @@ pub fn unregister_shim_protocol() -> Result<String, String> {
             let _ = reg_apps_key.delete_value("GoogleAccountManager");
         }
 
-        crate::log_info!("[SHIM] 已注销 URL 分发器注册表项");
+        crate::log_info!("[SHIM] Unregistered URL handler registry keys");
         Ok("已成功从注册表移除 URL 分发器".to_string())
     }
     #[cfg(not(target_os = "windows"))]
@@ -483,10 +486,14 @@ pub fn backup_and_set_as_default_browser() -> Result<String, String> {
             match hkcu.create_subkey(&subkey_path) {
                 Ok((cmd_key, _)) => {
                     if let Err(e) = cmd_key.set_value("", &shim_target) {
-                        crate::log_warn!("[SHIM] 设置 ProgId [{}] 劫持分发指令失败: {}", progid, e);
+                        crate::log_warn!(
+                            "[SHIM] Failed to set takeover command for ProgId [{}]: {}",
+                            progid,
+                            e
+                        );
                     } else {
                         crate::log_info!(
-                            "[SHIM] 🎯 成功自动接管 ProgId [{}] URL 调度至: {}",
+                            "[SHIM] Redirected ProgId [{}] URL dispatch to: {}",
                             progid,
                             shim_target
                         );
@@ -494,7 +501,11 @@ pub fn backup_and_set_as_default_browser() -> Result<String, String> {
                     }
                 }
                 Err(e) => {
-                    crate::log_warn!("[SHIM] 创建 ProgId [{}] 注册表项失败: {}", progid, e);
+                    crate::log_warn!(
+                        "[SHIM] Failed to create registry key for ProgId [{}]: {}",
+                        progid,
+                        e
+                    );
                 }
             }
         }
@@ -522,14 +533,17 @@ pub fn backup_and_set_as_default_browser() -> Result<String, String> {
             "✅ 成功将本程序注册为 Windows 默认浏览器 URL 调度器 (接管: {:?})",
             successfully_hijacked
         );
-        crate::log_info!("[SHIM] {}", msg);
+        crate::log_info!(
+            "[SHIM] Registered default browser URL dispatcher on Windows (progids={:?})",
+            successfully_hijacked
+        );
         Ok(msg)
     }
     #[cfg(target_os = "macos")]
     {
         let _ = check_and_recover_stale_hijack();
         let Some(app_bundle) = macos_ls::resolve_enclosing_app_bundle() else {
-            crate::log_info!("[SHIM] 当前未在 .app 捆绑包中运行，保持 macOS 系统默认浏览器不变");
+            crate::log_info!("[SHIM] Not running inside an .app bundle; skipping macOS Launch Services registration");
             return Ok(
                 "当前未在 GoogleAccountManager-m.app 中运行，已跳过 Launch Services 默认浏览器切换"
                     .to_string(),
@@ -552,7 +566,7 @@ pub fn backup_and_set_as_default_browser() -> Result<String, String> {
 
             if let Err(err) = macos_ls::set_default_handler(scheme, &our_bundle_id) {
                 crate::log_warn!(
-                    "[SHIM] macOS Launch Services 设置 {} 默认处理器遇到提示 ({}): {}",
+                    "[SHIM] macOS Launch Services returned warning setting {} handler ({}): {}",
                     scheme,
                     our_bundle_id,
                     err
@@ -585,7 +599,11 @@ pub fn backup_and_set_as_default_browser() -> Result<String, String> {
                 "✅ 已激活 macOS 默认浏览器 OAuth 接管 (Bundle: {}, Schemes: {:?})",
                 our_bundle_id, active_schemes
             );
-            crate::log_info!("[SHIM] {}", msg);
+            crate::log_info!(
+                "[SHIM] Activated macOS default browser OAuth takeover (bundle={}, schemes={:?})",
+                our_bundle_id,
+                active_schemes
+            );
             Ok(msg)
         } else {
             let msg = format!(
@@ -593,7 +611,11 @@ pub fn backup_and_set_as_default_browser() -> Result<String, String> {
                 our_bundle_id,
                 if confirmed_https.is_empty() { "系统待确认" } else { &confirmed_https }
             );
-            crate::log_warn!("[SHIM] {}", msg);
+            crate::log_warn!(
+                "[SHIM] Requested macOS default browser takeover for {} (current={}, awaiting system confirmation)",
+                our_bundle_id,
+                if confirmed_https.is_empty() { "pending" } else { &confirmed_https }
+            );
             Ok(msg)
         }
     }
@@ -609,7 +631,7 @@ pub fn restore_default_browser() -> Result<String, String> {
         use winreg::enums::*;
         use winreg::RegKey;
 
-        crate::log_info!("[SHIM] 🔄 正在恢复 Windows 默认浏览器为系统原生设置 (Microsoft Edge)...");
+        crate::log_info!("[SHIM] Restoring Windows default browser settings (Microsoft Edge)");
 
         let state_path = get_hijack_state_file();
         let mut progids_to_clean = vec!["MSEdgeHTM".to_string()];
@@ -638,7 +660,7 @@ pub fn restore_default_browser() -> Result<String, String> {
                 if let Ok((cmd_key, _)) = hkcu.create_subkey(&cmd_path) {
                     let _ = cmd_key.set_value("", prev_cmd);
                     crate::log_info!(
-                        "[SHIM] 🔄 ProgId [{}] 已恢复为原有指定指令: {}",
+                        "[SHIM] Restored ProgId [{}] previous command: {}",
                         progid,
                         prev_cmd
                     );
@@ -646,14 +668,14 @@ pub fn restore_default_browser() -> Result<String, String> {
             } else {
                 // 删除 HKCU 用户层覆盖项，系统 Shell 立刻无缝回退至 HKLM 原生系统默认 (Microsoft Edge)
                 let _ = hkcu.delete_subkey_all(&prog_class_path);
-                crate::log_info!("[SHIM] 🔄 ProgId [{}] HKCU 覆盖项已纯净清理，系统已回归原生默认浏览器 (Microsoft Edge)", progid);
+                crate::log_info!("[SHIM] Removed HKCU override for ProgId [{}]; reverted to system default (Microsoft Edge)", progid);
             }
         }
 
         // 清理协议与临时 RegisteredApplications 注册
         let _ = unregister_shim_protocol();
 
-        crate::log_info!("[SHIM] ✅ Windows 默认浏览器已成功纯净还原为 Microsoft Edge");
+        crate::log_info!("[SHIM] Windows default browser restored to Microsoft Edge");
         Ok("Windows 默认浏览器已成功还原为 Microsoft Edge".to_string())
     }
     #[cfg(target_os = "macos")]
@@ -663,7 +685,7 @@ pub fn restore_default_browser() -> Result<String, String> {
             return Ok("macOS 默认浏览器未处于临时接管状态".to_string());
         }
 
-        crate::log_info!("[SHIM] 🔄 正在恢复 macOS 原生默认浏览器 (Launch Services)...");
+        crate::log_info!("[SHIM] Restoring macOS native default browser via Launch Services");
         let mut previous_commands = HashMap::new();
         if let Ok(content) = std::fs::read_to_string(&state_path) {
             if let Ok(state) = serde_json::from_str::<BrowserHijackState>(&content) {
@@ -682,7 +704,7 @@ pub fn restore_default_browser() -> Result<String, String> {
 
             if let Err(err) = macos_ls::set_default_handler(scheme, &target_bundle) {
                 crate::log_warn!(
-                    "[SHIM] 恢复 macOS {} 默认浏览器 ({}) 提示: {}",
+                    "[SHIM] Failed to restore macOS {} handler ({}): {}",
                     scheme,
                     target_bundle,
                     err
@@ -693,7 +715,10 @@ pub fn restore_default_browser() -> Result<String, String> {
         }
 
         let msg = format!("macOS 默认浏览器已安全还原: {:?}", restored);
-        crate::log_info!("[SHIM] ✅ {}", msg);
+        crate::log_info!(
+            "[SHIM] Restored macOS default browser handlers: {:?}",
+            restored
+        );
         Ok(msg)
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
@@ -705,7 +730,9 @@ pub fn restore_default_browser() -> Result<String, String> {
 pub fn check_and_recover_stale_hijack() -> Result<(), String> {
     let state_path = get_hijack_state_file();
     if state_path.exists() {
-        crate::log_warn!("[SHIM] ⚠️ 发现此前残留的浏览器接管标记文件，正在执行安全自愈清理...");
+        crate::log_warn!(
+            "[SHIM] Found stale browser takeover state file; restoring default browser"
+        );
         let _ = restore_default_browser();
     }
     Ok(())

@@ -211,7 +211,7 @@ fn get_pending_oauth_lock() -> &'static Mutex<Option<String>> {
 
 pub fn set_pending_oauth_url(url: String) {
     if let Ok(mut lock) = get_pending_oauth_lock().lock() {
-        log_info!("[OAUTH] 收到并设置挂起 OAuth 认证请求: {}", url);
+        log_info!("[OAUTH] Queued pending OAuth request: url={}", url);
         *lock = Some(url);
     }
 }
@@ -226,7 +226,7 @@ pub fn get_pending_oauth_url() -> Option<String> {
 
 pub fn clear_pending_oauth_url() {
     if let Ok(mut lock) = get_pending_oauth_lock().lock() {
-        log_info!("[OAUTH] 清理当前挂起的 OAuth 认证请求");
+        log_info!("[OAUTH] Cleared pending OAuth request");
         *lock = None;
     }
 }
@@ -307,7 +307,7 @@ pub fn start_http_server(
         let _ = std::fs::write(crate::paths::get_runtime_gateway_path(), json_str);
     }
 
-    println!(">>> 本地持久化后端服务已启动: http://127.0.0.1:{actual_port}");
+    println!("[SERVER] Headless HTTP backend listening: http://127.0.0.1:{actual_port}");
 
     let dist_dir = static_dir.or_else(find_dist_dir);
 
@@ -423,7 +423,7 @@ fn handle_client(mut stream: TcpStream, vault: SharedVault, dist_dir: Option<&Pa
     if let Some(ref origin) = origin_header {
         if !is_trusted_origin(origin) {
             log_warn!(
-                "[SERVER] 已拦截来自未授权跨域源的本地接口访问: origin={}, path={}",
+                "[SERVER] Rejected untrusted cross-origin request: origin={} path={}",
                 origin,
                 url_path
             );
@@ -446,7 +446,7 @@ fn handle_client(mut stream: TcpStream, vault: SharedVault, dist_dir: Option<&Pa
         let expected = get_or_init_gateway_token();
         if !is_bearer_token_valid(auth_header.as_deref(), expected) {
             log_warn!(
-                "[SERVER] 拦截未携带有效会话 Bearer Token 的本地接口调用: path={}",
+                "[SERVER] Rejected unauthorized local API request (missing/invalid Bearer token): path={}",
                 url_path
             );
             send_error_response(
@@ -515,7 +515,7 @@ fn lock_vault_or_500<'a>(
     match vault.lock() {
         Ok(guard) => Some(guard),
         Err(e) => {
-            log_error!("[SERVER] Vault 互斥锁处于 poisoned 状态: {e}");
+            log_error!("[SERVER] Vault mutex lock poisoned: {e}");
             send_error_response(stream, 500, "Vault state lock poisoned");
             None
         }
@@ -875,7 +875,7 @@ fn handle_api_request(
                 .and_then(|v| v.as_str())
                 .unwrap_or("unknown");
             log_info!(
-                "[OAUTH] 指纹浏览器完成 Agy Studio 认证, profile={}",
+                "[OAUTH] Isolated browser completed Agy Studio authentication: profile={}",
                 profile
             );
             clear_pending_oauth_url();

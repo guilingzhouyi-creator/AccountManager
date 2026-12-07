@@ -182,14 +182,18 @@ fn setup_win_exit_handler() {
 fn passthrough_to_real_browser(url: &str) {
     if std::env::var("_GAM_SHIM_PASSTHROUGH").as_deref() == Ok("1") {
         log_warn!(
-            "[SHIM] ⚠️ 检测到潜在的分发递归调用，直接终止本次透传: {}",
+            "[SHIM] Recursive passthrough loop detected; aborting dispatch: url={}",
             url
         );
         return;
     }
 
     if let Some((exe, args)) = google_account_manager_core::shim::find_real_browser_command(url) {
-        log_info!("[SHIM] 毫秒级原生直传至系统浏览器: {} {:?}", exe, args);
+        log_info!(
+            "[SHIM] Forwarding non-OAuth URL to system browser: exe={} args={:?}",
+            exe,
+            args
+        );
         let mut cmd = std::process::Command::new(exe);
         cmd.args(&args);
         cmd.env("_GAM_SHIM_PASSTHROUGH", "1");
@@ -200,8 +204,8 @@ fn passthrough_to_real_browser(url: &str) {
 
     #[cfg(target_os = "windows")]
     {
-        // 兜底策略：使用系统 explorer.exe 直接激活 URL，避免通过被劫持的 shell 命令递归
-        log_info!("[SHIM] 尝试通过 explorer.exe 直接调度 URL: {}", url);
+        // Fallback: invoke explorer.exe directly to avoid shell recursion through hijacked ProgIds.
+        log_info!("[SHIM] Fallback dispatch via explorer.exe: url={}", url);
         let _ = std::process::Command::new("explorer.exe")
             .arg(url)
             .env("_GAM_SHIM_PASSTHROUGH", "1")
@@ -210,7 +214,7 @@ fn passthrough_to_real_browser(url: &str) {
     #[cfg(target_os = "macos")]
     {
         log_info!(
-            "[SHIM] 兜底通过 Safari 调度常规 URL (避免自身递归): {}",
+            "[SHIM] Fallback dispatch via Safari (-b com.apple.Safari) to avoid self-recursion: url={}",
             url
         );
         let _ = std::process::Command::new("/usr/bin/open")
@@ -236,16 +240,19 @@ fn handle_macos_opened_url(url: &str) {
     if trimmed.is_empty() {
         return;
     }
-    log_info!("[MACOS-OPENED] Launch Services 投递 URL: {}", trimmed);
+    log_info!("[MACOS-OPENED] Launch Services delivered URL: {}", trimmed);
     if is_agy_oauth(trimmed) {
         log_info!(
-            "[MACOS-OPENED] 🎯 精准捕获到 Agy Studio OAuth 认证请求: {}",
+            "[OAUTH] Intercepted Agy Studio OAuth URL via macOS Launch Services: {}",
             trimmed
         );
         google_account_manager_core::server::notify_oauth_request(trimmed);
         bring_main_window_to_front();
     } else {
-        log_debug!("[MACOS-OPENED] 常规 URL 无感透传原默认浏览器: {}", trimmed);
+        log_debug!(
+            "[SHIM] Forwarding regular URL via macOS non-recursive passthrough: {}",
+            trimmed
+        );
         passthrough_to_real_browser(trimmed);
     }
 }
@@ -261,14 +268,14 @@ fn try_forward_oauth_to_running_instance(args: &[String]) -> bool {
     };
 
     log_info!(
-        "[MAIN] 辅助进程检测到主实例已运行，正在将 OAuth 请求重传至主进程: {}",
+        "[MAIN] Secondary instance forwarding OAuth URL to active daemon: {}",
         target_url
     );
     let post_data = serde_json::json!({ "url": target_url }).to_string();
     for attempt in 1..=3 {
         if post_local_http(28888, "/api/oauth_request", &post_data).is_ok() {
             log_info!(
-                "[MAIN] ✅ 第 {} 次尝试成功将 OAuth 请求交接给主进程",
+                "[MAIN] Forwarded OAuth URL to active instance: attempt={}",
                 attempt
             );
             bring_main_window_to_front();
@@ -291,19 +298,19 @@ fn run_shim(args: &[String]) {
         return;
     }
 
-    log_info!("[SHIM] URL 分发器接收到调用: {}", url);
+    log_info!("[SHIM] Received URL dispatch invocation: url={}", url);
 
     if is_agy_oauth(&url) {
-        log_info!("[SHIM] 🎯 精准捕获到 Agy Studio OAuth 认证请求: {}", url);
+        log_info!("[OAUTH] Intercepted Agy Studio OAuth URL: url={}", url);
         let post_data = serde_json::json!({ "url": url }).to_string();
         let client_res = post_local_http(28888, "/api/oauth_request", &post_data);
         if client_res.is_ok() {
-            log_info!("[SHIM] ✅ 成功将 OAuth 请求投递至已运行的账号管理器");
+            log_info!("[SHIM] Delivered OAuth request to running manager daemon");
             #[cfg(all(any(target_os = "windows", target_os = "macos"), feature = "desktop"))]
             bring_main_window_to_front();
         } else {
             log_info!(
-                "[SHIM] 账号管理器当前未处于运行状态 ({:?})，正在级联唤醒主程序...",
+                "[SHIM] Manager daemon unreachable ({:?}); spawning primary process with --oauth-url",
                 client_res.err()
             );
             if let Ok(exe) = std::env::current_exe() {
@@ -316,7 +323,10 @@ fn run_shim(args: &[String]) {
                 let is_test_runner = false;
 
                 if !is_test_runner {
-                    log_info!("[SHIM] 唤起主程序: {} --oauth-url", exe.display());
+                    log_info!(
+                        "[SHIM] Launching primary GUI process: exe={} arg=--oauth-url",
+                        exe.display()
+                    );
                     let _ = std::process::Command::new(exe)
                         .arg("--oauth-url")
                         .arg(&url)
@@ -325,7 +335,10 @@ fn run_shim(args: &[String]) {
             }
         }
     } else {
-        log_debug!("[SHIM] 常规上网 URL，毫秒级原生直传浏览器: {}", url);
+        log_debug!(
+            "[SHIM] Forwarding regular web URL to host browser: url={}",
+            url
+        );
         passthrough_to_real_browser(&url);
     }
 }
@@ -333,7 +346,7 @@ fn run_shim(args: &[String]) {
 #[cfg(feature = "desktop")]
 fn start_agy_process_watcher() {
     std::thread::spawn(|| {
-        log_info!("[WATCHER] Agy Studio 进程状态监控看门狗线程已就绪");
+        log_info!("[WATCHER] Agy Studio process monitor started");
         let mut last_state = false;
         loop {
             std::thread::sleep(std::time::Duration::from_secs(3));
@@ -342,11 +355,11 @@ fn start_agy_process_watcher() {
             if is_running != last_state {
                 last_state = is_running;
                 if is_running {
-                    log_info!("[WATCHER] 🟢 检测到 Agy Studio 正在运行中 (Antigravity Studio) - OAuth 监听套件已就绪");
-                } else {
                     log_info!(
-                        "[WATCHER] ⚪ Agy Studio 已退出运行 - OAuth 监听套件进入静默待命状态"
+                        "[WATCHER] Antigravity Studio process active; OAuth interceptor ready"
                     );
+                } else {
+                    log_info!("[WATCHER] Antigravity Studio exited; OAuth interceptor standing by");
                 }
             }
         }
@@ -486,12 +499,12 @@ fn show_message_dialog(title: &str, message: &str, _is_error: bool) {
 }
 
 fn print_usage() {
-    println!("=== Google & ChatGPT 账号管理核心引擎 ===");
-    println!("用法:");
-    println!("  google-account-manager server [port]             启动本地 Web & API 后端服务 (默认端口 28888)");
-    println!("  google-account-manager totp <BASE32_SECRET>      计算并输出当前 6 位 2FA 动态码");
-    println!("  google-account-manager create <PATH> <PASSWORD>  创建全新加密保险箱文件");
-    println!("  google-account-manager list <PATH> <PASSWORD>    查看保险箱中保存的账号");
+    println!("=== Google & ChatGPT Account Manager Core CLI ===");
+    println!("Usage:");
+    println!("  google-account-manager server [port]                                 Start headless HTTP API daemon (default port: 28888)");
+    println!("  google-account-manager totp <BASE32_SECRET>                          Compute current 6-digit RFC 6238 TOTP code");
+    println!("  google-account-manager create <PATH> <PASSWORD>                      Create a new encrypted vault file");
+    println!("  google-account-manager list <PATH> <PASSWORD> [--reveal-secrets]     List accounts in vault (secrets masked unless --reveal-secrets)");
     println!("  google-account-manager add <PATH> <PASSWORD> <EMAIL> <NAME> <PWD> [REC_EMAIL] [REC_PHONE] [2FA] [TYPE]");
 }
 
@@ -507,12 +520,15 @@ fn run_cli(args: &[String]) {
             if let Err(e) =
                 google_account_manager_core::server::start_http_server(vault, port, None)
             {
-                eprintln!("启动服务失败: {}", e);
+                eprintln!("[CLI] Failed to start headless HTTP server: {}", e);
                 return;
             }
-            println!(">>> 本地持久化后端服务已就绪: http://127.0.0.1:{}", port);
             println!(
-                ">>> 正在监听请求，请在浏览器中访问 http://127.0.0.1:{}",
+                "[CLI] Headless HTTP server ready: http://127.0.0.1:{}",
+                port
+            );
+            println!(
+                "[CLI] Listening on http://127.0.0.1:{}; press Ctrl+C to stop.",
                 port
             );
             loop {
@@ -521,68 +537,73 @@ fn run_cli(args: &[String]) {
         }
         "totp" => {
             if args.len() < 3 {
-                eprintln!("错误: 请提供 2FA Base32 密钥");
+                eprintln!("[CLI] ERROR: Missing <BASE32_SECRET> argument");
                 return;
             }
             match get_current_totp(&args[2]) {
                 Ok(res) => {
-                    println!("2FA 动态口令: {}", res.code);
-                    println!("剩余有效秒数: {}s", res.remaining_seconds);
+                    println!("TOTP code: {}", res.code);
+                    println!("Remaining seconds: {}s", res.remaining_seconds);
                 }
-                Err(e) => eprintln!("计算失败: {}", e),
+                Err(e) => eprintln!("[CLI] ERROR: Failed to compute TOTP: {}", e),
             }
         }
         "create" => {
             if args.len() < 4 {
-                eprintln!("错误: 请提供 <VAULT_PATH> 和 <PASSWORD>");
+                eprintln!("[CLI] ERROR: Missing <VAULT_PATH> and <PASSWORD> arguments");
                 return;
             }
             let mut mgr = VaultManager::new();
             match mgr.create_vault(Path::new(&args[2]), &args[3]) {
-                Ok(_) => println!("成功创建并初始化加密保险箱: {}", args[2]),
-                Err(e) => eprintln!("创建失败: {}", e),
+                Ok(_) => println!("[CLI] Created encrypted vault: {}", args[2]),
+                Err(e) => eprintln!("[CLI] ERROR: Failed to create vault: {}", e),
             }
         }
         "list" => {
             if args.len() < 4 {
-                eprintln!("错误: 请提供 <VAULT_PATH> 和 <PASSWORD>");
+                eprintln!("[CLI] ERROR: Missing <VAULT_PATH> and <PASSWORD> arguments");
                 return;
             }
+            let reveal_secrets = args.iter().any(|a| a == "--reveal-secrets");
             let mut mgr = VaultManager::new();
             if let Err(e) = mgr.unlock_vault(Path::new(&args[2]), &args[3]) {
-                eprintln!("解锁失败: {}", e);
+                eprintln!("[CLI] ERROR: Failed to unlock vault: {}", e);
                 return;
             }
             match mgr.list_accounts() {
                 Ok(accounts) => {
-                    println!("保险箱中共有 {} 个账号:", accounts.len());
+                    println!("Vault accounts count: {}", accounts.len());
                     for acc in accounts {
                         println!("----------------------------------------");
                         println!("ID: {}", acc.id);
-                        println!("类型: {}", acc.account_type);
-                        println!("邮箱: {}", acc.account_email);
-                        println!("名称: {}", acc.account_name);
-                        println!("密码: {}", acc.password);
-                        println!("辅助邮箱: {}", acc.recovery_email);
-                        println!("辅助电话: {}", acc.recovery_phone);
+                        println!("Type: {}", acc.account_type);
+                        println!("Email: {}", acc.account_email);
+                        println!("Name: {}", acc.account_name);
+                        if reveal_secrets {
+                            println!("Password: {}", acc.password);
+                        } else {
+                            println!("Password: ******** (pass --reveal-secrets to display)");
+                        }
+                        println!("Recovery Email: {}", acc.recovery_email);
+                        println!("Recovery Phone: {}", acc.recovery_phone);
                         if !acc.two_factor_secret.is_empty() {
                             if let Ok(totp) = get_current_totp(&acc.two_factor_secret) {
-                                println!("2FA 动态码: {} ({}s)", totp.code, totp.remaining_seconds);
+                                println!("TOTP Code: {} ({}s)", totp.code, totp.remaining_seconds);
                             }
                         }
                     }
                 }
-                Err(e) => eprintln!("读取账号失败: {}", e),
+                Err(e) => eprintln!("[CLI] ERROR: Failed to list accounts: {}", e),
             }
         }
         "add" => {
             if args.len() < 10 {
-                eprintln!("错误: 参数不足，请查阅用法");
+                eprintln!("[CLI] ERROR: Insufficient arguments; run without subcommand for usage");
                 return;
             }
             let mut mgr = VaultManager::new();
             if let Err(e) = mgr.unlock_vault(Path::new(&args[2]), &args[3]) {
-                eprintln!("解锁失败: {}", e);
+                eprintln!("[CLI] ERROR: Failed to unlock vault: {}", e);
                 return;
             }
             let acc = GoogleAccount {
@@ -604,8 +625,8 @@ fn run_cli(args: &[String]) {
                 ..Default::default()
             };
             match mgr.create_account(acc) {
-                Ok(created) => println!("账号成功保存至保险箱! ID: {}", created.id),
-                Err(e) => eprintln!("添加失败: {}", e),
+                Ok(created) => println!("[CLI] Account created: id={}", created.id),
+                Err(e) => eprintln!("[CLI] ERROR: Failed to add account: {}", e),
             }
         }
         _ => print_usage(),
@@ -628,13 +649,13 @@ fn main() {
         .iter()
         .map(|a| google_account_manager_core::logger::sanitize_sensitive_data(a))
         .collect();
-    log_info!("[MAIN] 程序启动，命令行参数: {:?}", safe_args_summary);
+    log_info!("[MAIN] Process started: args={:?}", safe_args_summary);
 
     if args.len() > 1 && matches!(args[1].as_str(), "--version" | "-v" | "version") {
         let ver = google_account_manager_core::version::get_formatted_version();
         println!("{}", ver);
         eprintln!("{}", ver);
-        log_info!("[VERSION] {}", ver);
+        log_info!("[VERSION] formatted_version={}", ver);
         return;
     }
 
@@ -644,30 +665,36 @@ fn main() {
     }
 
     if args.len() > 1 && args[1] == "register-shim" {
-        log_info!("[MAIN] 收到 register-shim 指令，正在调用默认浏览器接管与协议注册逻辑...");
+        log_info!("[MAIN] Executing CLI register-shim command");
         match google_account_manager_core::shim::backup_and_set_as_default_browser() {
             Ok(msg) => {
-                log_info!("[MAIN] register-shim 成功: {}", msg);
-                println!("{}", msg);
+                log_info!("[MAIN] CLI register-shim succeeded");
+                println!("[SHIM] Registered default browser URL handler: {}", msg);
             }
             Err(e) => {
-                log_error!("[MAIN] register-shim 失败: {}", e);
-                eprintln!("注册接管失败: {}", e);
+                log_error!("[MAIN] CLI register-shim failed: {}", e);
+                eprintln!(
+                    "[SHIM] ERROR: Failed to register default browser handler: {}",
+                    e
+                );
             }
         }
         return;
     }
 
     if args.len() > 1 && args[1] == "unregister-shim" {
-        log_info!("[MAIN] 收到 unregister-shim 指令，正在调用默认浏览器还原逻辑...");
+        log_info!("[MAIN] Executing CLI unregister-shim command");
         match google_account_manager_core::shim::restore_default_browser() {
             Ok(msg) => {
-                log_info!("[MAIN] unregister-shim 成功: {}", msg);
-                println!("{}", msg);
+                log_info!("[MAIN] CLI unregister-shim succeeded");
+                println!("[SHIM] Restored default browser URL handler: {}", msg);
             }
             Err(e) => {
-                log_error!("[MAIN] unregister-shim 失败: {}", e);
-                eprintln!("还原失败: {}", e);
+                log_error!("[MAIN] CLI unregister-shim failed: {}", e);
+                eprintln!(
+                    "[SHIM] ERROR: Failed to restore default browser handler: {}",
+                    e
+                );
             }
         }
         return;
@@ -675,7 +702,7 @@ fn main() {
 
     if args.len() > 2 && args[1] == "--oauth-url" {
         log_info!(
-            "[MAIN] 携带 OAuth 认证参数启动 GUI: {}",
+            "[MAIN] Launching GUI with --oauth-url payload: {}",
             google_account_manager_core::logger::sanitize_sensitive_data(&args[2])
         );
         set_pending_oauth_url(args[2].clone());
@@ -756,7 +783,7 @@ fn main() {
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         impl Drop for BrowserHijackGuard {
             fn drop(&mut self) {
-                log_info!("[LIFECYCLE] BrowserHijackGuard Drop 触发，确保系统默认浏览器已安全还原");
+                log_info!("[SHIM] BrowserHijackGuard drop triggered; restoring OS default browser");
                 let _ = google_account_manager_core::shim::restore_default_browser();
             }
         }
@@ -767,7 +794,10 @@ fn main() {
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         {
             if let Err(e) = google_account_manager_core::shim::backup_and_set_as_default_browser() {
-                log_warn!("[WARN] 自动注册系统默认浏览器 URL 接管遇到提示: {}", e);
+                log_warn!(
+                    "[SHIM] Default browser URL shim setup skipped/warned: {}",
+                    e
+                );
             }
         }
 
@@ -793,16 +823,19 @@ fn main() {
         let s_vault = Arc::clone(&shared_vault);
         if let Err(e) = google_account_manager_core::server::start_http_server(s_vault, 28888, None)
         {
-            log_warn!("[WARN] 本地端口 28888 启动提示: {}", e);
+            log_warn!(
+                "[SERVER] Local HTTP bridge startup notice (port 28888): {}",
+                e
+            );
         }
 
         // 6. 启动 Agy Studio 进程状态监控看门狗
         start_agy_process_watcher();
 
-        log_info!("[INFO] 正在启动桌面窗口图形界面 (Tauri)...");
+        log_info!("[MAIN] Initializing Tauri desktop runtime...");
         let app_res = tauri::Builder::default()
             .setup(|app| {
-                log_info!("[INFO] Tauri setup callback executing...");
+                log_info!("[MAIN] Tauri setup callback executing");
                 google_account_manager_core::server::set_tauri_app(app.handle().clone());
 
                 // 恢复先前调整过的视图，或首次启动应用时默认全屏 (最大化)
@@ -812,7 +845,7 @@ fn main() {
                     google_account_manager_core::window_state::apply_saved_state_or_default(&win);
                 }
 
-                log_info!("[INFO] Tauri setup callback completed. 默认浏览器接管与 OAuth 拦截套件已激活。");
+                log_info!("[MAIN] Tauri setup completed; URL shim and OAuth interceptor active");
                 Ok(())
             })
             .on_window_event(|window, event| {
@@ -830,12 +863,12 @@ fn main() {
 
                         #[cfg(any(target_os = "windows", target_os = "macos"))]
                         {
-                            log_info!("[INFO] 窗口关闭/销毁事件触发，安全还原系统原生默认浏览器...");
+                            log_info!("[SHIM] Window closing/destroyed; restoring OS default browser");
                             let _ = google_account_manager_core::shim::restore_default_browser();
                         }
                         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
                         {
-                            log_info!("[INFO] 窗口关闭/销毁事件触发，系统原生默认浏览器保持不变");
+                            log_info!("[MAIN] Window closing/destroyed; host default browser unchanged");
                         }
                     }
                     _ => {}
@@ -910,27 +943,30 @@ fn main() {
                     }
                     tauri::RunEvent::Exit => {
                         log_info!(
-                            "[INFO] Tauri RunEvent::Exit 触发，执行最终默认浏览器安全还原..."
+                            "[SHIM] Tauri RunEvent::Exit triggered; performing final default browser restore"
                         );
                         google_account_manager_core::server::cleanup_runtime_gateway_file();
                         let _ = google_account_manager_core::shim::restore_default_browser();
                     }
                     _ => {}
                 });
-                log_info!("[INFO] 桌面窗口正常退出，执行清理...");
+                log_info!("[MAIN] Desktop event loop exited cleanly; cleaning up resources");
                 google_account_manager_core::server::cleanup_runtime_gateway_file();
                 let _ = google_account_manager_core::shim::restore_default_browser();
             }
             Err(e) => {
-                let err_msg = format!("桌面程序启动遇到异常:\n{e}\n\n若提示资源在使用中，请检查任务管理器中是否有残留的 WebView2 或 GoogleAccountManager 进程。");
-                log_error!("[MAIN] {}", err_msg);
+                let crash_log_entry = format!("[MAIN] Desktop startup failed: {e}");
+                log_error!("{}", crash_log_entry);
                 let _ = std::fs::write(
                     google_account_manager_core::paths::get_crash_log_path(),
-                    &err_msg,
+                    &crash_log_entry,
                 );
                 let _ = google_account_manager_core::shim::restore_default_browser();
                 #[cfg(target_os = "windows")]
-                show_message_dialog("Google 账号管理保险箱 - 启动失败", &err_msg, true);
+                {
+                    let err_msg = format!("桌面程序启动遇到异常:\n{e}\n\n若提示资源在使用中，请检查任务管理器中是否有残留的 WebView2 或 GoogleAccountManager 进程。");
+                    show_message_dialog("Google 账号管理保险箱 - 启动失败", &err_msg, true);
+                }
                 std::process::exit(1);
             }
         }

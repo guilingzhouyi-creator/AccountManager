@@ -708,7 +708,7 @@ fn switch_clash_node_on_channel(
             Ok((put_status, resp)) => {
                 if put_status == 200 || put_status == 204 {
                     log_info!(
-                        "[PROXIES] ✅ 成功将 Clash 策略组 [{grp}] 切换至目标节点: [{target_node}]"
+                        "[PROXY] Switched Clash selector group [{grp}] to target node [{target_node}]"
                     );
                     switched = true;
                 } else {
@@ -739,7 +739,7 @@ pub fn execute_switch_clash_node_auto(node: &str) -> Result<(), String> {
     }
     if is_builtin_clash_policy(target_node) {
         log_warn!(
-            "[PROXIES] 已拦截将 Clash 策略组自动切换为内置策略 [{target_node}]，保留系统现有代理出口"
+            "[PROXY] Ignored auto-switch to built-in Clash policy [{target_node}]; preserving active egress"
         );
         return Ok(());
     }
@@ -754,7 +754,7 @@ pub fn execute_switch_clash_node_auto(node: &str) -> Result<(), String> {
             Ok(()) => return Ok(()),
             Err(first_err) => {
                 log_warn!(
-                    "[PROXIES] 缓存控制器通道不可用 ({first_err})，清理陈旧缓存并重新探测..."
+                    "[PROXY] Cached controller channel failed ({first_err}); invalidating cache and reprobing"
                 );
                 invalidate_active_controller();
             }
@@ -763,7 +763,7 @@ pub fn execute_switch_clash_node_auto(node: &str) -> Result<(), String> {
 
     let env = super::allocator::probe_proxy_environment(None);
     if !env.controller_online {
-        log_warn!("[PROXIES] Clash 控制器当前离线，已保留节点 [{target_node}] 配置用于下次联动");
+        log_warn!("[PROXY] Clash controller is offline; retaining configured node [{target_node}] for next sync");
         return Ok(());
     }
 
@@ -773,7 +773,7 @@ pub fn execute_switch_clash_node_auto(node: &str) -> Result<(), String> {
     };
     if let Some(channel) = fresh_channel {
         if let Err(err) = switch_clash_node_on_channel(&channel, target_node) {
-            log_warn!("[PROXIES] 切换 Clash 节点遇到提示: {err}");
+            log_warn!("[PROXY] Failed to switch Clash node: {err}");
         }
     }
     Ok(())

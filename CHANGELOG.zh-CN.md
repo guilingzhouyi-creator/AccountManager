@@ -12,6 +12,7 @@
 - **对标 Maint 的安全审计与可溯源发布流水线**：新增 `.github/workflows/security-audit.yml`（`cargo-audit`、`cargo-deny`、`zizmor` 与仓库卫生检查）与 `scripts/build/generate-sbom.mjs`（CycloneDX 1.5 SBOM）；全面升级 `windows-ci.yml`、`macos-ci.yml` 与 `release.yml`，引入全量 SHA 固定 Action、最小权限隔离、Tag/清单/更新日志一致性核验、草稿先行原子发布与 SLSA 构建出处证明。
 
 ### 架构与变更（Changed）
+- **底层无头遥测全英文化与 CLI 凭据防泄露加固**：将全部底层运行日志（`app.log`、`events.jsonl`、`crash.log`、Panic 钩子、`log_from_frontend`）、`WindowState` 输出、`gam-agent-diagnostics/v1` 诊断异常建议与 `proxy.client_name` 以及无头 CLI 子命令统一规范为纯正 ASCII 英文与标准子系统标签（`PROXY`、`WINDOW`、`CLI`、`VERSION`、`SHIM`、`MAIN`、`PANIC`）；`list` 命令默认掩码密码并新增 `--reveal-secrets` 显式开关（同时保留桌面 GUI 本地化交互体验），并配套自动化回归单测防止非 ASCII 日志回流。
 - **macOS 原生 Agy Studio 接管对齐、模块化拆分与静态零告警收口**：在 macOS 补齐与 Windows 等价的 Agy Studio OAuth 接管全链路（`CoreFoundation`/`CoreServices` Launch Services 默认浏览器备份/切换/退出还原、`lsregister` 注册、`Info.plist` `CFBundleURLTypes` `http`/`https` 声明、`tauri::RunEvent::Opened` 事件捕获、防自循环透传、`GoogleAccountManager-m` 桌面特性构建及单实例 `--oauth-url` 转发）；拆解 `logger.rs` 与 `src/App.vue`；移除失效远端 Linux SSH 工具并统一 `macos-latest` 原生 CI；补齐 `license = "MIT"` 并升级 `Cargo.lock` 修复上游依赖告警；消除包括 macOS `scutil` `manual_strip` 在内的全平台 Clippy `-D warnings`、`rustfmt` 与 Oxlint 告警。
 
 ---

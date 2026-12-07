@@ -164,7 +164,7 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
             let p = PathBuf::from(cand);
             if p.exists() {
                 log_info!(
-                    "[BROWSER] 🎯 选用系统内置 Microsoft Edge 浏览器: {path}",
+                    "[BROWSER] Selected built-in Microsoft Edge: {path}",
                     path = p.display()
                 );
                 return Some(p);
@@ -173,7 +173,7 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
 
         if let Some(app_path_edge) = find_windows_app_path_exe("msedge.exe") {
             log_info!(
-                "[BROWSER] 🎯 通过 App Paths 注册表选用 Microsoft Edge: {path}",
+                "[BROWSER] Selected Microsoft Edge via App Paths registry: {path}",
                 path = app_path_edge.display()
             );
             return Some(app_path_edge);
@@ -188,7 +188,7 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
                 || lower.contains("chromium")
             {
                 log_info!(
-                    "[BROWSER] 🎯 选用 Windows 系统默认 Chromium 浏览器: {path}",
+                    "[BROWSER] Selected Windows default Chromium browser: {path}",
                     path = default_browser.display()
                 );
                 return Some(default_browser);
@@ -197,7 +197,7 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
 
         if let Some(app_path_chrome) = find_windows_app_path_exe("chrome.exe") {
             log_info!(
-                "[BROWSER] 通过 App Paths 注册表选用 Google Chrome: {path}",
+                "[BROWSER] Selected Google Chrome via App Paths registry: {path}",
                 path = app_path_chrome.display()
             );
             return Some(app_path_chrome);
@@ -216,7 +216,7 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
             let p = PathBuf::from(cand);
             if p.exists() {
                 log_info!(
-                    "[BROWSER] 选用备用 Chromium/Chrome 浏览器: {path}",
+                    "[BROWSER] Selected fallback Chromium/Chrome browser: {path}",
                     path = p.display()
                 );
                 return Some(p);
@@ -235,7 +235,7 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
             let p = PathBuf::from(cand);
             if p.is_file() {
                 log_info!(
-                    "[BROWSER] 🎯 优先选用 macOS 官方 Google Chrome 浏览器: {path}",
+                    "[BROWSER] Selected macOS Google Chrome: {path}",
                     path = p.display()
                 );
                 return Some(p);
@@ -253,13 +253,13 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
                 || lower.contains("opera")
             {
                 log_info!(
-                    "[BROWSER] 🎯 选用 macOS 默认 Chromium 浏览器: {path}",
+                    "[BROWSER] Selected macOS default Chromium browser: {path}",
                     path = default_browser.display()
                 );
                 return Some(default_browser);
             } else {
                 log_info!(
-                    "[BROWSER] ℹ️ 检测到 macOS 默认浏览器为 {path} (非 Chromium)，正在寻找 Edge/Brave/Arc...",
+                    "[BROWSER] Detected non-Chromium macOS default browser ({path}); searching Edge/Brave/Arc",
                     path = default_browser.display()
                 );
             }
@@ -285,7 +285,7 @@ pub fn find_chromium_executable() -> Option<PathBuf> {
             let p = PathBuf::from(cand);
             if p.is_file() {
                 log_info!(
-                    "[BROWSER] 选用 macOS Chromium 浏览器: {path}",
+                    "[BROWSER] Selected macOS Chromium browser: {path}",
                     path = p.display()
                 );
                 return Some(p);
