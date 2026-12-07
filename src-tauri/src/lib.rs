@@ -2,8 +2,8 @@
 //! File Path: src-tauri/src/lib.rs
 //! Architecture Role: Domain Core & Subsystem Re-export Layer
 //! Dependencies & Triggers:
-//!   - Root of the `google_account_manager_core` library crate.
-//!   - Consumed by desktop binary (`main.rs`), standalone CLI (`standalone.rs`), and unit tests.
+//!   - Root of the `account_manager_core` library crate.
+//!   - Consumed by desktop binary (`main.rs`) and unit tests.
 //!
 //! Responsibilities:
 //!   - Expose unified API surfaces for crypto, vault, proxy, browser, logger, dialog, and versioning.

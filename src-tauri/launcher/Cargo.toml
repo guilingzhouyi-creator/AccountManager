@@ -1,0 +1,23 @@
+[package]
+name = "am-launcher"
+version = "0.2.3"
+edition = "2021"
+license = "MIT"
+
+[[bin]]
+name = "Account-Manager-w"
+path = "src/main.rs"
+bench = false
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[dependencies]
+ruzstd = { version = "0.9", default-features = false, features = ["std", "hash"] }
+
+[features]
+testing = []
+
+[build-dependencies]
+zstd = { version = "0.14", default-features = false }
+tauri-winres = "0.3"

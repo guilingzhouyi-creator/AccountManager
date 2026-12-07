@@ -13,4 +13,5 @@ dist-release/*
 .auto-refactor-cache
 .auto-refactor/report.*
 .vscode/workspace-timing.*
+src-tauri/gen/cdp/
 

@@ -11,13 +11,13 @@ set "SCRIPT_DIR=%~dp0"
 set "STANDALONE_EXE=%SCRIPT_DIR%Account-Manager-w.exe"
 set "CORE_EXE=%SCRIPT_DIR%AccountManager-w.exe"
 
-if exist "%STANDALONE_EXE%" (
-    set "TARGET_EXE=%STANDALONE_EXE%"
-) else if exist "%CORE_EXE%" (
+if exist "%CORE_EXE%" (
     set "TARGET_EXE=%CORE_EXE%"
+) else if exist "%STANDALONE_EXE%" (
+    set "TARGET_EXE=%STANDALONE_EXE%"
 ) else (
     echo [错误] 未在当前目录下找到应用程序可执行文件！
-    echo 请确保本脚本与 Account-Manager-w.exe 位于同一目录下。
+    echo 请确保本脚本与 AccountManager-w.exe 或 Account-Manager-w.exe 位于同一目录下。
     echo.
     pause
     exit /b 1

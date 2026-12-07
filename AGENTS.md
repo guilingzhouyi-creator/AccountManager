@@ -7,7 +7,7 @@ Desktop offline-first encrypted vault, RFC 6238 TOTP engine, and anti-associatio
 ## 1. Architecture & Binaries
 
 - **Core Desktop GUI (`AccountManager-w` / `-m`)**: `src-tauri/src/main.rs` (`default = ["desktop", "mimalloc-alloc"]`, Tauri WebView container, stripped PE32+ zero COFF/DebugDirectory, zero `diagnostics`/`testing` in production).
-- **Standalone Portable Bootstrapper (`Account-Manager-w` / `-m`)**: `src-tauri/src/bin/standalone.rs` (`--no-default-features --features mimalloc-alloc`, embeds compressed release payloads at build time via `src-tauri/build.rs`).
+- **Standalone Portable Bootstrapper (`Account-Manager-w` / `-m`)**: Isolated lightweight Cargo workspace crate `src-tauri/launcher/src/main.rs` (`am-launcher`, Zstd level-19 + pure-Rust `ruzstd` decompression, zero crypto/Tauri/mimalloc overhead, embeds release payloads at build time via `src-tauri/launcher/build.rs`).
 - **Modular Subsystems**:
   - Frontend (`src/`): `App.vue`, `composables/` (`useVaultSettings`, `useAccountSelection`, `useAgyOAuthBridge`), `components/`, `utils/`, `constants/`, `assets/cdp/`. Vite production builds drop `console.*` and `debugger` with zero sourcemaps.
   - Rust (`src-tauri/src/`): `crypto.rs`, `vault.rs`, `totp.rs`, `browser/`, `proxy/`, `logger/` (`mod`, `sanitizer`, `rotation`, plus feature-gated `diagnostics`), `server.rs`, `shim.rs`, `commands.rs`, `paths.rs`, `constants.rs`. Production crates enforce `deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::panic_in_result_fn, clippy::todo, clippy::unimplemented)` and `unsafe_op_in_unsafe_fn = "deny"`.
@@ -21,7 +21,7 @@ Desktop offline-first encrypted vault, RFC 6238 TOTP engine, and anti-associatio
 
 ## 3. Standard Commands & Quality Gates
 
-- **Unit tests**: `npm test` (TS) and `cargo test --no-default-features --manifest-path src-tauri/Cargo.toml`
+- **Unit tests**: `npm test` (TS) and `cargo test --workspace --no-default-features --manifest-path src-tauri/Cargo.toml`
 - **Zero-warning linters**: `npm run lint:web` (`oxlint src scripts tests`), `npm run lint:rust:fmt` (`cargo fmt --check`), `npm run lint:rust` (`cargo clippy --no-default-features --all-targets -- -D warnings`), and `npm run lint:rust:desktop` (`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`)
 - **Production purity gate**: `npm run verify:prod` (`scripts/qa/verify-prod.mjs`: PE32+ zero-COFF/DebugDir, zero `.pdb`, zero `console.*`/sourcemap in `dist/`, zero `diagnostics`/`testing` markers)
 - **Docs & storefront gate**: `npm run docs:verify` (bilingual `*.md` / `*.zh-CN.md` parity, links, BOM/EOF, changelog sync, zero host leaks)

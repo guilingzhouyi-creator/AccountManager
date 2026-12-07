@@ -20,9 +20,8 @@
   - 支持 Windows 设置中的“应用和功能”一键干净卸载，无需管理员 UAC 提权。
 
 方式二：便携免安装版【推荐移动存储 / 开发者使用】
-  - 本压缩包解压至任意目录后即可直接使用，完全绿色便携。
-  - 主运行程序：Account-Manager-w.exe（单文件自解压与自愈启动器）
-  - 核心主程序：AccountManager-w.exe（若直接运行请确保同目录下存在 WebView2Loader.dll）
+  - 便携压缩包 (Account-Manager-v{{VERSION}}-windows-x64.zip) 解压至任意目录后，直接双击 AccountManager-w.exe 即可运行（同目录自带 WebView2Loader.dll，免二次解压）。
+  - 单文件启动器 (Account-Manager-w.exe) 单独发布于发行页，可任意拷贝单文件运行（内置 Zstd 高压缩自解压与退出自愈）。
   - 快捷方式助手：双击运行“快捷方式创建助手.bat”，即可自动在桌面与开始菜单创建快捷方式。
   - 清理快捷方式：双击“卸载快捷方式.bat”可一键清理之前创建的快捷方式。
 

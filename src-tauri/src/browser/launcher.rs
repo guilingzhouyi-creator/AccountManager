@@ -325,7 +325,7 @@ pub fn scrub_profile_autologin(profile_dir: &Path) {
     if !autologin_path.is_file() {
         return;
     }
-    let clean_template = include_str!("../../../src/assets/cdp/autologin.js");
+    let clean_template = include_str!(env!("AM_CDP_AUTOLOGIN_PATH"));
     let _ = std::fs::write(&autologin_path, clean_template);
 }
 
@@ -679,10 +679,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         "devicePixelRatio": fp.device_pixel_ratio,
     });
 
-    let raw_inject = include_str!("../../../src/assets/cdp/inject.js");
+    let raw_inject = include_str!(env!("AM_CDP_INJECT_PATH"));
     let cfg_str = serde_json::to_string(&cfg_json)
         .map_err(|e| format!("Failed to serialize inject config: {e}"))?;
-    let inject_content = if raw_inject.contains("/*__KV_FP_CONFIG_INJECTED__*/") {
+    let inject_content = if raw_inject.contains("globalThis.__KV_FP_CONFIG_INJECTED__") {
+        raw_inject.replace("globalThis.__KV_FP_CONFIG_INJECTED__", &cfg_str)
+    } else if raw_inject.contains("/*__KV_FP_CONFIG_INJECTED__*/") {
         raw_inject.replace("/*__KV_FP_CONFIG_INJECTED__*/", &format!("{cfg_str} ||"))
     } else {
         format!("const __EMBEDDED_FP = {cfg_str};\n{raw_inject}")
@@ -707,10 +709,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         "gatewayToken": gw_info.token,
     });
 
-    let raw_autologin = include_str!("../../../src/assets/cdp/autologin.js");
+    let raw_autologin = include_str!(env!("AM_CDP_AUTOLOGIN_PATH"));
     let auth_str = serde_json::to_string(&auth_json)
         .map_err(|e| format!("Failed to serialize autologin auth: {e}"))?;
-    let autologin_content = if raw_autologin.contains("/*__KV_AUTH_INJECTED__*/") {
+    let autologin_content = if raw_autologin.contains("globalThis.__KV_AUTH_INJECTED__") {
+        raw_autologin.replace("globalThis.__KV_AUTH_INJECTED__", &auth_str)
+    } else if raw_autologin.contains("/*__KV_AUTH_INJECTED__*/") {
         raw_autologin.replace("/*__KV_AUTH_INJECTED__*/", &format!("{auth_str} ||"))
     } else {
         format!("const __EMBEDDED_AUTH = {auth_str};\n{raw_autologin}")
@@ -1213,7 +1217,7 @@ mod tests {
         assert!(!after.contains("UltraSecretPassword123!"));
         assert!(!after.contains("JBSWY3DPEHPK3PXP"));
         assert!(!after.contains("rec@outlook.com"));
-        assert!(after.contains("/*__KV_AUTH_INJECTED__*/"));
+        assert!(after.contains("__KV_AUTH_INJECTED__"));
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }

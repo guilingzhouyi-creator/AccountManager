@@ -23,7 +23,7 @@ Before packaging, `checkVersionOverlap()` verifies the target semver across four
 3. Global build history in `dist-release/RELEASE_LEDGER.json`
 4. Repository Git tags (`vX.Y.Z`)
 
-Use `npm run version:bump` (`patch`), `npm run version:bump:minor`, or `npm run version:bump:major` to atomically synchronize `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, and `dist-release/RELEASE_LEDGER.json`.
+Use `npm run version:bump` (`patch`), `npm run version:bump:minor`, or `npm run version:bump:major` to atomically synchronize `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/launcher/Cargo.toml`, `src-tauri/tauri.conf.json`, and `dist-release/RELEASE_LEDGER.json`.
 
 ---
 

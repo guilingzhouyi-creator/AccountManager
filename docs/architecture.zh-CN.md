@@ -5,7 +5,7 @@
 **账号管理器 (Account Manager)** 采用 **Vue 3 + TypeScript** 响应式前端与模块化 **Rust** 核心引擎分离设计，并编译为两种互补产物形态：
 
 1. **桌面主程序（`AccountManager-w` / `AccountManager-m`）**：启用 `desktop` 与 `mimalloc-alloc` 的 Tauri 2.1 原生桌面容器，负责原生 IPC、窗口几何状态记忆与单实例互斥锁，并在发行版彻底剥离调试符号与诊断/测试封装。
-2. **独立便携启动器（`Account-Manager-w` / `Account-Manager-m`）**：关闭桌面特性的 `--no-default-features --features mimalloc-alloc` 自解压单文件引导器（`src-tauri/src/bin/standalone.rs`），在编译期压缩内嵌核心程序与 `WebView2Loader.dll`，支持免解压毫秒级 `--version` 自检。
+2. **独立便携启动器（`Account-Manager-w` / `Account-Manager-m`）**：独立轻量工作区 crate `am-launcher`（`src-tauri/launcher/src/main.rs`），与 Tauri/加密/mimalloc 解耦，编译期通过 Zstd（level 19）内嵌核心程序与 `WebView2Loader.dll` 并以纯 Rust `ruzstd` 流式解压，支持毫秒级 `--version` 自检与退出异常自愈。
 
 ---
 

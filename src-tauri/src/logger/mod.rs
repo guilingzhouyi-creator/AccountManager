@@ -2,7 +2,7 @@
 //! File Path: src-tauri/src/logger/mod.rs
 //! Architecture Role: Core Infrastructure & Agent-Ready Observability
 //! Dependencies & Triggers:
-//!   - Initialized at system startup via `init_logger()` from `main.rs` and `standalone.rs`.
+//!   - Initialized at system startup via `init_logger()` from `main.rs`.
 //!   - Emits synchronized human-readable logs (`app.log`) and structured JSONL (`events.jsonl`).
 //!   - Generates structured Agent diagnostics (`AgentDiagnosticReport`) & text bundles.
 //!

@@ -32,7 +32,7 @@
   }
 
   // 安全闭包沙箱：配置直接封闭于 IIFE 局部作用域，禁止挂载到 window，阻断反爬特征扫描与明文泄露 (SEC-09)
-  const CFG = /*__KV_FP_CONFIG_INJECTED__*/ (typeof window !== 'undefined' && window.__KV_FP_CONFIG) || {
+  const CFG = globalThis.__KV_FP_CONFIG_INJECTED__ || (typeof window !== 'undefined' && window.__KV_FP_CONFIG) || {
     profileCode: "FP-000",
     vendor: "Google Inc. (NVIDIA)",
     renderer: "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11 vs_5_0 ps_5_0, D3D11)",

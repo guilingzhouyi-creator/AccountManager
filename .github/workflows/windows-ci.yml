@@ -30,7 +30,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js (v22 for native TypeScript strip-types)
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@249970729cb0ef3589644e2896644e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
           cache: 'npm'
@@ -65,15 +65,15 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          cargo fmt --manifest-path src-tauri/Cargo.toml --check
+          cargo fmt --manifest-path src-tauri/Cargo.toml --all --check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo clippy --no-default-features --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --workspace --no-default-features --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --workspace --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo clippy --features diagnostics,testing --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --workspace --features diagnostics,testing --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --no-default-features --locked --manifest-path src-tauri/Cargo.toml
+          cargo test --workspace --no-default-features --locked --manifest-path src-tauri/Cargo.toml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --no-default-features --features diagnostics,testing,mimalloc-alloc --locked --manifest-path src-tauri/Cargo.toml --lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -99,7 +99,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js (v22)
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@249970729cb0ef3589644e2896644e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
           cache: 'npm'
@@ -124,13 +124,14 @@ jobs:
           $pkgVer = (Get-Content -Raw package.json | ConvertFrom-Json).version
           $tauriVer = (Get-Content -Raw src-tauri/tauri.conf.json | ConvertFrom-Json).version
           $cargoVer = (Select-String -Path src-tauri/Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
-          if ($pkgVer -ne $tauriVer -or $pkgVer -ne $cargoVer) {
-            throw "Manifest version mismatch: package.json=$pkgVer, tauri.conf.json=$tauriVer, Cargo.toml=$cargoVer"
+          $launcherVer = (Select-String -Path src-tauri/launcher/Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          if ($pkgVer -ne $tauriVer -or $pkgVer -ne $cargoVer -or $pkgVer -ne $launcherVer) {
+            throw "Manifest version mismatch: package.json=$pkgVer, tauri.conf.json=$tauriVer, Cargo.toml=$cargoVer, launcher=$launcherVer"
           }
           Write-Output "Manifest parity verified: v$pkgVer"
 
       - name: Test platform slicing & isolated Windows crate
         run: |
           npm run slice:all
-          cargo check --no-default-features --manifest-path dist-packages/source-windows/src-tauri/Cargo.toml
+          cargo check --workspace --no-default-features --manifest-path dist-packages/source-windows/src-tauri/Cargo.toml
           node scripts/build/version-tracker.mjs check

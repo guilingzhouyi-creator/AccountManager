@@ -5,7 +5,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inspectPe32PlusBuffer } from '../scripts/qa/verify-prod.mjs';
+import { inspectMachOBuffer, inspectPe32PlusBuffer } from '../scripts/qa/verify-prod.mjs';
 
 test('inspectPe32PlusBuffer accepts clean zero-symbol PE32+ header and rejects COFF/PDB leaks', () => {
   const buf = Buffer.alloc(512, 0);
@@ -24,4 +24,15 @@ test('inspectPe32PlusBuffer accepts clean zero-symbol PE32+ header and rejects C
   const leaky = inspectPe32PlusBuffer(buf, 'leaky.exe');
   assert.equal(leaky.ok, false);
   assert.ok(leaky.errors.some((e) => e.includes('COFF symbol table')));
+});
+
+test('inspectMachOBuffer accepts stripped Universal/Mach-O headers and rejects __DWARF leaks', () => {
+  const buf = Buffer.alloc(128, 0);
+  buf.writeUInt32BE(0xcafebabe, 0);
+  assert.equal(inspectMachOBuffer(buf, 'clean-m').ok, true);
+
+  buf.write('__DWARF', 32, 'ascii');
+  const leaky = inspectMachOBuffer(buf, 'leaky-m');
+  assert.equal(leaky.ok, false);
+  assert.ok(leaky.errors.some((e) => e.includes('__DWARF')));
 });

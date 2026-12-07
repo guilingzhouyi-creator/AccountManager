@@ -1,4 +1,4 @@
-# Supply-chain, advisory, license, duplicate-crate, and source policy for `google-account-manager`
+# Supply-chain, advisory, license, duplicate-crate, and source policy for `account-manager`
 
 [graph]
 targets = [

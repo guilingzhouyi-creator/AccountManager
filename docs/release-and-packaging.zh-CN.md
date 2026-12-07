@@ -23,7 +23,7 @@
 3. 全局发布台账 `dist-release/RELEASE_LEDGER.json`
 4. Git 仓库已发布的 `vX.Y.Z` 标签
 
-通过 `npm run version:bump`（修订号）、`npm run version:bump:minor`（次版本）或 `npm run version:bump:major`（主版本），可原子化同步 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 与 `RELEASE_LEDGER.json`。
+通过 `npm run version:bump`（修订号）、`npm run version:bump:minor`（次版本）或 `npm run version:bump:major`（主版本），可原子化同步 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml`、`src-tauri/launcher/Cargo.toml`、`src-tauri/tauri.conf.json` 与 `RELEASE_LEDGER.json`。
 
 ---
 

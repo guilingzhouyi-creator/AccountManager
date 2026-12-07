@@ -1,3 +1,8 @@
+[workspace]
+members = [".", "launcher"]
+default-members = ["."]
+resolver = "2"
+
 [package]
 name = "account-manager-core"
 version = "0.2.3"
@@ -15,11 +20,6 @@ name = "AccountManager-w"
 path = "src/main.rs"
 bench = false
 
-[[bin]]
-name = "Account-Manager-w"
-path = "src/bin/standalone.rs"
-bench = false
-
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
 
@@ -35,8 +35,8 @@ sha2 = "0.10"
 data-encoding = "2.6"
 zeroize = { version = "1.8", features = ["derive"] }
 uuid = { version = "1.10", features = ["v4", "serde"] }
-thiserror = "1.0"
-flate2 = "1.0"
+thiserror = "2.0"
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 mimalloc = { version = "0.1", default-features = false, optional = true }
 
 [target.'cfg(windows)'.dependencies]
@@ -52,12 +52,8 @@ testing = []
 [build-dependencies]
 tauri-build = { version = "2.0", features = [], optional = true }
 tauri-winres = "0.3"
-flate2 = "1.0"
 
 # Toolchain Cache & Disk Footprint Optimization
-# Disable incremental compilation in dev/test so:
-#   1. No massive `incremental/` query dep-graph dirs accumulate per crate.
-#   2. Global `sccache` (`rustc-wrapper`) can cache and reuse Rust crates cleanly across builds/tests.
 [profile.dev]
 incremental = false
 debug = "line-tables-only"
@@ -65,7 +61,10 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = 0
 
-# Optimize heavy crypto/compression crates even in dev/test (sccache-cached once)
+[profile.dev.build-override]
+debug = 0
+strip = "symbols"
+
 [profile.dev.package.argon2]
 opt-level = 2
 
@@ -78,12 +77,19 @@ opt-level = 2
 [profile.dev.package.flate2]
 opt-level = 2
 
+[profile.dev.package.zlib-rs]
+opt-level = 2
+
 [profile.test]
 incremental = false
 debug = "line-tables-only"
 
 [profile.test.package."*"]
 debug = 0
+
+[profile.test.build-override]
+debug = 0
+strip = "symbols"
 
 [profile.test.package.argon2]
 opt-level = 2
@@ -97,6 +103,9 @@ opt-level = 2
 [profile.test.package.flate2]
 opt-level = 2
 
+[profile.test.package.zlib-rs]
+opt-level = 2
+
 [profile.release]
 incremental = false
 opt-level = "z"
@@ -107,3 +116,11 @@ debug-assertions = false
 overflow-checks = false
 strip = "symbols"
 panic = "abort"
+
+[profile.release.build-override]
+debug = 0
+strip = "symbols"
+
+[profile.release-dev]
+inherits = "release"
+lto = "thin"

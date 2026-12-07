@@ -30,7 +30,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js (v22 for native TypeScript strip-types)
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@249970729cb0ef3589644e2896644e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
           cache: 'npm'
@@ -60,18 +60,18 @@ jobs:
 
       - name: Run Rust format, Clippy (-D warnings, core & desktop) and unit tests
         run: |
-          cargo fmt --manifest-path src-tauri/Cargo.toml --check
-          cargo clippy --no-default-features --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-          cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-          cargo clippy --features diagnostics,testing --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-          cargo test --no-default-features --locked --manifest-path src-tauri/Cargo.toml
+          cargo fmt --manifest-path src-tauri/Cargo.toml --all --check
+          cargo clippy --workspace --no-default-features --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --workspace --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --workspace --features diagnostics,testing --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo test --workspace --no-default-features --locked --manifest-path src-tauri/Cargo.toml
           cargo test --no-default-features --features diagnostics,testing,mimalloc-alloc --locked --manifest-path src-tauri/Cargo.toml --lib
 
       - name: Test platform slicing & macOS Universal targets
         run: |
           npm run slice:all
           cp -R dist dist-packages/source-macos/dist
-          cargo test --no-default-features --manifest-path dist-packages/source-macos/src-tauri/Cargo.toml
-          cargo check --bins --target aarch64-apple-darwin --manifest-path dist-packages/source-macos/src-tauri/Cargo.toml
-          cargo check --bins --target x86_64-apple-darwin --manifest-path dist-packages/source-macos/src-tauri/Cargo.toml
-          cargo check --manifest-path dist-packages/source-macos/src-tauri/Cargo.toml --no-default-features
+          cargo test --workspace --no-default-features --manifest-path dist-packages/source-macos/src-tauri/Cargo.toml
+          cargo check --workspace --bins --target aarch64-apple-darwin --manifest-path dist-packages/source-macos/src-tauri/Cargo.toml
+          cargo check --workspace --bins --target x86_64-apple-darwin --manifest-path dist-packages/source-macos/src-tauri/Cargo.toml
+          cargo check --workspace --manifest-path dist-packages/source-macos/src-tauri/Cargo.toml --no-default-features

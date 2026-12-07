@@ -22,7 +22,7 @@ npm test || {
 
 # 2. Rust core security tests
 echo "🦀 [2/3] 运行 Rust 核心引擎安全与加密测试 (cargo test)..."
-cargo test --no-default-features --manifest-path src-tauri/Cargo.toml -- --quiet || {
+cargo test --workspace --no-default-features --manifest-path src-tauri/Cargo.toml -- --quiet || {
   echo "✖ [BLOCK] Rust 单元测试失败，已拦截提交！"
   exit 1
 }

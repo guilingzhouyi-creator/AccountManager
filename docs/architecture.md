@@ -5,7 +5,7 @@
 `Account Manager` pairs a reactive **Vue 3 + TypeScript** frontend with a modular **Rust** backend compiled into two complementary binaries:
 
 1. **`AccountManager-w` / `AccountManager-m`** (`default = ["desktop", "mimalloc-alloc"]`): Tauri 2.1 WebView desktop shell with native IPC, Win32/macOS window-state persistence, single-instance mutex locking, and zero `diagnostics`/`testing` payload in release builds.
-2. **`Account-Manager-w` / `Account-Manager-m`** (`--no-default-features --features mimalloc-alloc`): Standalone self-extracting bootstrapper (`src-tauri/src/bin/standalone.rs`) embedding compressed release payloads (`GAM_CORE_EXE_PATH`, `GAM_WEBVIEW2_LOADER_PATH`) with fast `--version` response.
+2. **`Account-Manager-w` / `Account-Manager-m`** (`am-launcher` crate in `src-tauri/launcher/src/main.rs`): Minimal standalone self-extracting bootstrapper embedding Zstd-compressed release payloads (`GAM_CORE_EXE_PATH`, `GAM_WEBVIEW2_LOADER_PATH`) decoded via pure-Rust `ruzstd`, with fast `--version` response and automatic post-exit hijack recovery.
 
 ---
 

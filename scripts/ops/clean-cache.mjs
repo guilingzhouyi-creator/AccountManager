@@ -186,20 +186,34 @@ function main() {
         console.log(`[clean:cache] Removed stale root build binary ${rootBin} (${fmtMb(sz)})`);
       }
     }
-    const releaseDir = path.join(ROOT_DIR, 'dist-release', 'windows');
-    if (fs.existsSync(releaseDir)) {
-      for (const fileName of fs.readdirSync(releaseDir)) {
-        if (
-          fileName.startsWith('Google-Account-Manager-') ||
-          fileName.startsWith('GoogleAccountManager-')
-        ) {
-          const legacyFull = path.join(releaseDir, fileName);
-          if (fs.existsSync(legacyFull) && fs.statSync(legacyFull).isFile()) {
-            const sz = fs.statSync(legacyFull).size;
-            fs.rmSync(legacyFull, { force: true });
-            totalReclaimed += sz;
-            console.log(`[clean:cache] Removed legacy Windows release artifact ${fileName} (${fmtMb(sz)})`);
+    for (const relSubdir of ['windows', 'macos']) {
+      const releaseDir = path.join(ROOT_DIR, 'dist-release', relSubdir);
+      if (fs.existsSync(releaseDir)) {
+        for (const fileName of fs.readdirSync(releaseDir)) {
+          if (
+            fileName.startsWith('Google-Account-Manager-') ||
+            fileName.startsWith('GoogleAccountManager-')
+          ) {
+            const legacyFull = path.join(releaseDir, fileName);
+            if (fs.existsSync(legacyFull)) {
+              const sz = dirSizeBytes(legacyFull);
+              fs.rmSync(legacyFull, { recursive: true, force: true });
+              totalReclaimed += sz;
+              console.log(`[clean:cache] Removed legacy ${relSubdir} release artifact ${fileName} (${fmtMb(sz)})`);
+            }
           }
+        }
+      }
+    }
+    const debugTargetDir = path.join(TAURI_DIR, 'target', 'debug');
+    if (fs.existsSync(debugTargetDir)) {
+      for (const fileName of fs.readdirSync(debugTargetDir)) {
+        if (fileName.startsWith('GoogleAccountManager-') || fileName.startsWith('Google-Account-Manager-')) {
+          const legacyFull = path.join(debugTargetDir, fileName);
+          const sz = dirSizeBytes(legacyFull);
+          fs.rmSync(legacyFull, { recursive: true, force: true });
+          totalReclaimed += sz;
+          console.log(`[clean:cache] Removed legacy debug build artifact ${fileName} (${fmtMb(sz)})`);
         }
       }
     }

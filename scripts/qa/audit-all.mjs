@@ -13,6 +13,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -53,52 +54,89 @@ async function main() {
     summary.push({ name, status: success ? 'PASS' : 'FAIL', durationMs });
   }
 
-  // 1. 前端与算法单元测试
-  console.log('\n▶ [1/5] 前端与算法单元测试 (npm test)...');
+  // 1. 前端与算法单元测试 + Oxlint 静态检查
+  console.log('\n▶ [1/8] 前端与算法单元测试 (npm test)...');
   const t1 = Date.now();
   const ok1 = execute('npm', ['test']);
   recordStep('前端与算法单元测试 (npm test)', ok1, Date.now() - t1);
 
-  // 2. Rust 核心引擎安全与加密测试
+  console.log('\n▶ [2/8] 前端与脚本静态规范检查 (oxlint)...');
+  const tLint = Date.now();
+  const okLint = execute('npx', ['--yes', 'oxlint', 'src', 'scripts', 'tests']);
+  recordStep('静态规范检查 (oxlint)', okLint, Date.now() - tLint);
+
+  // 2. Rust 格式、Clippy 与工作区核心引擎测试
+  let okFmt = true;
+  let okClippy = true;
   let ok2 = true;
   if (!skipRust) {
-    console.log('\n▶ [2/5] Rust 核心测试 (cargo test)...');
+    console.log('\n▶ [3/8] Rust 格式检查 (cargo fmt --check)...');
+    const tFmt = Date.now();
+    okFmt = execute('cargo', ['fmt', '--manifest-path', 'src-tauri/Cargo.toml', '--all', '--check']);
+    recordStep('Rust 格式检查 (cargo fmt --check)', okFmt, Date.now() - tFmt);
+
+    console.log('\n▶ [4/8] Rust 工作区 Clippy 检查 (-D warnings)...');
+    const tClippy = Date.now();
+    okClippy = execute('cargo', [
+      'clippy',
+      '--workspace',
+      '--no-default-features',
+      '--manifest-path',
+      'src-tauri/Cargo.toml',
+      '--all-targets',
+      '--',
+      '-D',
+      'warnings',
+    ]);
+    recordStep('Rust 工作区 Clippy (core + launcher)', okClippy, Date.now() - tClippy);
+
+    console.log('\n▶ [5/8] Rust 工作区单元测试 (cargo test --workspace)...');
     const t2 = Date.now();
     ok2 = execute('cargo', [
       'test',
+      '--workspace',
       '--no-default-features',
       '--manifest-path',
       'src-tauri/Cargo.toml',
       '--',
       '--quiet',
     ]);
-    recordStep('Rust 核心测试 (cargo test)', ok2, Date.now() - t2);
+    recordStep('Rust 工作区测试 (cargo test)', ok2, Date.now() - t2);
   } else {
+    recordStep('Rust 格式检查 [跳过]', true, 0);
+    recordStep('Rust Clippy [跳过]', true, 0);
     recordStep('Rust 核心测试 (cargo test) [跳过]', true, 0);
   }
 
-  // 3. 前端 Vite 生产构建编译验证
-  console.log('\n▶ [3/5] 前端生产资源构建编译 (vue-tsc && vite build)...');
+  // 3. 前端 Vite 生产构建 + CDP 压缩验证
+  console.log('\n▶ [6/8] 前端生产资源与 CDP 压缩编译 (npm run build)...');
   const t3 = Date.now();
   const ok3 = execute('npm', ['run', 'build']);
-  recordStep('前端资源构建编译 (vue-tsc && vite build)', ok3, Date.now() - t3);
+  recordStep('前端与 CDP 构建编译 (npm run build)', ok3, Date.now() - t3);
 
   // 4. 版本追踪与产物碰撞检测
-  console.log('\n▶ [4/6] 版本号追踪与发布台账核验 (version-tracker)...');
+  console.log('\n▶ [7/8] 版本号追踪与发布台账核验 (version-tracker)...');
   const t4 = Date.now();
   const ok4 = execute('node', ['scripts/build/version-tracker.mjs', 'check']);
   recordStep('版本号追踪与发布台账核验', ok4, Date.now() - t4);
 
   // 5. 文档契约与双语门面核验
-  console.log('\n▶ [5/6] 双语文档与仓库门面契约核验 (docs:verify)...');
+  console.log('\n▶ [8/8] 双语文档与仓库门面契约核验 (docs:verify)...');
   const t5 = Date.now();
   const ok5 = execute('node', ['scripts/qa/docs-verify.mjs']);
   recordStep('双语文档与门面契约核验 (docs:verify)', ok5, Date.now() - t5);
 
+  if (fs.existsSync(path.join(ROOT_DIR, 'dist-release', 'windows', 'AccountManager-w.exe'))) {
+    console.log('\n▶ [附加门禁] 校验 Windows 发行产物纯度 (verify:prod)...');
+    const tProd = Date.now();
+    const okProd = execute('node', ['scripts/qa/verify-prod.mjs']);
+    recordStep('发行产物符号剥离与纯度门禁 (verify:prod)', okProd, Date.now() - tProd);
+  }
+
   // 6. 平台切片编译校验
   let ok6 = true;
   if (!fast) {
-    console.log('\n▶ [6/6] 平台切片隔离构建核验 (slice-platform)...');
+    console.log('\n▶ [附加核验] 平台切片隔离构建核验 (slice-platform)...');
     const t6 = Date.now();
     ok6 = execute('node', ['scripts/build/slice-platform.mjs', '--all']);
     recordStep('平台切片隔离构建核验', ok6, Date.now() - t6);

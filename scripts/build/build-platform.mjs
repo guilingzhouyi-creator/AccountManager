@@ -100,14 +100,41 @@ function resolveWindowsReleaseDirs(tauriDir) {
   return dirs;
 }
 
-function buildMacUniversalBinary(tauriDir, releaseDist, binName, noDefaultFeatures = true) {
+function resolveTargetReleaseDir(tauriDir, targetTriple = '') {
+  try {
+    const metaProc = spawnSync(
+      CARGO_CMD,
+      ['metadata', '--no-deps', '--format-version=1', '--manifest-path', path.join(tauriDir, 'Cargo.toml')],
+      { encoding: UTF8_ENCODING, cwd: tauriDir },
+    );
+    if (metaProc.status === 0 && metaProc.stdout) {
+      const meta = JSON.parse(metaProc.stdout);
+      const buildRoot = meta.build_directory || meta.target_directory;
+      if (buildRoot) {
+        return targetTriple
+          ? path.join(buildRoot, targetTriple, RELEASE_PROFILE_NAME)
+          : path.join(buildRoot, RELEASE_PROFILE_NAME);
+      }
+    }
+  } catch {
+    // Fallback to default target dir below
+  }
+  return targetTriple
+    ? path.join(tauriDir, TARGET_DIR_NAME, targetTriple, RELEASE_PROFILE_NAME)
+    : path.join(tauriDir, TARGET_DIR_NAME, RELEASE_PROFILE_NAME);
+}
+
+function buildMacUniversalBinary(tauriDir, releaseDist, binName, isLauncher = false) {
   for (const target of [MAC_ARM64_TARGET, MAC_X64_TARGET]) {
-    const args = ['build', RELEASE_FLAG, BIN_FLAG, binName, TARGET_FLAG, target];
-    if (noDefaultFeatures) args.push(NO_DEFAULT_FEATURES_FLAG);
+    const args = ['build', RELEASE_FLAG];
+    if (isLauncher) {
+      args.push('-p', 'am-launcher');
+    }
+    args.push(BIN_FLAG, binName, TARGET_FLAG, target);
     safeRun(CARGO_CMD, args, { cwd: tauriDir });
   }
-  const armBin = path.join(tauriDir, TARGET_DIR_NAME, MAC_ARM64_TARGET, RELEASE_PROFILE_NAME, binName);
-  const x64Bin = path.join(tauriDir, TARGET_DIR_NAME, MAC_X64_TARGET, RELEASE_PROFILE_NAME, binName);
+  const armBin = path.join(resolveTargetReleaseDir(tauriDir, MAC_ARM64_TARGET), binName);
+  const x64Bin = path.join(resolveTargetReleaseDir(tauriDir, MAC_X64_TARGET), binName);
   const universalBin = path.join(releaseDist, binName);
   safeRun('lipo', ['-create', armBin, x64Bin, '-output', universalBin]);
   return universalBin;
@@ -243,7 +270,7 @@ function buildWindows() {
 
   // 4. 编译免安装独立启动器 Account-Manager-w.exe
   console.log(`\n⚙️ [4/6] 编译免安装独立启动器 Account-Manager-w.exe...`);
-  safeRun(CARGO_CMD, ['build', RELEASE_FLAG, BIN_FLAG, 'Account-Manager-w', NO_DEFAULT_FEATURES_FLAG, '--features', 'mimalloc-alloc'], { cwd: tauriDir });
+  safeRun(CARGO_CMD, ['build', RELEASE_FLAG, '-p', 'am-launcher', BIN_FLAG, 'Account-Manager-w'], { cwd: tauriDir });
 
   // 5. 归档二进制产物并生成辅助脚本
   console.log(`\n🚚 [5/6] 归档封装产物至 dist-release/windows/...`);
@@ -302,7 +329,6 @@ function buildWindows() {
   const zipFileName = `Account-Manager-v${version}-windows-x64.zip`;
   const zipDestPath = path.join(releaseDist, zipFileName);
   const portableFiles = [
-    'Account-Manager-w.exe',
     'AccountManager-w.exe',
     'WebView2Loader.dll',
     '快捷方式创建助手.bat',
@@ -364,7 +390,7 @@ function buildMacOSNative() {
   safeRun(process.execPath, [path.join(__dirname, 'slice-platform.mjs'), '--platform=macos']);
   fs.cpSync(path.join(ROOT_DIR, 'dist'), path.join(macSliceDir, 'dist'), { recursive: true });
 
-  // 2-3. 双架构编译 (核心桌面应用启用默认 desktop/Tauri 特性；独立启动器使用无桌面轻量特性)
+  // 2-3. 双架构编译 (核心桌面应用与轻量独立启动器分别编译合并 Universal 2)
   console.log(`\n⚙️ [2-3/4] 编译 Apple Silicon + Intel 二进制并合并 Universal 2...`);
   const standaloneUniv = buildMacUniversalBinary(macTauriDir, releaseDist, 'Account-Manager-m', true);
   const coreUniv = buildMacUniversalBinary(macTauriDir, releaseDist, 'AccountManager-m', false);
@@ -381,9 +407,12 @@ function buildMacOSNative() {
   fs.copyFileSync(coreUniv, path.join(appMacOS, 'AccountManager-m'));
   safeRun('chmod', ['+x', path.join(appMacOS, 'AccountManager-m')]);
 
-  const iconSrc = path.join(macTauriDir, 'icons', 'icon.ico');
-  if (fs.existsSync(iconSrc)) {
-    fs.copyFileSync(iconSrc, path.join(appResources, 'icon.ico'));
+  const icnsSrc = path.join(macTauriDir, 'icons', 'icon.icns');
+  const icoSrc = path.join(macTauriDir, 'icons', 'icon.ico');
+  if (fs.existsSync(icnsSrc)) {
+    fs.copyFileSync(icnsSrc, path.join(appResources, 'icon.icns'));
+  } else if (fs.existsSync(icoSrc)) {
+    fs.copyFileSync(icoSrc, path.join(appResources, 'icon.ico'));
   }
 
   const plist = `<?xml version="1.0" encoding="UTF-8"?>

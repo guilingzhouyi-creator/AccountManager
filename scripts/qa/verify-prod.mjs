@@ -125,7 +125,33 @@ function checkFrontendDist(errors) {
   }
 }
 
-export function verifyProductionArtifacts({ targetDir = path.join(ROOT_DIR, 'dist-release', 'windows') } = {}) {
+/**
+ * Inspect Mach-O or Universal Fat binary buffer for valid magic and stripped __DWARF debug segment.
+ * @param {Buffer} buf
+ * @param {string} label
+ * @returns {{ ok: boolean, bytes: number, errors: string[] }}
+ */
+export function inspectMachOBuffer(buf, label = 'binary') {
+  const errors = [];
+  if (buf.length < 16) {
+    return { ok: false, bytes: buf.length, errors: [`Truncated Mach-O file: ${label}`] };
+  }
+  const beMagic = buf.readUInt32BE(0);
+  const leMagic = buf.readUInt32LE(0);
+  const validMagics = new Set([0xcafebabe, 0xcafebabf, 0xfeedfacf, 0xcffaedfe]);
+  if (!validMagics.has(beMagic) && !validMagics.has(leMagic)) {
+    errors.push(`Invalid Mach-O/Universal header magic in ${label}: 0x${beMagic.toString(16)}`);
+  }
+  if (buf.includes(Buffer.from('__DWARF', 'ascii'))) {
+    errors.push(`Unstripped __DWARF debug segment leaked into ${label}`);
+  }
+  return { ok: errors.length === 0, bytes: buf.length, errors };
+}
+
+export function verifyProductionArtifacts({
+  platform = 'windows',
+  targetDir = path.join(ROOT_DIR, 'dist-release', platform === 'macos' ? 'macos' : 'windows'),
+} = {}) {
   const errors = [];
   checkFrontendDist(errors);
 
@@ -136,13 +162,18 @@ export function verifyProductionArtifacts({ targetDir = path.join(ROOT_DIR, 'dis
 
   const allFiles = collectFilesRecursive(targetDir);
   for (const f of allFiles) {
-    if (f.toLowerCase().endsWith('.pdb')) {
-      errors.push(`Forbidden PDB file in release dir: ${path.relative(ROOT_DIR, f)}`);
+    const low = f.toLowerCase();
+    if (low.endsWith('.pdb') || low.endsWith('.dsym')) {
+      errors.push(`Forbidden debug symbol file in release dir: ${path.relative(ROOT_DIR, f)}`);
     }
   }
 
   const checkedBinaries = [];
-  const requiredBins = ['AccountManager-w.exe', 'Account-Manager-w.exe'];
+  const requiredBins =
+    platform === 'macos'
+      ? ['AccountManager-m', 'Account-Manager-m']
+      : ['AccountManager-w.exe', 'Account-Manager-w.exe'];
+
   for (const binName of requiredBins) {
     const binPath = path.join(targetDir, binName);
     if (!fs.existsSync(binPath)) {
@@ -150,8 +181,11 @@ export function verifyProductionArtifacts({ targetDir = path.join(ROOT_DIR, 'dis
       continue;
     }
     const buf = fs.readFileSync(binPath);
-    const peAudit = inspectPe32PlusBuffer(buf, binName);
-    if (!peAudit.ok) errors.push(...peAudit.errors);
+    const audit =
+      platform === 'macos'
+        ? inspectMachOBuffer(buf, binName)
+        : inspectPe32PlusBuffer(buf, binName);
+    if (!audit.ok) errors.push(...audit.errors);
 
     const asciiText = buf.toString('latin1').toLowerCase();
     for (const marker of ['get_agent_diagnostics', 'export_diagnostic_report', 'gam-agent-diagnostics']) {
@@ -159,7 +193,11 @@ export function verifyProductionArtifacts({ targetDir = path.join(ROOT_DIR, 'dis
         errors.push(`Non-production feature marker "${marker}" leaked into ${binName}`);
       }
     }
-    checkedBinaries.push({ file: binName, bytes: buf.length, peOk: peAudit.ok });
+    checkedBinaries.push({
+      file: binName,
+      bytes: buf.length,
+      summary: platform === 'macos' ? 'Mach-O __DWARF stripped' : 'PE32+ COFF=0, DebugDir stripped',
+    });
   }
 
   return { ok: errors.length === 0, errors, checkedBinaries };
@@ -167,9 +205,13 @@ export function verifyProductionArtifacts({ targetDir = path.join(ROOT_DIR, 'dis
 
 function main() {
   const args = process.argv.slice(2);
+  const platArg = args.find((a) => a.startsWith('--platform='));
+  const platform = platArg ? platArg.slice('--platform='.length).toLowerCase() : 'windows';
   const dirArg = args.find((a) => a.startsWith('--dir='));
-  const targetDir = dirArg ? path.resolve(ROOT_DIR, dirArg.slice(6)) : path.join(ROOT_DIR, 'dist-release', 'windows');
-  const report = verifyProductionArtifacts({ targetDir });
+  const targetDir = dirArg
+    ? path.resolve(ROOT_DIR, dirArg.slice(6))
+    : path.join(ROOT_DIR, 'dist-release', platform === 'macos' ? 'macos' : 'windows');
+  const report = verifyProductionArtifacts({ platform, targetDir });
 
   if (!report.ok) {
     console.error('✖ [verify:prod] FAILED:');
@@ -180,7 +222,7 @@ function main() {
   }
 
   for (const b of report.checkedBinaries) {
-    console.log(`✔ [verify:prod] ${b.file}: ${(b.bytes / (1024 * 1024)).toFixed(2)} MiB (PE32+ COFF=0, DebugDir stripped)`);
+    console.log(`✔ [verify:prod] ${b.file}: ${(b.bytes / (1024 * 1024)).toFixed(2)} MiB (${b.summary})`);
   }
   console.log('✔ [verify:prod] All production bundles & dist/ assets passed strict purity gates.');
 }

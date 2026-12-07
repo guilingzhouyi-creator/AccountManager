@@ -56,8 +56,9 @@ jobs:
           $pkgVer = (Get-Content -Raw package.json | ConvertFrom-Json).version
           $tauriVer = (Get-Content -Raw src-tauri/tauri.conf.json | ConvertFrom-Json).version
           $cargoVer = (Select-String -Path src-tauri/Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
-          if ($pkgVer -ne $tauriVer -or $pkgVer -ne $cargoVer) {
-            throw "Manifest version mismatch: package.json=$pkgVer, tauri.conf.json=$tauriVer, Cargo.toml=$cargoVer"
+          $launcherVer = (Select-String -Path src-tauri/launcher/Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          if ($pkgVer -ne $tauriVer -or $pkgVer -ne $cargoVer -or $pkgVer -ne $launcherVer) {
+            throw "Manifest version mismatch: package.json=$pkgVer, tauri.conf.json=$tauriVer, Cargo.toml=$cargoVer, launcher=$launcherVer"
           }
 
           $isTagPush = $env:GITHUB_REF.StartsWith('refs/tags/')
@@ -94,16 +95,21 @@ jobs:
           }
 
       - name: Setup Node.js (v22 for native TypeScript strip-types)
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@249970729cb0ef3589644e2896644e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
-          package-manager-cache: false
+          cache: 'npm'
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           components: rustfmt, clippy
           targets: x86_64-pc-windows-msvc
+
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
 
       - name: Install dependencies
         run: npm ci --ignore-scripts
@@ -114,12 +120,12 @@ jobs:
           npx --yes oxlint src scripts tests
           npm test
           npm run build
-          cargo fmt --manifest-path src-tauri/Cargo.toml --check
-          cargo clippy --no-default-features --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-          cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-          cargo test --no-default-features --locked --manifest-path src-tauri/Cargo.toml
+          cargo fmt --manifest-path src-tauri/Cargo.toml --all --check
+          cargo clippy --workspace --no-default-features --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --workspace --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo test --workspace --no-default-features --locked --manifest-path src-tauri/Cargo.toml
           npm run slice:all
-          cargo check --no-default-features --manifest-path dist-packages/source-windows/src-tauri/Cargo.toml
+          cargo check --workspace --no-default-features --manifest-path dist-packages/source-windows/src-tauri/Cargo.toml
 
   build-windows:
     name: Build, Verify & SBOM Windows (x64)
@@ -133,15 +139,20 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js (v22)
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@249970729cb0ef3589644e2896644e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
-          package-manager-cache: false
+          cache: 'npm'
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: x86_64-pc-windows-msvc
+
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
 
       - name: Install dependencies
         run: npm ci --ignore-scripts
@@ -188,15 +199,20 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js (v22)
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@249970729cb0ef3589644e2896644e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
-          package-manager-cache: false
+          cache: 'npm'
 
       - name: Install Rust stable toolchain (Universal targets)
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
+
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
 
       - name: Install dependencies
         run: npm ci --ignore-scripts
@@ -209,6 +225,7 @@ jobs:
             test -f "$req" || { echo "Missing expected macOS release artifact: $req" >&2; exit 1; }
           done
           node scripts/build/generate-sbom.mjs --platform=macos --target=aarch64-apple-darwin
+          npm run verify:prod -- --platform=macos --dir=dist-release/macos
 
       - name: Upload macOS release artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -247,10 +264,9 @@ jobs:
           path: downloaded/macos
 
       - name: Setup Node.js (v22)
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@249970729cb0ef3589644e2896644e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
-          package-manager-cache: false
 
       - name: Consolidate distribution assets, unified checksums & release notes
         id: consolidate

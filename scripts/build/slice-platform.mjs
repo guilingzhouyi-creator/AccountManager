@@ -50,6 +50,10 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = 0
 
+[profile.dev.build-override]
+debug = 0
+strip = "symbols"
+
 [profile.dev.package.argon2]
 opt-level = 2
 
@@ -62,12 +66,19 @@ opt-level = 2
 [profile.dev.package.flate2]
 opt-level = 2
 
+[profile.dev.package.zlib-rs]
+opt-level = 2
+
 [profile.test]
 incremental = false
 debug = "line-tables-only"
 
 [profile.test.package."*"]
 debug = 0
+
+[profile.test.build-override]
+debug = 0
+strip = "symbols"
 
 [profile.test.package.argon2]
 opt-level = 2
@@ -81,6 +92,9 @@ opt-level = 2
 [profile.test.package.flate2]
 opt-level = 2
 
+[profile.test.package.zlib-rs]
+opt-level = 2
+
 [profile.release]
 incremental = false
 opt-level = "z"
@@ -91,6 +105,14 @@ debug-assertions = false
 overflow-checks = false
 strip = "symbols"
 panic = "abort"
+
+[profile.release.build-override]
+debug = 0
+strip = "symbols"
+
+[profile.release-dev]
+inherits = "release"
+lto = "thin"
 `;
 
 function getAppVersion() {
@@ -172,16 +194,16 @@ function sliceForWindows(outDir) {
       "build": "vue-tsc && vite build",
       "preview": "vite preview",
       "test": "node --experimental-strip-types --test tests/*.test.ts",
-      "build:binary": "npm run build && cd src-tauri && cargo build --release --bin AccountManager-w && cargo build --release --bin Account-Manager-w --no-default-features",
+      "build:binary": "npm run build && cd src-tauri && cargo build --release --bin AccountManager-w && cargo build --release -p am-launcher --bin Account-Manager-w",
       "pack": "npm run build:binary && powershell -Command \"New-Item -ItemType Directory -Force ../../dist-release/windows; Copy-Item src-tauri/target/release/Account-Manager-w.exe ../../dist-release/windows/ -Force; Copy-Item src-tauri/target/release/AccountManager-w.exe ../../dist-release/windows/ -Force; if (Test-Path src-tauri/target/release/WebView2Loader.dll) { Copy-Item src-tauri/target/release/WebView2Loader.dll ../../dist-release/windows/ -Force }\"",
       "tauri": "tauri"
     },
     dependencies: {
-      "@tauri-apps/api": "^2.1.0",
+      "@tauri-apps/api": "^2.13.0",
       "vue": "^3.5.13"
     },
     devDependencies: {
-      "@tauri-apps/cli": "^2.12.4",
+      "@tauri-apps/cli": "^2.13.0",
       "@vitejs/plugin-vue": "^5.2.1",
       "typescript": "^5.7.2",
       "vite": "^6.0.1",
@@ -191,7 +213,12 @@ function sliceForWindows(outDir) {
   fs.writeFileSync(path.join(outDir, 'package.json'), JSON.stringify(winPkgJson, null, 2), 'utf-8');
 
   // 4. 生成专属 Windows Cargo.toml
-  const winCargoToml = `[package]
+  const winCargoToml = `[workspace]
+members = [".", "launcher"]
+default-members = ["."]
+resolver = "2"
+
+[package]
 name = "account-manager-windows"
 version = "${appVersion}"
 edition = "2021"
@@ -206,11 +233,6 @@ bench = false
 [[bin]]
 name = "AccountManager-w"
 path = "src/main.rs"
-bench = false
-
-[[bin]]
-name = "Account-Manager-w"
-path = "src/bin/standalone.rs"
 bench = false
 
 [lints.rust]
@@ -228,8 +250,8 @@ sha2 = "0.10"
 data-encoding = "2.6"
 zeroize = { version = "1.8", features = ["derive"] }
 uuid = { version = "1.10", features = ["v4", "serde"] }
-thiserror = "1.0"
-flate2 = "1.0"
+thiserror = "2.0"
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 mimalloc = { version = "0.1", default-features = false, optional = true }
 
 [target.'cfg(windows)'.dependencies]
@@ -245,7 +267,6 @@ testing = []
 [build-dependencies]
 tauri-build = { version = "2.0", features = [], optional = true }
 tauri-winres = "0.3"
-flate2 = "1.0"
 ${SHARED_CARGO_PROFILES}`;
   fs.writeFileSync(path.join(tauriDest, 'Cargo.toml'), winCargoToml, 'utf-8');
 
@@ -372,16 +393,16 @@ function sliceForMacOS(outDir) {
       "build": "vue-tsc && vite build",
       "preview": "vite preview",
       "test": "node --experimental-strip-types --test tests/*.test.ts",
-      "build:binary": "npm run build && cd src-tauri && cargo build --release --bin AccountManager-m && cargo build --release --bin Account-Manager-m --no-default-features",
+      "build:binary": "npm run build && cd src-tauri && cargo build --release --bin AccountManager-m && cargo build --release -p am-launcher --bin Account-Manager-m",
       "pack": "npm run build:binary && mkdir -p ../../dist-release/macos && cp src-tauri/target/release/Account-Manager-m ../../dist-release/macos/ && cp src-tauri/target/release/AccountManager-m ../../dist-release/macos/",
       "tauri": "tauri"
     },
     dependencies: {
-      "@tauri-apps/api": "^2.1.0",
+      "@tauri-apps/api": "^2.13.0",
       "vue": "^3.5.13"
     },
     devDependencies: {
-      "@tauri-apps/cli": "^2.12.4",
+      "@tauri-apps/cli": "^2.13.0",
       "@vitejs/plugin-vue": "^5.2.1",
       "typescript": "^5.7.2",
       "vite": "^6.0.1",
@@ -390,8 +411,21 @@ function sliceForMacOS(outDir) {
   };
   fs.writeFileSync(path.join(outDir, 'package.json'), JSON.stringify(macPkgJson, null, 2), 'utf-8');
 
-  // 4. 生成专属 macOS Cargo.toml (彻底移除 winreg 和 tauri-winres)
-  const macCargoToml = `[package]
+  // 4. 生成专属 macOS Cargo.toml (彻底移除 winreg 和 tauri-winres，并将 launcher 名称切换为 -m)
+  const macLauncherCargo = path.join(tauriDest, 'launcher', 'Cargo.toml');
+  if (fs.existsSync(macLauncherCargo)) {
+    const updatedLauncherCargo = fs
+      .readFileSync(macLauncherCargo, 'utf-8')
+      .replace('name = "Account-Manager-w"', 'name = "Account-Manager-m"');
+    fs.writeFileSync(macLauncherCargo, updatedLauncherCargo, 'utf-8');
+  }
+
+  const macCargoToml = `[workspace]
+members = [".", "launcher"]
+default-members = ["."]
+resolver = "2"
+
+[package]
 name = "account-manager-macos"
 version = "${appVersion}"
 edition = "2021"
@@ -406,11 +440,6 @@ bench = false
 [[bin]]
 name = "AccountManager-m"
 path = "src/main.rs"
-bench = false
-
-[[bin]]
-name = "Account-Manager-m"
-path = "src/bin/standalone.rs"
 bench = false
 
 [lints.rust]
@@ -428,8 +457,8 @@ sha2 = "0.10"
 data-encoding = "2.6"
 zeroize = { version = "1.8", features = ["derive"] }
 uuid = { version = "1.10", features = ["v4", "serde"] }
-thiserror = "1.0"
-flate2 = "1.0"
+thiserror = "2.0"
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 mimalloc = { version = "0.1", default-features = false, optional = true }
 
 [features]
@@ -441,62 +470,12 @@ testing = []
 
 [build-dependencies]
 tauri-build = { version = "2.0", features = [], optional = true }
-flate2 = "1.0"
 ${SHARED_CARGO_PROFILES}`;
   fs.writeFileSync(path.join(tauriDest, 'Cargo.toml'), macCargoToml, 'utf-8');
 
-  // 5. 生成纯净 macOS build.rs (无 winres 编译调用)
-  const macBuildRs = `use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
-
-fn get_utc_timestamp() -> String {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-
-    let days = secs / 86400;
-    let rem_secs = secs % 86400;
-    let hours = rem_secs / 3600;
-    let mins = (rem_secs % 3600) / 60;
-    let s = rem_secs % 60;
-
-    let mut year = 1970;
-    let mut d = days;
-    loop {
-        let is_leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
-        let days_in_year = if is_leap { 366 } else { 365 };
-        if d >= days_in_year {
-            d -= days_in_year;
-            year += 1;
-        } else {
-            break;
-        }
-    }
-
-    let is_leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
-    let days_in_months = [
-        31,
-        if is_leap { 29 } else { 28 },
-        31, 30, 31, 30, 31, 31, 30, 31, 30, 31,
-    ];
-
-    let mut month = 1;
-    for &dim in &days_in_months {
-        if d >= dim {
-            d -= dim;
-            month += 1;
-        } else {
-            break;
-        }
-    }
-    let day = d + 1;
-
-    format!(
-        "{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC",
-        year, month, day, hours, mins, s
-    )
-}
+  // 5. 生成纯净 macOS build.rs (无 winres 编译调用，保留 CDP 资产路径注入与确定性构建时间)
+  const macBuildRs = `use std::path::{Path, PathBuf};
+use std::process::Command;
 
 fn get_git_hash() -> String {
     Command::new("git")
@@ -512,14 +491,52 @@ fn get_git_hash() -> String {
                 None
             }
         })
+        .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "ada7b40".to_string())
 }
 
+fn get_deterministic_build_time() -> String {
+    if let Ok(epoch) = std::env::var("SOURCE_DATE_EPOCH") {
+        let trimmed = epoch.trim();
+        if !trimmed.is_empty() {
+            return format!("epoch:{trimmed}");
+        }
+    }
+    if let Ok(output) = Command::new("git")
+        .args(["log", "-1", "--format=%cI"])
+        .output()
+    {
+        if output.status.success() {
+            if let Ok(ts) = String::from_utf8(output.stdout) {
+                let trimmed = ts.trim();
+                if !trimmed.is_empty() {
+                    return trimmed.to_string();
+                }
+            }
+        }
+    }
+    "reproducible".to_string()
+}
+
+fn resolve_cdp_asset(manifest_dir: &Path, file_name: &str) -> PathBuf {
+    let min_path = manifest_dir.join("gen").join("cdp").join(file_name);
+    if min_path.is_file() {
+        return min_path;
+    }
+    manifest_dir
+        .parent()
+        .map(|root| root.join("src").join("assets").join("cdp").join(file_name))
+        .unwrap_or(min_path)
+}
+
 fn main() {
+    let manifest_dir = PathBuf::from(
+        std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| ".".to_string()),
+    );
     let git_hash = get_git_hash();
     let profile = std::env::var("PROFILE").unwrap_or_else(|_| "debug".to_string());
     let build_time = if profile == "release" {
-        get_utc_timestamp()
+        get_deterministic_build_time()
     } else {
         "dev-cached".to_string()
     };
@@ -528,7 +545,18 @@ fn main() {
     println!("cargo:rustc-env=GAM_BUILD_GIT_HASH={}", git_hash);
     println!("cargo:rustc-env=GAM_BUILD_TIME={}", build_time);
     println!("cargo:rustc-env=GAM_TARGET_TRIPLE={}", target);
-    println!("cargo:rerun-if-changed=.git/HEAD");
+
+    let inject_path = resolve_cdp_asset(&manifest_dir, "inject.js");
+    let autologin_path = resolve_cdp_asset(&manifest_dir, "autologin.js");
+    println!("cargo:rustc-env=AM_CDP_INJECT_PATH={}", inject_path.display());
+    println!("cargo:rustc-env=AM_CDP_AUTOLOGIN_PATH={}", autologin_path.display());
+    if inject_path.exists() {
+        println!("cargo:rerun-if-changed={}", inject_path.display());
+    }
+    if autologin_path.exists() {
+        println!("cargo:rerun-if-changed={}", autologin_path.display());
+    }
+
     if profile == "release" && target.contains("apple") {
         println!("cargo:rustc-link-arg=-Wl,-dead_strip");
     }
@@ -570,8 +598,9 @@ fn main() {
       "active": true,
       "targets": ["app", "dmg"],
       "icon": [
-        "icons/icon.ico",
-        "icons/icon.png"
+        "icons/icon.icns",
+        "icons/icon.png",
+        "icons/icon.ico"
       ],
       "macOS": {
         "minimumSystemVersion": "10.15"

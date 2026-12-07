@@ -309,12 +309,14 @@ export function setVersion(newVer) {
     }
   }
 
-  // 3. Update src-tauri/Cargo.toml
-  const cargoPath = path.join(ROOT_DIR, 'src-tauri', 'Cargo.toml');
-  if (fs.existsSync(cargoPath)) {
-    let cargoContent = fs.readFileSync(cargoPath, UTF8_ENCODING);
-    cargoContent = cargoContent.replace(/version\s*=\s*"[^"]+"/, `version = "${cleanVer}"`);
-    fs.writeFileSync(cargoPath, cargoContent, UTF8_ENCODING);
+  // 3. Update src-tauri/Cargo.toml & src-tauri/launcher/Cargo.toml
+  for (const relCargo of ['src-tauri/Cargo.toml', 'src-tauri/launcher/Cargo.toml']) {
+    const cargoPath = path.join(ROOT_DIR, relCargo);
+    if (fs.existsSync(cargoPath)) {
+      let cargoContent = fs.readFileSync(cargoPath, UTF8_ENCODING);
+      cargoContent = cargoContent.replace(/version\s*=\s*"[^"]+"/, `version = "${cleanVer}"`);
+      fs.writeFileSync(cargoPath, cargoContent, UTF8_ENCODING);
+    }
   }
 
   // 4. Update src-tauri/tauri.conf.json
