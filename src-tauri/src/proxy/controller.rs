@@ -319,8 +319,8 @@ pub fn find_unix_socket_controllers(db: Option<&ProxyDatabase>) -> Vec<String> {
 
     for client in &effective_db.clients {
         for s in &client.unix_sockets {
-            let expanded = if s.starts_with("~/") {
-                format!("{home}{path}", path = &s[1..])
+            let expanded = if let Some(rest) = s.strip_prefix("~/") {
+                format!("{home}/{rest}")
             } else {
                 s.clone()
             };

@@ -68,7 +68,8 @@ jobs:
       - name: Test platform slicing & macOS Universal targets
         run: |
           npm run slice:all
+          cp -R dist dist-packages/source-macos/dist
           cargo test --no-default-features --manifest-path dist-packages/source-macos/src-tauri/Cargo.toml
-          cargo check --bins --target aarch64-apple-darwin --manifest-path src-tauri/Cargo.toml --no-default-features
-          cargo check --bins --target x86_64-apple-darwin --manifest-path src-tauri/Cargo.toml --no-default-features
+          cargo check --bins --target aarch64-apple-darwin --manifest-path dist-packages/source-macos/src-tauri/Cargo.toml
+          cargo check --bins --target x86_64-apple-darwin --manifest-path dist-packages/source-macos/src-tauri/Cargo.toml
           cargo check --manifest-path dist-packages/source-macos/src-tauri/Cargo.toml --no-default-features

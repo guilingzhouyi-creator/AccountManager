@@ -100,13 +100,11 @@ function resolveWindowsReleaseDirs(tauriDir) {
   return dirs;
 }
 
-function buildMacUniversalBinary(tauriDir, releaseDist, binName) {
+function buildMacUniversalBinary(tauriDir, releaseDist, binName, noDefaultFeatures = true) {
   for (const target of [MAC_ARM64_TARGET, MAC_X64_TARGET]) {
-    safeRun(
-      CARGO_CMD,
-      ['build', RELEASE_FLAG, BIN_FLAG, binName, TARGET_FLAG, target, NO_DEFAULT_FEATURES_FLAG],
-      { cwd: tauriDir },
-    );
+    const args = ['build', RELEASE_FLAG, BIN_FLAG, binName, TARGET_FLAG, target];
+    if (noDefaultFeatures) args.push(NO_DEFAULT_FEATURES_FLAG);
+    safeRun(CARGO_CMD, args, { cwd: tauriDir });
   }
   const armBin = path.join(tauriDir, TARGET_DIR_NAME, MAC_ARM64_TARGET, RELEASE_PROFILE_NAME, binName);
   const x64Bin = path.join(tauriDir, TARGET_DIR_NAME, MAC_X64_TARGET, RELEASE_PROFILE_NAME, binName);
@@ -355,18 +353,21 @@ function buildMacOSNative() {
   console.log(`🍏 [macOS] 本地原生环境全自动双架构编译与打包 (v${version}m)...`);
   console.log(`========================================`);
 
-  const tauriDir = path.join(ROOT_DIR, 'src-tauri');
+  const macSliceDir = path.join(ROOT_DIR, 'dist-packages', 'source-macos');
+  const macTauriDir = path.join(macSliceDir, 'src-tauri');
   const releaseDist = path.join(ROOT_DIR, 'dist-release', PLATFORM_MACOS);
   fs.mkdirSync(releaseDist, { recursive: true });
 
-  // 1. 构建前端
-  console.log(`\n🎨 [1/4] 构建 Vite 前端资源 (dist/)...`);
+  // 1. 构建前端并同步 macOS 专属源码切片 (包含正确的 GoogleAccountManager-m / -m 二进制名与 ../dist)
+  console.log(`\n🎨 [1/4] 构建 Vite 前端资源 (dist/) 并切分 macOS 工程...`);
   safeRun('npm', ['run', 'build']);
+  safeRun(process.execPath, [path.join(__dirname, 'slice-platform.mjs'), '--platform=macos']);
+  fs.cpSync(path.join(ROOT_DIR, 'dist'), path.join(macSliceDir, 'dist'), { recursive: true });
 
-  // 2-3. 双架构编译并 lipo 合并 Universal 2 二进制
+  // 2-3. 双架构编译 (核心桌面应用启用默认 desktop/Tauri 特性；独立启动器使用无桌面轻量特性)
   console.log(`\n⚙️ [2-3/4] 编译 Apple Silicon + Intel 二进制并合并 Universal 2...`);
-  const standaloneUniv = buildMacUniversalBinary(tauriDir, releaseDist, 'Google-Account-Manager-m');
-  const coreUniv = buildMacUniversalBinary(tauriDir, releaseDist, 'GoogleAccountManager-m');
+  const standaloneUniv = buildMacUniversalBinary(macTauriDir, releaseDist, 'Google-Account-Manager-m', true);
+  const coreUniv = buildMacUniversalBinary(macTauriDir, releaseDist, 'GoogleAccountManager-m', false);
   safeRun('chmod', ['+x', standaloneUniv, coreUniv]);
 
   // 4. 组装 .app 包与 tar.gz 分发包
@@ -380,7 +381,7 @@ function buildMacOSNative() {
   fs.copyFileSync(coreUniv, path.join(appMacOS, 'GoogleAccountManager-m'));
   safeRun('chmod', ['+x', path.join(appMacOS, 'GoogleAccountManager-m')]);
 
-  const iconSrc = path.join(tauriDir, 'icons', 'icon.ico');
+  const iconSrc = path.join(macTauriDir, 'icons', 'icon.ico');
   if (fs.existsSync(iconSrc)) {
     fs.copyFileSync(iconSrc, path.join(appResources, 'icon.ico'));
   }
@@ -391,6 +392,8 @@ function buildMacOSNative() {
 <dict>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
     <key>CFBundleName</key>
     <string>GoogleAccountManager-m</string>
     <key>CFBundleDisplayName</key>
@@ -411,6 +414,20 @@ function buildMacOSNative() {
     <true/>
     <key>NSSupportsAutomaticGraphicsSwitching</key>
     <true/>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>CFBundleURLName</key>
+            <string>com.local.googleaccountmanager.macos.http</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>http</string>
+                <string>https</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>
 `;

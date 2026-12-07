@@ -246,20 +246,22 @@ pub fn get_system_proxy() -> SystemProxyInfo {
                     {
                         enabled = true;
                     }
-                    if trimmed.starts_with("HTTPSProxy :") {
-                        proxy_host = trimmed["HTTPSProxy :".len()..].trim().to_string();
-                    } else if proxy_host.is_empty() && trimmed.starts_with("HTTPProxy :") {
-                        proxy_host = trimmed["HTTPProxy :".len()..].trim().to_string();
+                    if let Some(rest) = trimmed.strip_prefix("HTTPSProxy :") {
+                        proxy_host = rest.trim().to_string();
+                    } else if proxy_host.is_empty() {
+                        if let Some(rest) = trimmed.strip_prefix("HTTPProxy :") {
+                            proxy_host = rest.trim().to_string();
+                        }
                     }
-                    if trimmed.starts_with("HTTPSPort :") {
-                        proxy_port = trimmed["HTTPSPort :".len()..].trim().to_string();
-                    } else if proxy_port.is_empty() && trimmed.starts_with("HTTPPort :") {
-                        proxy_port = trimmed["HTTPPort :".len()..].trim().to_string();
+                    if let Some(rest) = trimmed.strip_prefix("HTTPSPort :") {
+                        proxy_port = rest.trim().to_string();
+                    } else if proxy_port.is_empty() {
+                        if let Some(rest) = trimmed.strip_prefix("HTTPPort :") {
+                            proxy_port = rest.trim().to_string();
+                        }
                     }
-                    if trimmed.starts_with("ProxyAutoConfigURLString :") {
-                        let pac = trimmed["ProxyAutoConfigURLString :".len()..]
-                            .trim()
-                            .to_string();
+                    if let Some(rest) = trimmed.strip_prefix("ProxyAutoConfigURLString :") {
+                        let pac = rest.trim().to_string();
                         if !pac.is_empty() {
                             pac_url = Some(pac);
                         }

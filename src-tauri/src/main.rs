@@ -188,19 +188,18 @@ fn passthrough_to_real_browser(url: &str) {
         return;
     }
 
+    if let Some((exe, args)) = google_account_manager_core::shim::find_real_browser_command(url) {
+        log_info!("[SHIM] 毫秒级原生直传至系统浏览器: {} {:?}", exe, args);
+        let mut cmd = std::process::Command::new(exe);
+        cmd.args(&args);
+        cmd.env("_GAM_SHIM_PASSTHROUGH", "1");
+        if cmd.spawn().is_ok() {
+            return;
+        }
+    }
+
     #[cfg(target_os = "windows")]
     {
-        if let Some((exe, args)) = google_account_manager_core::shim::find_real_browser_command(url)
-        {
-            log_info!("[SHIM] 毫秒级原生直传至系统浏览器: {} {:?}", exe, args);
-            let mut cmd = std::process::Command::new(exe);
-            cmd.args(&args);
-            cmd.env("_GAM_SHIM_PASSTHROUGH", "1");
-            if let Ok(_child) = cmd.spawn() {
-                return;
-            }
-        }
-
         // 兜底策略：使用系统 explorer.exe 直接激活 URL，避免通过被劫持的 shell 命令递归
         log_info!("[SHIM] 尝试通过 explorer.exe 直接调度 URL: {}", url);
         let _ = std::process::Command::new("explorer.exe")
@@ -210,9 +209,12 @@ fn passthrough_to_real_browser(url: &str) {
     }
     #[cfg(target_os = "macos")]
     {
-        log_info!("[SHIM] macOS 原生 open 命令调度常规 URL: {}", url);
-        let _ = std::process::Command::new("open")
-            .arg(url)
+        log_info!(
+            "[SHIM] 兜底通过 Safari 调度常规 URL (避免自身递归): {}",
+            url
+        );
+        let _ = std::process::Command::new("/usr/bin/open")
+            .args(["-b", "com.apple.Safari", url])
             .env("_GAM_SHIM_PASSTHROUGH", "1")
             .spawn();
     }
@@ -223,6 +225,59 @@ fn passthrough_to_real_browser(url: &str) {
             .env("_GAM_SHIM_PASSTHROUGH", "1")
             .spawn();
     }
+}
+
+#[cfg(all(
+    any(target_os = "macos", target_os = "ios", target_os = "android"),
+    feature = "desktop"
+))]
+fn handle_macos_opened_url(url: &str) {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    log_info!("[MACOS-OPENED] Launch Services 投递 URL: {}", trimmed);
+    if is_agy_oauth(trimmed) {
+        log_info!(
+            "[MACOS-OPENED] 🎯 精准捕获到 Agy Studio OAuth 认证请求: {}",
+            trimmed
+        );
+        google_account_manager_core::server::notify_oauth_request(trimmed);
+        bring_main_window_to_front();
+    } else {
+        log_debug!("[MACOS-OPENED] 常规 URL 无感透传原默认浏览器: {}", trimmed);
+        passthrough_to_real_browser(trimmed);
+    }
+}
+
+#[cfg(feature = "desktop")]
+fn try_forward_oauth_to_running_instance(args: &[String]) -> bool {
+    let Some(target_url) = args
+        .iter()
+        .position(|a| a == "--oauth-url")
+        .and_then(|idx| args.get(idx + 1))
+    else {
+        return false;
+    };
+
+    log_info!(
+        "[MAIN] 辅助进程检测到主实例已运行，正在将 OAuth 请求重传至主进程: {}",
+        target_url
+    );
+    let post_data = serde_json::json!({ "url": target_url }).to_string();
+    for attempt in 1..=3 {
+        if post_local_http(28888, "/api/oauth_request", &post_data).is_ok() {
+            log_info!(
+                "[MAIN] ✅ 第 {} 次尝试成功将 OAuth 请求交接给主进程",
+                attempt
+            );
+            bring_main_window_to_front();
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
+    bring_main_window_to_front();
+    true
 }
 
 fn run_shim(args: &[String]) {
@@ -647,7 +702,7 @@ fn main() {
     #[cfg(feature = "desktop")]
     {
         // 1. 启动前安全自愈：检测此前是否遭遇异常断电或强杀，清理残留接管标记与非活跃沙箱扩展明文凭据
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         let _ = google_account_manager_core::shim::check_and_recover_stale_hijack();
         let _ = google_account_manager_core::browser::scrub_inactive_profile_credentials(
             &google_account_manager_core::paths::get_app_home_dir(),
@@ -660,30 +715,7 @@ fn main() {
         ) {
             Some(guard) => guard,
             None => {
-                // 若本次启动携带了 --oauth-url，说明是外部唤醒传递 OAuth 请求
-                // 此时主进程已经在运行中，优先重试将请求投递至主进程端口并激活窗口，绝不弹出阻塞弹窗
-                let has_oauth_url = args
-                    .iter()
-                    .position(|a| a == "--oauth-url")
-                    .and_then(|idx| args.get(idx + 1));
-                if let Some(target_url) = has_oauth_url {
-                    log_info!(
-                        "[MAIN] 辅助进程检测到主实例已运行，正在将 OAuth 请求重传至主进程: {}",
-                        target_url
-                    );
-                    let post_data = serde_json::json!({ "url": target_url }).to_string();
-                    for attempt in 1..=3 {
-                        if post_local_http(28888, "/api/oauth_request", &post_data).is_ok() {
-                            log_info!(
-                                "[MAIN] ✅ 第 {} 次尝试成功将 OAuth 请求交接给主进程",
-                                attempt
-                            );
-                            bring_main_window_to_front();
-                            return;
-                        }
-                        std::thread::sleep(std::time::Duration::from_millis(300));
-                    }
-                    bring_main_window_to_front();
+                if try_forward_oauth_to_running_instance(&args) {
                     return;
                 }
 
@@ -701,6 +733,10 @@ fn main() {
         let _instance_guard = match SingleInstanceFileLock::acquire("google_account_manager") {
             Some(guard) => guard,
             None => {
+                if try_forward_oauth_to_running_instance(&args) {
+                    return;
+                }
+
                 #[cfg(target_os = "macos")]
                 bring_main_window_to_front();
                 show_message_dialog(
@@ -712,27 +748,31 @@ fn main() {
             }
         };
 
-        // 3. 自动注册并接管 Windows 默认浏览器分发调度 (启动自动注册，退出自动还原为 Edge)
-        #[cfg(target_os = "windows")]
+        // 3. 自动注册并接管系统默认浏览器 URL 调度 (Windows HKCU / macOS Launch Services; 退出自动还原)
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         struct BrowserHijackGuard;
 
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         impl Drop for BrowserHijackGuard {
             fn drop(&mut self) {
-                log_info!("[LIFECYCLE] BrowserHijackGuard Drop 触发，确保默认浏览器已还原为 Microsoft Edge");
+                log_info!("[LIFECYCLE] BrowserHijackGuard Drop 触发，确保系统默认浏览器已安全还原");
                 let _ = google_account_manager_core::shim::restore_default_browser();
             }
         }
 
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         let _browser_guard = BrowserHijackGuard;
+
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        {
+            if let Err(e) = google_account_manager_core::shim::backup_and_set_as_default_browser() {
+                log_warn!("[WARN] 自动注册系统默认浏览器 URL 接管遇到提示: {}", e);
+            }
+        }
 
         #[cfg(target_os = "windows")]
         {
-            if let Err(e) = google_account_manager_core::shim::backup_and_set_as_default_browser() {
-                log_warn!("[WARN] 自动注册 Windows 默认浏览器遇到提示: {}", e);
-            }
-            // 挂载 Windows 控制台与系统关机/关闭信号钩子，确保异常退出时同样彻底还原 Edge
+            // 挂载 Windows 控制台与系统关机/关闭信号钩子，确保异常退出时同样彻底还原默认浏览器
             setup_win_exit_handler();
         }
 
@@ -787,12 +827,12 @@ fn main() {
                         );
                         google_account_manager_core::server::cleanup_runtime_gateway_file();
 
-                        #[cfg(target_os = "windows")]
+                        #[cfg(any(target_os = "windows", target_os = "macos"))]
                         {
-                            log_info!("[INFO] 窗口关闭/销毁事件触发，还原 Windows 默认浏览器为 Microsoft Edge...");
+                            log_info!("[INFO] 窗口关闭/销毁事件触发，安全还原系统原生默认浏览器...");
                             let _ = google_account_manager_core::shim::restore_default_browser();
                         }
-                        #[cfg(not(target_os = "windows"))]
+                        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
                         {
                             log_info!("[INFO] 窗口关闭/销毁事件触发，系统原生默认浏览器保持不变");
                         }
@@ -860,14 +900,21 @@ fn main() {
 
         match app_res {
             Ok(app) => {
-                app.run(|_app_handle, event| {
-                    if let tauri::RunEvent::Exit = event {
+                app.run(|_app_handle, event| match event {
+                    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
+                    tauri::RunEvent::Opened { urls } => {
+                        for url_obj in urls {
+                            handle_macos_opened_url(url_obj.as_str());
+                        }
+                    }
+                    tauri::RunEvent::Exit => {
                         log_info!(
                             "[INFO] Tauri RunEvent::Exit 触发，执行最终默认浏览器安全还原..."
                         );
                         google_account_manager_core::server::cleanup_runtime_gateway_file();
                         let _ = google_account_manager_core::shim::restore_default_browser();
                     }
+                    _ => {}
                 });
                 log_info!("[INFO] 桌面窗口正常退出，执行清理...");
                 google_account_manager_core::server::cleanup_runtime_gateway_file();

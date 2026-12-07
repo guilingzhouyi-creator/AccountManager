@@ -477,7 +477,7 @@ fn get_utc_timestamp() -> String {
 
 fn get_git_hash() -> String {
     Command::new("git")
-        .args(&["rev-parse", "--short", "HEAD"])
+        .args(["rev-parse", "--short", "HEAD"])
         .output()
         .ok()
         .and_then(|output| {

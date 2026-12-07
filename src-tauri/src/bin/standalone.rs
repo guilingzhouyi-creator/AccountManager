@@ -152,6 +152,11 @@ fn main() {
 
     #[cfg(target_os = "macos")]
     {
+        let is_shim_call = !args.is_empty() && args[0] == "shim";
+        if !is_shim_call {
+            let _ = google_account_manager_core::shim::check_and_recover_stale_hijack();
+        }
+
         // macOS 环境下的调度器：优先寻找同目录或 App 包内的 GoogleAccountManager-m
         let current_exe = env::current_exe().unwrap_or_default();
         let parent = current_exe
@@ -160,11 +165,15 @@ fn main() {
             .unwrap_or_default();
         let sibling_core = parent.join("GoogleAccountManager-m");
         let app_bundle_core = parent.join("../MacOS/GoogleAccountManager-m");
+        let bundled_adjacent_core =
+            parent.join("GoogleAccountManager-m.app/Contents/MacOS/GoogleAccountManager-m");
         let installed_app_core = PathBuf::from(
             "/Applications/GoogleAccountManager-m.app/Contents/MacOS/GoogleAccountManager-m",
         );
 
-        let target_bin = if sibling_core.exists() {
+        let target_bin = if bundled_adjacent_core.exists() {
+            bundled_adjacent_core
+        } else if sibling_core.exists() {
             sibling_core
         } else if app_bundle_core.exists() {
             app_bundle_core
@@ -178,6 +187,9 @@ fn main() {
         cmd.args(&args);
         if let Ok(mut child) = cmd.spawn() {
             let _ = child.wait();
+            if !is_shim_call {
+                let _ = google_account_manager_core::shim::restore_default_browser();
+            }
         }
     }
 

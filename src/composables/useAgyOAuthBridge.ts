@@ -55,7 +55,7 @@ export function useAgyOAuthBridge(options: {
   async function handleRegisterShim() {
     try {
       const msg = await api.registerUrlShim();
-      options.showToast(msg || '已成功激活 Windows 分发器');
+      options.showToast(msg || '已成功激活默认浏览器 OAuth 分发器');
     } catch (err: unknown) {
       options.showToast(`注册失败: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -64,7 +64,7 @@ export function useAgyOAuthBridge(options: {
   async function handleUnregisterShim() {
     try {
       const msg = await api.unregisterUrlShim();
-      options.showToast(msg || '已注销 Windows 分发器');
+      options.showToast(msg || '已注销默认浏览器 OAuth 分发器');
     } catch (err: unknown) {
       options.showToast(`注销失败: ${err instanceof Error ? err.message : String(err)}`);
     }
