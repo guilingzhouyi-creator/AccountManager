@@ -12,7 +12,7 @@
 - **对标 Maint 的安全审计与可溯源发布流水线**：新增 `.github/workflows/security-audit.yml`（`cargo-audit`、`cargo-deny`、`zizmor` 与仓库卫生检查）与 `scripts/build/generate-sbom.mjs`（CycloneDX 1.5 SBOM）；全面升级 `windows-ci.yml`、`macos-ci.yml` 与 `release.yml`，引入全量 SHA 固定 Action、最小权限隔离、Tag/清单/更新日志一致性核验、草稿先行原子发布与 SLSA 构建出处证明。
 
 ### 架构与变更（Changed）
-- **超大文件拆分、移除远端 Linux 构建链与静态零告警收口**：将 2,186 行 `src-tauri/src/logger.rs` 拆分为 `logger/{mod,sanitizer,rotation,diagnostics}.rs`；从 `src/App.vue` 抽离 `useVaultSettings`、`useAccountSelection`、`useAgyOAuthBridge` 组合式模块；移除失效的远端 Linux SSH 验证与交叉编译脚本（`remote-verify.mjs`、`remote:*`、`buildMacOSRemote`），统一为 `macos-14` 原生构建；为 `src-tauri/Cargo.toml` 补齐 `license = "MIT"` 满足 `cargo-deny` 审计；收敛脚本公共工具并实现 Clippy `-D warnings` 与 Oxlint 全量零告警。
+- **超大文件拆分、移除远端 Linux 构建链与静态零告警收口**：将 2,186 行 `src-tauri/src/logger.rs` 拆分为 `logger/{mod,sanitizer,rotation,diagnostics}.rs`；从 `src/App.vue` 抽离 `useVaultSettings`、`useAccountSelection`、`useAgyOAuthBridge` 组合式模块；移除失效的远端 Linux SSH 验证与交叉编译脚本（`remote-verify.mjs`、`remote:*`、`buildMacOSRemote`），统一为 `macos-latest` 原生构建；为 `src-tauri/Cargo.toml` 补齐 `license = "MIT"` 满足 `cargo-deny` 审计；收敛脚本公共工具并实现 Clippy `-D warnings` 与 Oxlint 全量零告警。
 
 ---
 

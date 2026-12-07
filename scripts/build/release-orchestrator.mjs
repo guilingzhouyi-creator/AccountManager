@@ -127,7 +127,7 @@ async function main() {
   }
   assertReleaseDocsReady(newVer);
 
-  // 3. 生产级 Windows 构建与封装 (macOS Universal 2 由 GitHub Actions macos-14 在 Push Tag 后原生构建并合成发布)
+  // 3. 生产级 Windows 构建与封装 (macOS Universal 2 由 GitHub Actions macos-latest 在 Push Tag 后原生构建并合成发布)
   if (!skipBuild) {
     console.log('\n[3/6] 开始构建 Windows 全量生产制品...');
     run('node', ['scripts/build/build-platform.mjs', '--platform=windows', '--allow-overlap']);

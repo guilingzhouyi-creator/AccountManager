@@ -17,7 +17,7 @@ Desktop offline-first encrypted vault, RFC 6238 TOTP engine, and anti-associatio
 
 - Host toolchain SSOT: `R:\devtools\toolchain-manifest.json` (`devtools status --json`).
 - Rust/Cargo uses global `R:\cargo\config.toml` (`x86_64-pc-windows-gnu`, `sccache`, `lld`, `build-dir = "R:/cargo-build/{workspace-path-hash}"`) combined with `src-tauri/.cargo/config.toml` (`CARGO_INCREMENTAL = "0"`, `test-core`, `clippy-strict`).
-- Keep all repo scripts path-portable (`$PSScriptRoot` / `import.meta.url`) with zero hardcoded drive letters, workstation paths, or host credentials; macOS builds run natively on macOS (`macos-14` in CI).
+- Keep all repo scripts path-portable (`$PSScriptRoot` / `import.meta.url`) with zero hardcoded drive letters, workstation paths, or host credentials; macOS builds run natively on macOS (`macos-latest` in CI).
 
 ## 3. Standard Commands & Quality Gates
 
@@ -28,6 +28,6 @@ Desktop offline-first encrypted vault, RFC 6238 TOTP engine, and anti-associatio
 - **Full quality audit**: `npm run audit` / `npm run ci:local` (`scripts/qa/audit-all.mjs`, includes platform slicing)
 - **Static review**: `npm run review` / `npm run review:gate`
 - **Windows release, SBOM & shortcut sync**: `npm run build:w`, `node scripts/build/generate-sbom.mjs --platform=windows`, and `npm run shortcut:update`
-- **CI/CD**: `.github/workflows/{windows-ci,macos-ci,security-audit,release}.yml` (SHA-pinned actions, `cargo-deny`/`cargo-audit`/`zizmor`, native `macos-14`, draft-first releases + CycloneDX SBOM + SLSA provenance)
+- **CI/CD**: `.github/workflows/{windows-ci,macos-ci,security-audit,release,labels-sync}.yml` (SHA-pinned actions, `cargo-deny`/`cargo-audit`/`zizmor`, native `macos-latest`, draft-first releases + CycloneDX SBOM + SLSA provenance)
 - **Cache cleanup**: `npm run clean:cache`
 - **Git hooks**: `core.hooksPath = .githooks` (`pre-commit` + `commit-msg` Conventional Commits; install via `npm run hooks:install`)

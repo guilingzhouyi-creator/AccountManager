@@ -1,0 +1,9 @@
+[advisories]
+ignore = [
+    # Transitive informational `unmaintained` notices pulled via upstream Tauri / GTK crates
+    # with no actionable leaf security vulnerability.
+    "RUSTSEC-2026-0543",
+    "RUSTSEC-2024-0370",
+    # glib 0.18.5 is Linux-only (`cfg(target_os = "linux")`), unused in Windows/macOS targets.
+    "RUSTSEC-2024-0429",
+]

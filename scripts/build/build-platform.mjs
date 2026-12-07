@@ -466,7 +466,7 @@ function buildMacOSNative() {
 function buildMacOS() {
   if (process.platform !== 'darwin') {
     throw new Error(
-      'macOS Universal 2 packaging requires a native macOS host or GitHub Actions (`macos-14`). Remote Linux cross-build support has been removed.'
+      'macOS Universal 2 packaging requires a native macOS host or GitHub Actions (`macos-latest`). Remote Linux cross-build support has been removed.'
     );
   }
   buildMacOSNative();

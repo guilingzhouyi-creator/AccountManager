@@ -62,6 +62,6 @@ node scripts/build/generate-sbom.mjs --platform=windows
 
 ### CI/CD 供应链安全与自动发布流水线
 
-- **双端持续集成（`.github/workflows/windows-ci.yml`、`.github/workflows/macos-ci.yml`）**：全量采用 SHA 固定版本 Action、`contents: read` 最小权限、`Swatinem/rust-cache` 加速，并执行 `docs:verify`、`oxlint`、双特性 `cargo clippy -D warnings`、单元测试与平台切片核验；macOS Universal 2（`arm64` + `x86_64`）直接在 `macos-14` 原生 runner 上完成构建，不再依赖远端 Linux 交叉编译机。
+- **双端持续集成（`.github/workflows/windows-ci.yml`、`.github/workflows/macos-ci.yml`）**：全量采用 SHA 固定版本 Action、`contents: read` 最小权限、`Swatinem/rust-cache` 加速，并执行 `docs:verify`、`oxlint`、双特性 `cargo clippy -D warnings`、单元测试与平台切片核验；macOS Universal 2（`arm64` + `x86_64`）直接在 `macos-latest` 原生 runner 上完成构建，不再依赖远端 Linux 交叉编译机。
 - **供应链与仓库安全审计（`.github/workflows/security-audit.yml`）**：每周定时及每次 Push/PR 自动运行 `cargo audit`、`cargo-deny`（`deny.toml`）、`zizmor` 工作流安全扫描、二进制追踪清理及 PR Conventional Commits 校验。
 - **不可变双草稿先行发行流水线（`.github/workflows/release.yml`）**：推送带注释 SemVer Tag（`vX.Y.Z`）自动触发，严格校验 `package.json` / `Cargo.toml` / `tauri.conf.json` 与 `CHANGELOG*.md` / `docs/releases/vX.Y.Z.md` 一致性后并行打包 Windows + macOS 制品，生成 CycloneDX 1.5 SBOM 与统一 `SHA256SUMS.txt`，先创建 Draft Release 并签发 SLSA 构建出处证明（`actions/attest-build-provenance`），最后原子转正发布。
