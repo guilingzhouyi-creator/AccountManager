@@ -126,7 +126,57 @@ function checkFrontendDist(errors) {
 }
 
 /**
- * Inspect Mach-O or Universal Fat binary buffer for valid magic and stripped __DWARF debug segment.
+ * Inspect a single thin Mach-O slice for valid header and unstripped __DWARF segment load commands.
+ * Parsing load commands prevents false positives from Rust std::backtrace string literals like "__DWARF".
+ * @param {Buffer} buf
+ * @param {number} sliceOffset
+ * @param {number} sliceSize
+ * @param {string} label
+ * @param {string[]} errors
+ */
+function inspectThinMachOSlice(buf, sliceOffset, sliceSize, label, errors) {
+  const sliceEnd = Math.min(buf.length, sliceOffset + sliceSize);
+  if (sliceOffset < 0 || sliceOffset + 28 > sliceEnd) {
+    errors.push(`Truncated Mach-O slice in ${label} at offset 0x${sliceOffset.toString(16)}`);
+    return;
+  }
+  const magicLE = buf.readUInt32LE(sliceOffset);
+  let headerSize = 0;
+  if (magicLE === 0xfeedfacf) {
+    headerSize = 32; // MH_MAGIC_64
+  } else if (magicLE === 0xfeedface) {
+    headerSize = 28; // MH_MAGIC (32-bit)
+  } else {
+    errors.push(`Unsupported thin Mach-O magic in ${label}: 0x${magicLE.toString(16)}`);
+    return;
+  }
+  if (sliceOffset + headerSize > sliceEnd) {
+    errors.push(`Truncated Mach-O header in ${label}`);
+    return;
+  }
+
+  const ncmds = buf.readUInt32LE(sliceOffset + 16);
+  let cmdOff = sliceOffset + headerSize;
+  for (let i = 0; i < ncmds && cmdOff + 8 <= sliceEnd; i++) {
+    const cmd = buf.readUInt32LE(cmdOff);
+    const cmdsize = buf.readUInt32LE(cmdOff + 4);
+    if (cmdsize < 8 || cmdOff + cmdsize > sliceEnd) {
+      errors.push(`Malformed Mach-O load command in ${label} at 0x${cmdOff.toString(16)}`);
+      return;
+    }
+    // LC_SEGMENT_64 (0x19) or LC_SEGMENT (0x01)
+    if ((cmd === 0x19 || cmd === 0x01) && cmdsize >= 24) {
+      const segname = buf.toString('ascii', cmdOff + 8, cmdOff + 24).replace(/\0.*$/, '');
+      if (segname === '__DWARF') {
+        errors.push(`Unstripped __DWARF debug segment leaked into ${label}`);
+      }
+    }
+    cmdOff += cmdsize;
+  }
+}
+
+/**
+ * Inspect Mach-O or Universal Fat binary buffer for valid headers and stripped __DWARF segments.
  * @param {Buffer} buf
  * @param {string} label
  * @returns {{ ok: boolean, bytes: number, errors: string[] }}
@@ -138,12 +188,25 @@ export function inspectMachOBuffer(buf, label = 'binary') {
   }
   const beMagic = buf.readUInt32BE(0);
   const leMagic = buf.readUInt32LE(0);
-  const validMagics = new Set([0xcafebabe, 0xcafebabf, 0xfeedfacf, 0xcffaedfe]);
-  if (!validMagics.has(beMagic) && !validMagics.has(leMagic)) {
+
+  if (beMagic === 0xcafebabe || beMagic === 0xcafebabf) {
+    const isFat64 = beMagic === 0xcafebabf;
+    const archEntrySize = isFat64 ? 32 : 20;
+    const nfatArch = buf.readUInt32BE(4);
+    if (nfatArch === 0 || nfatArch > 16 || 8 + nfatArch * archEntrySize > buf.length) {
+      errors.push(`Invalid Universal Fat header in ${label}: nfat=${nfatArch}`);
+    } else {
+      for (let i = 0; i < nfatArch; i++) {
+        const entryOff = 8 + i * archEntrySize;
+        const sliceOff = isFat64 ? Number(buf.readBigUInt64BE(entryOff + 8)) : buf.readUInt32BE(entryOff + 8);
+        const sliceSize = isFat64 ? Number(buf.readBigUInt64BE(entryOff + 16)) : buf.readUInt32BE(entryOff + 12);
+        inspectThinMachOSlice(buf, sliceOff, sliceSize, `${label}[arch#${i}]`, errors);
+      }
+    }
+  } else if (leMagic === 0xfeedfacf || leMagic === 0xfeedface) {
+    inspectThinMachOSlice(buf, 0, buf.length, label, errors);
+  } else {
     errors.push(`Invalid Mach-O/Universal header magic in ${label}: 0x${beMagic.toString(16)}`);
-  }
-  if (buf.includes(Buffer.from('__DWARF', 'ascii'))) {
-    errors.push(`Unstripped __DWARF debug segment leaked into ${label}`);
   }
   return { ok: errors.length === 0, bytes: buf.length, errors };
 }

@@ -134,6 +134,8 @@ function buildMacUniversalBinary(tauriDir, releaseDist, binName, isLauncher = fa
   }
   const armBin = path.join(resolveTargetReleaseDir(tauriDir, MAC_ARM64_TARGET), binName);
   const x64Bin = path.join(resolveTargetReleaseDir(tauriDir, MAC_X64_TARGET), binName);
+  safeRun('strip', ['-S', '-x', armBin]);
+  safeRun('strip', ['-S', '-x', x64Bin]);
   const universalBin = path.join(releaseDist, binName);
   safeRun('lipo', ['-create', armBin, x64Bin, '-output', universalBin]);
   return universalBin;
