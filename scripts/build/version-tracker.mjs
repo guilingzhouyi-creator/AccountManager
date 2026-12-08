@@ -53,8 +53,8 @@ export function readLedger() {
   if (fs.existsSync(ledgerPath)) {
     try {
       return JSON.parse(fs.readFileSync(ledgerPath, UTF8_ENCODING));
-    } catch {
-      // Fallback if corrupt
+    } catch (err) {
+      console.warn(`[version-tracker] Skipping unreadable ledger: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
@@ -110,8 +110,8 @@ export function getGitTags() {
     if (res.status === 0 && res.stdout) {
       return res.stdout.split('\n').map(t => t.trim()).filter(Boolean);
     }
-  } catch {
-    // Git not available or not in repo
+  } catch (err) {
+    console.warn(`[version-tracker] git tag query skipped: ${err instanceof Error ? err.message : String(err)}`);
   }
   return [];
 }

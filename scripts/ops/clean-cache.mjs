@@ -35,8 +35,10 @@ function dirSizeBytes(target) {
         } else if (ent.isFile()) {
           total += fs.statSync(full).size;
         }
-      } catch {
-        // Skip locked or vanishing files
+      } catch (err) {
+        if (process.env.GAM_VERBOSE_CLEAN) {
+          console.debug(`[clean:cache] Skipped locked entry ${full}: ${err instanceof Error ? err.message : String(err)}`);
+        }
       }
     }
   }
@@ -63,8 +65,10 @@ function resolveProjectTargetDirs() {
     if (cargoTarget && fs.existsSync(cargoTarget) && !dirs.includes(cargoTarget)) {
       dirs.push(cargoTarget);
     }
-  } catch {
-    // Fallback if cargo metadata is unavailable
+  } catch (err) {
+    if (process.env.GAM_VERBOSE_CLEAN) {
+      console.debug(`[clean:cache] cargo metadata fallback: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
   return dirs;
 }

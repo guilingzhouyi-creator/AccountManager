@@ -247,6 +247,7 @@ pub fn import_accounts_json(
 
 #[tauri::command]
 pub fn launch_browser(
+    state: State<'_, AppState>,
     account: GoogleAccount,
     data_dir: Option<String>,
     target_url: Option<String>,
@@ -256,12 +257,21 @@ pub fn launch_browser(
         Some(d) if !d.trim().is_empty() => PathBuf::from(d),
         _ => crate::paths::get_app_home_dir(),
     };
-    crate::browser::launch_account_browser_with_options(
+    let res = crate::browser::launch_account_browser_with_options(
         &account,
         &dir,
         target_url.as_deref(),
         sync_host_passwords.unwrap_or(true),
-    )
+    )?;
+    if res.ok && res.proxy_rebound {
+        if let Ok(mut mgr) = state.lock() {
+            let eff_url = res.effective_proxy_url.as_deref().unwrap_or("");
+            let eff_node = res.effective_proxy_node.as_deref().unwrap_or("");
+            let _ =
+                mgr.bind_account_proxy_node(&account.id, eff_url, eff_node, account.node_locked);
+        }
+    }
+    Ok(res)
 }
 
 #[tauri::command]
@@ -379,12 +389,7 @@ pub fn unregister_url_shim() -> Result<String, String> {
 
 #[tauri::command]
 pub fn check_agy_status() -> Result<serde_json::Value, String> {
-    let is_running = crate::shim::is_agy_studio_running();
-    Ok(serde_json::json!({
-        "agy_running": is_running,
-        "backend_port": 28888,
-        "has_pending_oauth": crate::server::get_pending_oauth_url().is_some()
-    }))
+    Ok(crate::server::get_agy_status_snapshot())
 }
 
 #[tauri::command]

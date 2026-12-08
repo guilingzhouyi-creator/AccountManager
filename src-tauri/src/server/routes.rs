@@ -1,528 +1,18 @@
-//! Module: Local Embedded OAuth HTTP Relay & IPC Daemon
-//! File Path: src-tauri/src/server.rs
-//! Architecture Role: IPC Loopback Server & OAuth Interceptor Bridge
-//! Dependencies & Triggers:
-//!   - Spawns background thread listening on loopback TCP port (default 18923).
-//!   - Triggered when CLI `--oauth-proxy` forwards captured URLs from the browser shim.
-//!
-//! Responsibilities:
-//!   - Serve loopback HTTP endpoints (`/oauth/request`, `/oauth/pending`, `/status`).
-//!   - Coordinate pending OAuth redirect URLs between CLI instances and GUI windows.
-//!   - Provide non-blocking shutdown and graceful connection draining.
-//!
-//! Exit Semantics & Design Rationale:
-//!   - Bind error handling: If port 18923 is occupied, probes alternative ports or connects to existing server.
-//!   - Human-Recoverable Operations Protocol:
-//!     - Port Conflict: Attempts socket ping to check if existing GAM instance is responsive.
-//!   - Agent Quick Reference:
-//!     - Start server: `start_background_server()`
-//!     - OAuth state: `set_pending_oauth_url()`, `get_pending_oauth_url()`
+//! Module: Local HTTP Gateway API Route Handlers
+//! File Path: src-tauri/src/server/routes.rs
 
-use serde::{Deserialize, Serialize};
-use std::cell::RefCell;
-use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
-use std::thread;
-
+use super::{
+    clear_pending_oauth_url, emit_oauth_finished, get_agy_status_snapshot, get_pending_oauth_url,
+    json_opt_str, lock_vault_or_500, notify_oauth_request, record_finished_oauth,
+    send_error_response, send_json_response, SharedVault,
+};
 use crate::models::GoogleAccount;
 use crate::totp::get_current_totp;
-use crate::vault::VaultManager;
 use crate::{log_debug, log_error, log_info, log_warn};
+use std::net::TcpStream;
+use std::path::PathBuf;
 
-const MAX_HTTP_HEADER_BYTES: usize = 64 * 1024;
-const MAX_HTTP_BODY_BYTES: usize = 16 * 1024 * 1024;
-const MAX_CONCURRENT_HTTP_CONNS: usize = 64;
-
-static ACTIVE_HTTP_CONNS: AtomicUsize = AtomicUsize::new(0);
-static ACTIVE_GATEWAY_PORT: AtomicU16 = AtomicU16::new(28888);
-static GATEWAY_SESSION_TOKEN: OnceLock<String> = OnceLock::new();
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RuntimeGatewayInfo {
-    pub port: u16,
-    pub token: String,
-    pub pid: u32,
-}
-
-fn generate_gateway_token_hex() -> String {
-    let mut raw = [0u8; 32];
-    if crate::crypto::fill_random_bytes(&mut raw).is_err() {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        for (i, b) in raw.iter_mut().enumerate() {
-            *b = ((nanos >> ((i % 16) * 8)) as u8) ^ (std::process::id() as u8) ^ (i as u8);
-        }
-    }
-    let mut hex = String::with_capacity(64);
-    for b in raw {
-        use std::fmt::Write;
-        let _ = write!(&mut hex, "{b:02x}");
-    }
-    hex
-}
-
-pub fn get_or_init_gateway_token() -> &'static str {
-    GATEWAY_SESSION_TOKEN
-        .get_or_init(generate_gateway_token_hex)
-        .as_str()
-}
-
-pub fn get_runtime_gateway_info() -> RuntimeGatewayInfo {
-    RuntimeGatewayInfo {
-        port: ACTIVE_GATEWAY_PORT.load(Ordering::Acquire),
-        token: get_or_init_gateway_token().to_string(),
-        pid: std::process::id(),
-    }
-}
-
-pub fn read_runtime_gateway_info() -> Option<RuntimeGatewayInfo> {
-    let path = crate::paths::get_runtime_gateway_path();
-    let raw = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str::<RuntimeGatewayInfo>(&raw).ok()
-}
-
-pub fn cleanup_runtime_gateway_file() {
-    let path = crate::paths::get_runtime_gateway_path();
-    if let Some(info) = read_runtime_gateway_info() {
-        if info.pid == std::process::id() {
-            let _ = std::fs::remove_file(path);
-        }
-    }
-}
-
-fn constant_time_str_eq(a: &str, b: &str) -> bool {
-    let ab = a.as_bytes();
-    let bb = b.as_bytes();
-    let max_len = ab.len().max(bb.len());
-    let mut diff: u8 = (ab.len() != bb.len()) as u8;
-    for i in 0..max_len {
-        let x = ab.get(i).copied().unwrap_or(0);
-        let y = bb.get(i).copied().unwrap_or(0);
-        diff |= x ^ y;
-    }
-    diff == 0
-}
-
-pub fn is_bearer_token_valid(auth_header: Option<&str>, expected_token: &str) -> bool {
-    let Some(hdr) = auth_header else {
-        return false;
-    };
-    let trimmed = hdr.trim();
-    if trimmed.len() <= 7 || !trimmed[..7].eq_ignore_ascii_case("bearer ") {
-        return false;
-    }
-    let supplied = trimmed[7..].trim();
-    !supplied.is_empty() && constant_time_str_eq(supplied, expected_token)
-}
-
-thread_local! {
-    #[allow(clippy::missing_const_for_thread_local)]
-    static CURRENT_TRUSTED_ORIGIN: RefCell<Option<String>> = const { RefCell::new(None) };
-}
-
-struct ScopedOriginGuard;
-
-impl ScopedOriginGuard {
-    fn set(origin: Option<String>) -> Self {
-        CURRENT_TRUSTED_ORIGIN.with(|slot| *slot.borrow_mut() = origin);
-        Self
-    }
-}
-
-impl Drop for ScopedOriginGuard {
-    fn drop(&mut self) {
-        CURRENT_TRUSTED_ORIGIN.with(|slot| *slot.borrow_mut() = None);
-    }
-}
-
-struct ActiveConnGuard;
-
-impl Drop for ActiveConnGuard {
-    fn drop(&mut self) {
-        ACTIVE_HTTP_CONNS.fetch_sub(1, Ordering::AcqRel);
-    }
-}
-
-/// 严格校验 Origin 是否来自受信任的本地桌面容器或本机回环页，阻断任意外部网站跨域拖库
-pub fn is_trusted_origin(origin: &str) -> bool {
-    let trimmed = origin.trim();
-    if trimmed.eq_ignore_ascii_case("tauri://localhost")
-        || trimmed.eq_ignore_ascii_case("https://tauri.localhost")
-        || trimmed.eq_ignore_ascii_case("http://tauri.localhost")
-    {
-        return true;
-    }
-
-    let rest = if let Some(r) = trimmed.strip_prefix("http://") {
-        r
-    } else if let Some(r) = trimmed.strip_prefix("https://") {
-        r
-    } else {
-        return false;
-    };
-
-    if rest.contains('/') || rest.contains('@') || rest.contains('?') || rest.contains('#') {
-        return false;
-    }
-
-    if let Some(after_bracket) = rest.strip_prefix("[::1]") {
-        return after_bracket.is_empty()
-            || after_bracket
-                .strip_prefix(':')
-                .is_some_and(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()));
-    }
-
-    let host = if let Some((h, port)) = rest.split_once(':') {
-        if port.is_empty() || !port.chars().all(|c| c.is_ascii_digit()) {
-            return false;
-        }
-        h
-    } else {
-        rest
-    };
-
-    host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1"
-}
-
-fn cors_headers_for_current_request() -> String {
-    CURRENT_TRUSTED_ORIGIN.with(|slot| {
-        if let Some(ref origin) = *slot.borrow() {
-            format!(
-                "Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS, PUT, DELETE\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\n"
-            )
-        } else {
-            String::new()
-        }
-    })
-}
-
-pub type SharedVault = Arc<Mutex<VaultManager>>;
-
-static PENDING_OAUTH: OnceLock<Mutex<Option<String>>> = OnceLock::new();
-
-fn get_pending_oauth_lock() -> &'static Mutex<Option<String>> {
-    PENDING_OAUTH.get_or_init(|| Mutex::new(None))
-}
-
-pub fn set_pending_oauth_url(url: String) {
-    if let Ok(mut lock) = get_pending_oauth_lock().lock() {
-        log_info!("[OAUTH] Queued pending OAuth request: url={}", url);
-        *lock = Some(url);
-    }
-}
-
-pub fn get_pending_oauth_url() -> Option<String> {
-    if let Ok(lock) = get_pending_oauth_lock().lock() {
-        lock.clone()
-    } else {
-        None
-    }
-}
-
-pub fn clear_pending_oauth_url() {
-    if let Ok(mut lock) = get_pending_oauth_lock().lock() {
-        log_info!("[OAUTH] Cleared pending OAuth request");
-        *lock = None;
-    }
-}
-
-#[cfg(feature = "desktop")]
-static TAURI_APP: OnceLock<tauri::AppHandle> = OnceLock::new();
-
-#[cfg(feature = "desktop")]
-pub fn set_tauri_app(app: tauri::AppHandle) {
-    let _ = TAURI_APP.set(app);
-}
-
-pub fn notify_oauth_request(url: &str) {
-    set_pending_oauth_url(url.to_string());
-    #[cfg(feature = "desktop")]
-    {
-        if let Some(app) = TAURI_APP.get() {
-            use tauri::{Emitter, Manager};
-            let _ = app.emit("oauth-request", url);
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let should_be_maximized = window.is_maximized().unwrap_or(false)
-                    || crate::window_state::load_window_state()
-                        .map(|s| s.is_maximized)
-                        .unwrap_or(true);
-                if window.is_minimized().unwrap_or(false) {
-                    let _ = window.unminimize();
-                }
-                if should_be_maximized {
-                    let _ = window.maximize();
-                }
-                let _ = window.set_focus();
-            }
-        }
-    }
-}
-
-pub fn get_default_vault_file_path() -> PathBuf {
-    crate::paths::get_default_vault_path_buf()
-}
-
-pub fn start_http_server(
-    vault: SharedVault,
-    port: u16,
-    static_dir: Option<PathBuf>,
-) -> Result<(), String> {
-    let mut candidate_ports = vec![port];
-    if port == 28888 {
-        for p in 28889..=28898 {
-            candidate_ports.push(p);
-        }
-    }
-
-    let mut bound_listener: Option<(TcpListener, u16)> = None;
-    let mut last_err = String::new();
-    for p in candidate_ports {
-        let addr = format!("127.0.0.1:{p}");
-        match TcpListener::bind(&addr) {
-            Ok(l) => {
-                bound_listener = Some((l, p));
-                break;
-            }
-            Err(e) => {
-                last_err = format!("Failed to bind {addr}: {e}");
-            }
-        }
-    }
-
-    let (listener, actual_port) = bound_listener.ok_or(last_err)?;
-    ACTIVE_GATEWAY_PORT.store(actual_port, Ordering::Release);
-    let token = get_or_init_gateway_token().to_string();
-    let gw_info = RuntimeGatewayInfo {
-        port: actual_port,
-        token,
-        pid: std::process::id(),
-    };
-    if let Ok(json_str) = serde_json::to_string(&gw_info) {
-        let _ = std::fs::write(crate::paths::get_runtime_gateway_path(), json_str);
-    }
-
-    println!("[SERVER] Headless HTTP backend listening: http://127.0.0.1:{actual_port}");
-
-    let dist_dir = static_dir.or_else(find_dist_dir);
-
-    thread::spawn(move || {
-        for mut stream in listener.incoming().flatten() {
-            let prev = ACTIVE_HTTP_CONNS.fetch_add(1, Ordering::AcqRel);
-            if prev >= MAX_CONCURRENT_HTTP_CONNS {
-                ACTIVE_HTTP_CONNS.fetch_sub(1, Ordering::AcqRel);
-                send_error_response(&mut stream, 503, "Too many concurrent local connections");
-                continue;
-            }
-            let v = Arc::clone(&vault);
-            let d = dist_dir.clone();
-            thread::spawn(move || {
-                let _conn_guard = ActiveConnGuard;
-                handle_client(stream, v, d.as_deref());
-            });
-        }
-    });
-
-    Ok(())
-}
-
-fn find_dist_dir() -> Option<PathBuf> {
-    let mut candidates = vec![
-        PathBuf::from("dist"),
-        PathBuf::from("google-account-manager/dist"),
-        PathBuf::from("../dist"),
-        PathBuf::from("../../dist"),
-    ];
-
-    if let Ok(exe_path) = std::env::current_exe() {
-        if let Some(exe_dir) = exe_path.parent() {
-            candidates.push(exe_dir.join("dist"));
-            candidates.push(exe_dir.join("../dist"));
-            candidates.push(exe_dir.join("../../dist"));
-            candidates.push(exe_dir.join("../../../dist"));
-        }
-    }
-
-    for cand in &candidates {
-        if cand.exists() && cand.join("index.html").exists() {
-            return Some(cand.clone());
-        }
-    }
-    None
-}
-
-fn handle_client(mut stream: TcpStream, vault: SharedVault, dist_dir: Option<&Path>) {
-    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
-    let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(5)));
-
-    let mut raw_buf = Vec::with_capacity(4096);
-    let mut chunk = [0u8; 4096];
-    let mut header_end: Option<usize> = None;
-
-    loop {
-        match stream.read(&mut chunk) {
-            Ok(0) => break,
-            Ok(n) => {
-                raw_buf.extend_from_slice(&chunk[..n]);
-                if let Some(pos) = raw_buf.windows(4).position(|w| w == b"\r\n\r\n") {
-                    header_end = Some(pos);
-                    break;
-                }
-                if raw_buf.len() >= MAX_HTTP_HEADER_BYTES {
-                    send_error_response(&mut stream, 431, "Request headers too large");
-                    return;
-                }
-            }
-            Err(_) => return,
-        }
-    }
-
-    let Some(hdr_end) = header_end else {
-        return;
-    };
-
-    let req_header = String::from_utf8_lossy(&raw_buf[..hdr_end]);
-    let mut lines = req_header.lines();
-    let first_line = match lines.next() {
-        Some(l) => l,
-        None => return,
-    };
-
-    let mut parts = first_line.split_whitespace();
-    let method = parts.next().unwrap_or("GET");
-    let full_path = parts.next().unwrap_or("/");
-    let url_path = full_path.split('?').next().unwrap_or("/");
-
-    let mut content_len: usize = 0;
-    let mut origin_header: Option<String> = None;
-    let mut auth_header: Option<String> = None;
-    for line in lines {
-        if let Some((name, val)) = line.split_once(':') {
-            let trimmed_name = name.trim();
-            if trimmed_name.eq_ignore_ascii_case("content-length") {
-                content_len = val.trim().parse::<usize>().unwrap_or(0);
-            } else if trimmed_name.eq_ignore_ascii_case("origin") {
-                let o = val.trim();
-                if !o.is_empty() {
-                    origin_header = Some(o.to_string());
-                }
-            } else if trimmed_name.eq_ignore_ascii_case("authorization") {
-                let a = val.trim();
-                if !a.is_empty() {
-                    auth_header = Some(a.to_string());
-                }
-            }
-        }
-    }
-
-    if let Some(ref origin) = origin_header {
-        if !is_trusted_origin(origin) {
-            log_warn!(
-                "[SERVER] Rejected untrusted cross-origin request: origin={} path={}",
-                origin,
-                url_path
-            );
-            send_error_response(&mut stream, 403, "Untrusted cross-origin request rejected");
-            return;
-        }
-    }
-
-    let _origin_guard = ScopedOriginGuard::set(origin_header);
-
-    // Handle OPTIONS preflight for trusted CORS
-    if method == "OPTIONS" {
-        let cors = cors_headers_for_current_request();
-        let resp = format!("HTTP/1.1 204 No Content\r\n{cors}Connection: close\r\n\r\n");
-        let _ = stream.write_all(resp.as_bytes());
-        return;
-    }
-
-    if url_path.starts_with("/api/") {
-        let expected = get_or_init_gateway_token();
-        if !is_bearer_token_valid(auth_header.as_deref(), expected) {
-            log_warn!(
-                "[SERVER] Rejected unauthorized local API request (missing/invalid Bearer token): path={}",
-                url_path
-            );
-            send_error_response(
-                &mut stream,
-                401,
-                "Missing or invalid local gateway authorization token",
-            );
-            return;
-        }
-    }
-
-    if content_len > MAX_HTTP_BODY_BYTES {
-        send_error_response(&mut stream, 413, "Payload exceeds 16 MB limit");
-        return;
-    }
-
-    let body_start = hdr_end + 4;
-    let mut body_bytes = raw_buf[body_start..].to_vec();
-    while body_bytes.len() < content_len {
-        let mut more = [0u8; 8192];
-        match stream.read(&mut more) {
-            Ok(read_bytes) if read_bytes > 0 => {
-                let remaining = content_len.saturating_sub(body_bytes.len());
-                let take = read_bytes.min(remaining);
-                body_bytes.extend_from_slice(&more[..take]);
-            }
-            _ => break,
-        }
-    }
-    body_bytes.truncate(content_len);
-    let body = String::from_utf8_lossy(&body_bytes).to_string();
-
-    // Route API endpoints
-    if url_path.starts_with("/api/") {
-        handle_api_request(&mut stream, url_path, method, &body, vault);
-        return;
-    }
-
-    // Otherwise serve static files from dist_dir
-    if let Some(dir) = dist_dir {
-        serve_static_file(&mut stream, url_path, dir);
-    } else {
-        send_json_response(
-            &mut stream,
-            200,
-            &serde_json::json!({
-                "service": "Google & ChatGPT Account Manager Native Backend",
-                "status": "running",
-                "api_prefix": "/api"
-            }),
-        );
-    }
-}
-
-fn json_opt_str<'a>(val: &'a serde_json::Value, keys: &[&str]) -> Option<&'a str> {
-    keys.iter()
-        .find_map(|k| val.get(*k).and_then(|v| v.as_str()))
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-}
-
-fn lock_vault_or_500<'a>(
-    stream: &mut TcpStream,
-    vault: &'a SharedVault,
-) -> Option<std::sync::MutexGuard<'a, VaultManager>> {
-    match vault.lock() {
-        Ok(guard) => Some(guard),
-        Err(e) => {
-            log_error!("[SERVER] Vault mutex lock poisoned: {e}");
-            send_error_response(stream, 500, "Vault state lock poisoned");
-            None
-        }
-    }
-}
-
-fn handle_api_request(
+pub(super) fn handle_api_request(
     stream: &mut TcpStream,
     path: &str,
     _method: &str,
@@ -697,26 +187,29 @@ fn handle_api_request(
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let accounts_val = val.get("accounts").unwrap_or(&val);
             match serde_json::from_value::<Vec<GoogleAccount>>(accounts_val.clone()) {
-                Ok(records) => {
+                Ok(accounts) => {
                     let Some(mut mgr) = lock_vault_or_500(stream, &vault) else {
                         return;
                     };
-                    match mgr.batch_update_accounts(records) {
+                    match mgr.batch_update_accounts(accounts) {
                         Ok(count) => send_json_response(stream, 200, &count),
                         Err(e) => send_error_response(stream, 400, &e.to_string()),
                     }
                 }
-                Err(e) => send_error_response(stream, 400, &format!("Invalid accounts data: {e}")),
+                Err(e) => {
+                    send_error_response(stream, 400, &format!("Invalid accounts payload: {e}"))
+                }
             }
         }
         "/api/batch_set_account_group" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
-            let ids: Vec<String> = val
+            let ids_val = val
                 .get("account_ids")
                 .or_else(|| val.get("accountIds"))
-                .and_then(|v| serde_json::from_value(v.clone()).ok())
-                .unwrap_or_default();
+                .cloned()
+                .unwrap_or(serde_json::Value::Array(Vec::new()));
             let group = val.get("group").and_then(|v| v.as_str()).unwrap_or("");
+            let ids: Vec<String> = serde_json::from_value(ids_val).unwrap_or_default();
             let Some(mut mgr) = lock_vault_or_500(stream, &vault) else {
                 return;
             };
@@ -844,7 +337,22 @@ fn handle_api_request(
                         target_url,
                         sync_host_passwords,
                     ) {
-                        Ok(res) => send_json_response(stream, 200, &res),
+                        Ok(res) => {
+                            if res.ok && res.proxy_rebound {
+                                if let Ok(mut mgr) = vault.lock() {
+                                    let eff_url = res.effective_proxy_url.as_deref().unwrap_or("");
+                                    let eff_node =
+                                        res.effective_proxy_node.as_deref().unwrap_or("");
+                                    let _ = mgr.bind_account_proxy_node(
+                                        &acc.id,
+                                        eff_url,
+                                        eff_node,
+                                        acc.node_locked,
+                                    );
+                                }
+                            }
+                            send_json_response(stream, 200, &res);
+                        }
                         Err(e) => send_error_response(stream, 400, &e),
                     }
                 }
@@ -874,35 +382,37 @@ fn handle_api_request(
                 .get("profile")
                 .and_then(|v| v.as_str())
                 .unwrap_or("unknown");
+            let account_id = json_opt_str(&val, &["accountId", "account_id"]).unwrap_or("");
             log_info!(
-                "[OAUTH] Isolated browser completed Agy Studio authentication: profile={}",
-                profile
+                "[OAUTH] Isolated browser completed Agy Studio authentication: profile={}, has_account_id={}",
+                profile,
+                !account_id.is_empty()
             );
+            record_finished_oauth(profile, account_id);
             clear_pending_oauth_url();
-            #[cfg(feature = "desktop")]
-            {
-                if let Some(app) = TAURI_APP.get() {
-                    use tauri::Emitter;
-                    let _ = app.emit("oauth-finished", serde_json::json!({ "profile": profile }));
+            if !account_id.is_empty() {
+                if let Ok(mut mgr) = vault.lock() {
+                    if let Ok(accounts) = mgr.list_accounts() {
+                        if let Some(mut acc) = accounts.into_iter().find(|a| a.id == account_id) {
+                            acc.oauth_authorized = true;
+                            acc.oauth_authorized_at = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map(|d| d.as_millis() as i64)
+                                .unwrap_or(0);
+                            let _ = mgr.update_account(acc);
+                        }
+                    }
                 }
             }
+            emit_oauth_finished(profile, account_id);
             send_json_response(
                 stream,
                 200,
-                &serde_json::json!({ "ok": true, "profile": profile }),
+                &serde_json::json!({ "ok": true, "profile": profile, "account_id": account_id }),
             );
         }
         "/api/check_agy_status" => {
-            let is_running = crate::shim::is_agy_studio_running();
-            send_json_response(
-                stream,
-                200,
-                &serde_json::json!({
-                    "agy_running": is_running,
-                    "backend_port": 28888,
-                    "has_pending_oauth": crate::server::get_pending_oauth_url().is_some()
-                }),
-            );
+            send_json_response(stream, 200, &get_agy_status_snapshot());
         }
         "/api/get_app_version_info" | "/api/version" => {
             let info = crate::version::get_version_info();
@@ -1089,198 +599,5 @@ fn handle_api_request(
         _ => {
             send_error_response(stream, 404, &format!("API endpoint not found: {path}"));
         }
-    }
-}
-
-fn serve_static_file(stream: &mut TcpStream, path: &str, dist_dir: &Path) {
-    let clean_path = path.trim_start_matches('/');
-    let file_path = if clean_path.is_empty() {
-        dist_dir.join("index.html")
-    } else {
-        let p = dist_dir.join(clean_path);
-        if p.exists() && p.is_file() {
-            p
-        } else {
-            // SPA fallback
-            dist_dir.join("index.html")
-        }
-    };
-
-    if !file_path.exists() {
-        send_error_response(stream, 404, "File not found");
-        return;
-    }
-
-    let ext = file_path.extension().and_then(|s| s.to_str()).unwrap_or("");
-    let mime = match ext {
-        "html" => "text/html; charset=utf-8",
-        "js" => "application/javascript; charset=utf-8",
-        "css" => "text/css; charset=utf-8",
-        "json" => "application/json",
-        "ico" => "image/x-icon",
-        "svg" => "image/svg+xml",
-        "png" => "image/png",
-        "woff" => "font/woff",
-        "woff2" => "font/woff2",
-        "ttf" => "font/ttf",
-        "wasm" => "application/wasm",
-        _ => "application/octet-stream",
-    };
-
-    if let Ok(mut content) = std::fs::read(&file_path) {
-        let mut extra_headers = String::new();
-        if ext == "html" {
-            let gw = get_runtime_gateway_info();
-            let meta_tags = format!(
-                "<meta name=\"gam-gateway-port\" content=\"{}\"><meta name=\"gam-gateway-token\" content=\"{}\">",
-                gw.port, gw.token
-            );
-            let html = String::from_utf8_lossy(&content);
-            let patched = if let Some(idx) = html.find("</head>") {
-                format!("{}{meta_tags}{}", &html[..idx], &html[idx..])
-            } else {
-                format!("{meta_tags}{html}")
-            };
-            content = patched.into_bytes();
-            extra_headers.push_str("X-Frame-Options: DENY\r\nCache-Control: no-store\r\n");
-        }
-        let content_len = content.len();
-        let cors = cors_headers_for_current_request();
-        let header = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {content_len}\r\n{extra_headers}{cors}Connection: close\r\n\r\n"
-        );
-        let _ = stream.write_all(header.as_bytes());
-        let _ = stream.write_all(&content);
-    } else {
-        send_error_response(stream, 500, "Failed to read file");
-    }
-}
-
-fn send_json_response<T: serde::Serialize>(stream: &mut TcpStream, status: u16, data: &T) {
-    let json_bytes = serde_json::to_vec(data).unwrap_or_else(|_| b"{}".to_vec());
-    let status_text = match status {
-        200 => "OK",
-        201 => "Created",
-        204 => "No Content",
-        _ => "Status",
-    };
-    let body_len = json_bytes.len();
-    let cors = cors_headers_for_current_request();
-    let header = format!(
-        "HTTP/1.1 {status} {status_text}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {body_len}\r\n{cors}Connection: close\r\n\r\n"
-    );
-    let _ = stream.write_all(header.as_bytes());
-    let _ = stream.write_all(&json_bytes);
-}
-
-fn send_error_response(stream: &mut TcpStream, status: u16, message: &str) {
-    let err_json = serde_json::json!({ "error": message });
-    let json_bytes = serde_json::to_vec(&err_json).unwrap_or_else(|_| b"{}".to_vec());
-    let body_len = json_bytes.len();
-    let cors = cors_headers_for_current_request();
-    let header = format!(
-        "HTTP/1.1 {status} Error\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {body_len}\r\n{cors}Connection: close\r\n\r\n"
-    );
-    let _ = stream.write_all(header.as_bytes());
-    let _ = stream.write_all(&json_bytes);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_default_vault_file_path() {
-        let p = get_default_vault_file_path();
-        assert!(p.to_string_lossy().contains(".account_manager"));
-        assert!(p.to_string_lossy().ends_with("accounts.vault"));
-    }
-
-    #[test]
-    fn test_is_trusted_origin_blocks_external_and_allows_loopback() {
-        assert!(is_trusted_origin("tauri://localhost"));
-        assert!(is_trusted_origin("https://tauri.localhost"));
-        assert!(is_trusted_origin("http://tauri.localhost"));
-        assert!(is_trusted_origin("http://127.0.0.1:28888"));
-        assert!(is_trusted_origin("http://localhost:5173"));
-        assert!(is_trusted_origin("http://[::1]:28888"));
-
-        assert!(!is_trusted_origin("https://evil.com"));
-        assert!(!is_trusted_origin("http://127.0.0.1.evil.com"));
-        assert!(!is_trusted_origin("http://localhost.attacker.org"));
-        assert!(!is_trusted_origin("http://127.0.0.1:80@evil.com"));
-        assert!(!is_trusted_origin("null"));
-    }
-
-    #[test]
-    fn test_is_bearer_token_valid_constant_time() {
-        let token = "abcdef0123456789";
-        assert!(is_bearer_token_valid(
-            Some("Bearer abcdef0123456789"),
-            token
-        ));
-        assert!(is_bearer_token_valid(
-            Some("bearer   abcdef0123456789  "),
-            token
-        ));
-        assert!(!is_bearer_token_valid(None, token));
-        assert!(!is_bearer_token_valid(
-            Some("Basic abcdef0123456789"),
-            token
-        ));
-        assert!(!is_bearer_token_valid(Some("Bearer wrong"), token));
-        assert!(!is_bearer_token_valid(Some("Bearer "), token));
-    }
-
-    #[test]
-    fn test_http_gateway_auth_cors_and_large_body_e2e() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        let vault = Arc::new(Mutex::new(VaultManager::new()));
-        let expected_token = get_or_init_gateway_token().to_string();
-
-        let send_raw = |raw_req: String| -> String {
-            let mut client = TcpStream::connect(addr).unwrap();
-            client.write_all(raw_req.as_bytes()).unwrap();
-            let mut out = Vec::new();
-            let _ = client.read_to_end(&mut out);
-            String::from_utf8_lossy(&out).to_string()
-        };
-
-        // Spawn a 3-request server loop
-        let v_srv = Arc::clone(&vault);
-        let srv_handle = thread::spawn(move || {
-            for _ in 0..3 {
-                if let Ok((stream, _)) = listener.accept() {
-                    handle_client(stream, Arc::clone(&v_srv), None);
-                }
-            }
-        });
-
-        // 1. External origin -> 403 Forbidden (no CORS wildcard)
-        let resp_403 = send_raw(
-            "POST /api/get_vault_status HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: https://evil.com\r\nContent-Length: 2\r\n\r\n{}".to_string(),
-        );
-        assert!(resp_403.starts_with("HTTP/1.1 403"));
-        assert!(!resp_403.contains("Access-Control-Allow-Origin: *"));
-
-        // 2. Trusted origin without Bearer token -> 401 Unauthorized
-        let resp_401 = send_raw(
-            "POST /api/get_vault_status HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://localhost:5173\r\nContent-Length: 2\r\n\r\n{}".to_string(),
-        );
-        assert!(resp_401.starts_with("HTTP/1.1 401"));
-
-        // 3. Trusted origin + valid Bearer + >8KB JSON payload -> 200 OK
-        let large_pad = "x".repeat(12 * 1024);
-        let large_body = format!("{{\"note\":\"{large_pad}\"}}");
-        let resp_200 = send_raw(format!(
-            "POST /api/get_vault_status HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://localhost:5173\r\nAuthorization: Bearer {expected_token}\r\nContent-Length: {}\r\n\r\n{large_body}",
-            large_body.len()
-        ));
-        assert!(resp_200.starts_with("HTTP/1.1 200 OK"));
-        assert!(resp_200.contains("Access-Control-Allow-Origin: http://localhost:5173"));
-        assert!(resp_200.contains("\"is_unlocked\":false"));
-
-        let _ = srv_handle.join();
     }
 }

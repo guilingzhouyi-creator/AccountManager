@@ -271,7 +271,14 @@ export const api = {
   setAccountNodeLock: (accountId: string, locked: boolean) =>
     tauriInvoke<GoogleAccount>('set_account_node_lock', { accountId, locked }),
   checkAgyStatus: () =>
-    tauriInvoke<{ agy_running: boolean; backend_port: number; has_pending_oauth: boolean }>('check_agy_status'),
+    tauriInvoke<{
+      agy_running: boolean;
+      backend_port: number;
+      has_pending_oauth: boolean;
+      last_finished_at?: number;
+      last_finished_profile?: string;
+      last_finished_account_id?: string;
+    }>('check_agy_status'),
   registerUrlShim: () => tauriInvoke<string>('register_url_shim'),
   unregisterUrlShim: () => tauriInvoke<string>('unregister_url_shim'),
   getRecentLogs: (lines?: number) =>

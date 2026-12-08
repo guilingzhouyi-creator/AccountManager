@@ -163,7 +163,8 @@ function sliceForWindows(outDir) {
     'index.html',
     'vite.config.ts',
     'tsconfig.json',
-    'tsconfig.node.json'
+    'tsconfig.node.json',
+    'package-lock.json',
   ];
 
   for (const item of copyList) {
@@ -176,6 +177,13 @@ function sliceForWindows(outDir) {
         fs.copyFileSync(srcPath, destPath);
       }
     }
+  }
+
+  const minifySrc = path.join(ROOT_DIR, 'scripts', 'build', 'minify-cdp.mjs');
+  if (fs.existsSync(minifySrc)) {
+    const minifyDestDir = path.join(outDir, 'scripts', 'build');
+    fs.mkdirSync(minifyDestDir, { recursive: true });
+    fs.copyFileSync(minifySrc, path.join(minifyDestDir, 'minify-cdp.mjs'));
   }
 
   // 2. 复制并切分 src-tauri (build.rs 会在需要时将临时 stub 隔离写入 OUT_DIR，不再预填充 target/release)
@@ -191,7 +199,7 @@ function sliceForWindows(outDir) {
     type: "module",
     scripts: {
       "dev": "vite",
-      "build": "vue-tsc && vite build",
+      "build": "node scripts/build/minify-cdp.mjs && vue-tsc && vite build",
       "preview": "vite preview",
       "test": "node --experimental-strip-types --test tests/*.test.ts",
       "build:binary": "npm run build && cd src-tauri && cargo build --release --bin AccountManager-w && cargo build --release -p am-launcher --bin Account-Manager-w",
@@ -239,7 +247,7 @@ bench = false
 unsafe_op_in_unsafe_fn = "deny"
 
 [dependencies]
-tauri = { version = "2.1", features = [], optional = true }
+tauri = { version = "2.13", features = [], optional = true }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 aes-gcm = "0.10"
@@ -265,7 +273,7 @@ diagnostics = []
 testing = []
 
 [build-dependencies]
-tauri-build = { version = "2.0", features = [], optional = true }
+tauri-build = { version = "2.8", features = [], optional = true }
 tauri-winres = "0.3"
 ${SHARED_CARGO_PROFILES}`;
   fs.writeFileSync(path.join(tauriDest, 'Cargo.toml'), winCargoToml, 'utf-8');
@@ -362,7 +370,8 @@ function sliceForMacOS(outDir) {
     'index.html',
     'vite.config.ts',
     'tsconfig.json',
-    'tsconfig.node.json'
+    'tsconfig.node.json',
+    'package-lock.json',
   ];
 
   for (const item of copyList) {
@@ -375,6 +384,13 @@ function sliceForMacOS(outDir) {
         fs.copyFileSync(srcPath, destPath);
       }
     }
+  }
+
+  const minifySrc = path.join(ROOT_DIR, 'scripts', 'build', 'minify-cdp.mjs');
+  if (fs.existsSync(minifySrc)) {
+    const minifyDestDir = path.join(outDir, 'scripts', 'build');
+    fs.mkdirSync(minifyDestDir, { recursive: true });
+    fs.copyFileSync(minifySrc, path.join(minifyDestDir, 'minify-cdp.mjs'));
   }
 
   // 2. 复制并切分 src-tauri
@@ -390,7 +406,7 @@ function sliceForMacOS(outDir) {
     type: "module",
     scripts: {
       "dev": "vite",
-      "build": "vue-tsc && vite build",
+      "build": "node scripts/build/minify-cdp.mjs && vue-tsc && vite build",
       "preview": "vite preview",
       "test": "node --experimental-strip-types --test tests/*.test.ts",
       "build:binary": "npm run build && cd src-tauri && cargo build --release --bin AccountManager-m && cargo build --release -p am-launcher --bin Account-Manager-m",
@@ -446,7 +462,7 @@ bench = false
 unsafe_op_in_unsafe_fn = "deny"
 
 [dependencies]
-tauri = { version = "2.1", features = [], optional = true }
+tauri = { version = "2.13", features = [], optional = true }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 aes-gcm = "0.10"
@@ -469,7 +485,7 @@ diagnostics = []
 testing = []
 
 [build-dependencies]
-tauri-build = { version = "2.0", features = [], optional = true }
+tauri-build = { version = "2.8", features = [], optional = true }
 ${SHARED_CARGO_PROFILES}`;
   fs.writeFileSync(path.join(tauriDest, 'Cargo.toml'), macCargoToml, 'utf-8');
 

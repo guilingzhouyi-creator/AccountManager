@@ -174,6 +174,9 @@ export interface LaunchResult {
   target_url: string;
   error?: string;
   warning?: string;
+  effective_proxy_url?: string;
+  effective_proxy_node?: string;
+  proxy_rebound?: boolean;
 }
 
 /**

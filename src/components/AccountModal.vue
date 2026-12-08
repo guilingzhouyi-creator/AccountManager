@@ -257,7 +257,7 @@ user@example.com----pwd123----recovery@example.com----JBSWY3DPEHPK3PXP
             <input
               type="text"
               v-model="form.proxy_url"
-              placeholder="例如: http://127.0.0.1:7890"
+              placeholder="留空则在启动时自动匹配本机活跃代理订阅端口"
               class="mono"
             />
           </div>

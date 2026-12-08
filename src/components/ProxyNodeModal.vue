@@ -99,7 +99,7 @@
             v-if="isCustomUrl"
             type="text"
             v-model="selectedProxyUrl"
-            placeholder="http://127.0.0.1:8329 或 http://127.0.0.1:7890"
+            placeholder="留空则自动适配本机活跃订阅端口 (如 http://127.0.0.1:<端口>)"
             class="custom-port-input mono"
           />
         </div>
@@ -353,7 +353,8 @@ async function handleSave(andLaunch: boolean) {
   saving.value = true;
   try {
     const nodeVal = selectedNode.value.trim();
-    const urlVal = selectedProxyUrl.value.trim() || 'http://127.0.0.1:8329';
+    const liveDefaultUrl = proxyEnv.value?.ports?.[0]?.url || '';
+    const urlVal = selectedProxyUrl.value.trim() || liveDefaultUrl;
     const updated = await api.bindAccountProxyNode(
       props.account.id,
       urlVal,

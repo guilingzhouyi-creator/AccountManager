@@ -245,7 +245,7 @@ const props = withDefaults(
   }
 );
 
-defineEmits<{
+const emit = defineEmits<{
   (e: 'edit', account: GoogleAccount): void;
   (e: 'delete', id: string): void;
   (e: 'open-proxy', account: GoogleAccount): void;
@@ -254,6 +254,7 @@ defineEmits<{
   (e: 'toggle-oauth', account: GoogleAccount): void;
   (e: 'quick-update-group', accountId: string, newGroup: string): void;
   (e: 'open-group-manager'): void;
+  (e: 'proxy-rebound', accountId: string, proxyUrl: string, proxyNode: string): void;
 }>();
 
 const showPassword = ref(false);
@@ -338,6 +339,14 @@ async function handleLaunchBrowser() {
   try {
     const res = await api.launchBrowser(props.account);
     if (res.ok) {
+      if (res.proxy_rebound) {
+        emit(
+          'proxy-rebound',
+          props.account.id,
+          res.effective_proxy_url || '',
+          res.effective_proxy_node || ''
+        );
+      }
       if (res.warning) {
         showToast(res.warning);
       } else {

@@ -301,6 +301,7 @@ const emit = defineEmits<{
   (e: 'quick-update-group', accountId: string, newGroup: string): void;
   (e: 'open-group-manager'): void;
   (e: 'sort-change', mode: SortMode): void;
+  (e: 'proxy-rebound', accountId: string, proxyUrl: string, proxyNode: string): void;
 }>();
 
 const lastClickedIndex = ref<number | null>(null);
@@ -548,6 +549,14 @@ async function launchBrowser(acc: GoogleAccount) {
   try {
     const res = await api.launchBrowser(acc);
     if (res.ok) {
+      if (res.proxy_rebound) {
+        emit(
+          'proxy-rebound',
+          acc.id,
+          res.effective_proxy_url || '',
+          res.effective_proxy_node || ''
+        );
+      }
       if (res.warning) {
         showToast(res.warning);
       } else {

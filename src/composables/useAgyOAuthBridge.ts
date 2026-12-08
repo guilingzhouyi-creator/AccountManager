@@ -20,8 +20,42 @@ export function useAgyOAuthBridge(options: {
   const agyRunning = ref(false);
   const showAgyMenu = ref(false);
 
+  const pendingOAuthAccountId = ref<string | null>(null);
+  const pendingOAuthStartedAt = ref<number>(0);
+
   let oauthPollTimer: number | null = null;
   let agyStatusTimer: number | null = null;
+
+  async function markAccountOAuthCompleted(targetAccountId?: string) {
+    const id = targetAccountId || pendingOAuthAccountId.value;
+    pendingOAuthAccountId.value = null;
+    if (!id) {
+      void options.loadAccounts();
+      return;
+    }
+
+    const idx = options.getAccounts().findIndex((a) => a.id === id);
+    if (idx !== -1) {
+      const existing = options.getAccounts()[idx];
+      if (!existing.oauth_authorized) {
+        const updated: GoogleAccount = {
+          ...existing,
+          oauth_authorized: true,
+          oauth_authorized_at: Date.now(),
+        };
+        try {
+          await api.updateAccount(updated);
+          options.setAccountAt(idx, updated);
+        } catch (saveErr) {
+          console.warn('持久化账号 OAuth 状态失败', saveErr);
+        }
+      }
+      options.showToast(`🎉 [${existing.account_email}] 已完成 Agy Studio OAuth 认证！`);
+    } else {
+      options.showToast('🎉 Agy Studio OAuth 认证成功完成！');
+    }
+    void options.loadAccounts();
+  }
 
   async function checkPendingOAuth() {
     try {
@@ -46,6 +80,15 @@ export function useAgyOAuthBridge(options: {
       agyRunning.value = Boolean(res.agy_running);
       if (res.has_pending_oauth && !pendingOAuthUrl.value) {
         void checkPendingOAuth();
+      }
+      if (
+        res.last_finished_at &&
+        pendingOAuthStartedAt.value > 0 &&
+        res.last_finished_at >= pendingOAuthStartedAt.value &&
+        (pendingOAuthAccountId.value || res.last_finished_account_id)
+      ) {
+        pendingOAuthStartedAt.value = 0;
+        await markAccountOAuthCompleted(res.last_finished_account_id || undefined);
       }
     } catch (err) {
       console.debug('[Agy] Status probe skipped:', err);
@@ -86,26 +129,26 @@ export function useAgyOAuthBridge(options: {
         api.logFromFrontend('error', `Failed to launch OAuth browser: ${errMsg}`, 'App');
         return;
       }
+      if (res.proxy_rebound) {
+        const idx = options.getAccounts().findIndex((a) => a.id === account.id);
+        if (idx !== -1) {
+          options.setAccountAt(idx, {
+            ...options.getAccounts()[idx],
+            proxy_url: res.effective_proxy_url || '',
+            proxy_node: res.effective_proxy_node || '',
+          });
+        }
+      }
       if (res.warning) {
         options.showToast(res.warning);
       }
 
-      const updated: GoogleAccount = {
-        ...account,
-        oauth_authorized: true,
-        oauth_authorized_at: Date.now(),
-      };
-      try {
-        await api.updateAccount(updated);
-        const idx = options.getAccounts().findIndex((a) => a.id === account.id);
-        if (idx !== -1) {
-          options.setAccountAt(idx, updated);
-        }
-      } catch (saveErr) {
-        console.warn('持久化账号 OAuth 状态失败', saveErr);
-      }
+      pendingOAuthAccountId.value = account.id;
+      pendingOAuthStartedAt.value = Date.now();
 
-      options.showToast(`🚀 已为 [${account.account_email}] 启动独立指纹沙箱，并标记 OAuth 授权状态`);
+      options.showToast(
+        `🚀 已为 [${account.account_email}] 启动独立指纹沙箱，请在浏览器中完成 OAuth 登录授权...`
+      );
       showOAuthModal.value = false;
       api.clearPendingOAuth();
       pendingOAuthUrl.value = null;
@@ -159,11 +202,11 @@ export function useAgyOAuthBridge(options: {
               }
             }
           });
-          listen<{ profile: string }>('oauth-finished', () => {
+          listen<{ profile: string; account_id?: string }>('oauth-finished', (event) => {
             showOAuthModal.value = false;
             pendingOAuthUrl.value = null;
-            options.showToast('🎉 Agy Studio OAuth 认证成功完成！指纹沙箱已平稳退出');
-            void options.loadAccounts();
+            pendingOAuthStartedAt.value = 0;
+            void markAccountOAuthCompleted(event.payload?.account_id);
           });
         })
         .catch((err) => {

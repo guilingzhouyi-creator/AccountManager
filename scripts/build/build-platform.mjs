@@ -115,8 +115,8 @@ function resolveTargetReleaseDir(tauriDir, targetTriple = '') {
           : path.join(buildRoot, RELEASE_PROFILE_NAME);
       }
     }
-  } catch {
-    // Fallback to default target dir below
+  } catch (err) {
+    console.warn(`[build-platform] cargo metadata fallback: ${err instanceof Error ? err.message : String(err)}`);
   }
   return targetTriple
     ? path.join(tauriDir, TARGET_DIR_NAME, targetTriple, RELEASE_PROFILE_NAME)

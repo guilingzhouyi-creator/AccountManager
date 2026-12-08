@@ -1,6 +1,7 @@
 (() => {
   // 安全闭包沙箱：配置直接封闭于 IIFE 局部作用域，禁止挂载到 window，阻断反爬特征扫描与明文泄露 (SEC-09)
   const AUTH = globalThis.__KV_AUTH_INJECTED__ || (typeof window !== 'undefined' && window.__KV_AUTH) || {
+    accountId: "",
     accountType: "Google",
     account: "",
     maskedAccount: "",
@@ -970,6 +971,29 @@
 
       try { document.body.appendChild(banner); } catch {}
 
+      let oauthFinishedReported = false;
+      const reportOAuthFinished = () => {
+        if (oauthFinishedReported) return;
+        oauthFinishedReported = true;
+        try {
+          const gwPort = Number(AUTH.gatewayPort) || 28888;
+          const headers = { 'Content-Type': 'application/json' };
+          if (AUTH.gatewayToken) {
+            headers['Authorization'] = `Bearer ${AUTH.gatewayToken}`;
+          }
+          fetch(`http://127.0.0.1:${gwPort}/api/browser_oauth_finished`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              profile: AUTH.profileCode || 'FP',
+              accountId: AUTH.accountId || '',
+            }),
+          }).catch(() => {});
+        } catch {}
+      };
+
+      reportOAuthFinished();
+
       let remain = 3;
       const timer = setInterval(() => {
         remain--;
@@ -977,18 +1001,7 @@
         if (numEl) numEl.textContent = String(remain);
         if (remain <= 0) {
           clearInterval(timer);
-          try {
-            const gwPort = Number(AUTH.gatewayPort) || 28888;
-            const headers = { 'Content-Type': 'application/json' };
-            if (AUTH.gatewayToken) {
-              headers['Authorization'] = `Bearer ${AUTH.gatewayToken}`;
-            }
-            fetch(`http://127.0.0.1:${gwPort}/api/browser_oauth_finished`, {
-              method: 'POST',
-              headers,
-              body: JSON.stringify({ profile: AUTH.profileCode || 'FP' })
-            }).catch(() => {});
-          } catch {}
+          reportOAuthFinished();
           setTimeout(() => {
             window.close();
           }, 300);

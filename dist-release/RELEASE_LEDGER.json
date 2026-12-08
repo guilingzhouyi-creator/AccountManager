@@ -1,5 +1,5 @@
 {
-  "lastUpdated": "2026-12-07T14:15:12.410Z",
+  "lastUpdated": "2026-12-08T04:01:12.494Z",
   "currentVersion": "0.2.3",
   "builds": [
     {
@@ -304,7 +304,7 @@
       "version": "0.2.3",
       "formattedVersion": "v0.2.3w",
       "platform": "windows",
-      "builtAt": "2026-12-07T14:15:12.409Z",
+      "builtAt": "2026-12-08T04:01:12.494Z",
       "artifacts": [
         "Account-Manager-v0.2.3-windows-x64-setup.exe",
         "Account-Manager-v0.2.3-windows-x64.zip",

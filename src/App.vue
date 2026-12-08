@@ -57,7 +57,7 @@
             </p>
             <div class="dd-actions">
               <button class="dd-btn primary" @click="handleRegisterShim(); showAgyMenu = false">
-                ⚙️ 注册 Windows 分发器
+                ⚙️ 注册 {{ isMacOSHost ? 'macOS' : 'Windows' }} 分发器
               </button>
               <button class="dd-btn" @click="handleUnregisterShim(); showAgyMenu = false">
                 注销分发器
@@ -362,6 +362,7 @@
           @toggle-oauth="handleToggleAccountOAuth"
           @quick-update-group="handleQuickUpdateGroup"
           @open-group-manager="showGroupManagerModal = true"
+          @proxy-rebound="handleProxyRebound"
         />
 
         <!-- 卡片视图 (紧凑 / 完整) -->
@@ -382,6 +383,7 @@
             @toggle-oauth="handleToggleAccountOAuth"
             @quick-update-group="handleQuickUpdateGroup"
             @open-group-manager="showGroupManagerModal = true"
+            @proxy-rebound="handleProxyRebound"
           />
         </div>
       </main>
@@ -568,6 +570,9 @@ import {
 } from './utils/group-helper';
 
 const appVersion = ref<AppVersionInfo | null>(null);
+const isMacOSHost =
+  typeof navigator !== 'undefined' &&
+  /Mac|Macintosh/i.test(`${navigator.platform || ''} ${navigator.userAgent || ''}`);
 const showLogModal = ref(false);
 const showGroupManagerModal = ref(false);
 const showBatchRenameModal = ref(false);
@@ -1160,10 +1165,28 @@ function handleProxyNodeUpdated(updated: GoogleAccount) {
   showToast(`已更新代理节点: ${updated.proxy_node || '未配置'}`);
 }
 
+function handleProxyRebound(accountId: string, proxyUrl: string, proxyNode: string) {
+  const idx = accounts.value.findIndex((a) => a.id === accountId);
+  if (idx !== -1) {
+    accounts.value[idx] = {
+      ...accounts.value[idx],
+      proxy_url: proxyUrl,
+      proxy_node: proxyNode,
+    };
+  }
+}
+
 async function handleLaunchBrowserFromModal(account: GoogleAccount) {
   try {
     const res = await api.launchBrowser(account);
     if (res.ok) {
+      if (res.proxy_rebound) {
+        handleProxyRebound(
+          account.id,
+          res.effective_proxy_url || '',
+          res.effective_proxy_node || ''
+        );
+      }
       if (res.warning) {
         showToast(res.warning);
       } else {
