@@ -1,0 +1,44 @@
+================================================================================
+         账号管理器 (Account Manager · macOS Universal 2)
+                       版本: v{{VERSION}}m (arm64 + x86_64)
+================================================================================
+
+【官方下载地址与校验归档】
+- 最新正式版发布页: https://github.com/guilingzhouyi-creator/GoogleAccountManager/releases/latest
+- 当前版本专属归档: https://github.com/guilingzhouyi-creator/GoogleAccountManager/releases/tag/v{{VERSION}}
+- 分发产物:
+  1. AccountManager-m-macOS.zip      (原生 .app 桌面应用包，含资源分支保留)
+  2. Account-Manager-m.tar.gz        (含 .app、CLI 独立二进制与一键安装脚本)
+  3. AccountManager-m / Account-Manager-m (Mach-O Universal 2 单文件二进制)
+  4. SHA256SUMS.txt / *-sbom.cdx.json (完整性校验与 CycloneDX 物料清单)
+
+--------------------------------------------------------------------------------
+【一键安装与 Gatekeeper（无法验证开发者）适配】
+
+方式一：使用随附自动安装脚本（推荐）
+  解压 Account-Manager-m.tar.gz 后，在终端进入解压目录执行：
+    chmod +x ./install-macos.sh && ./install-macos.sh
+  脚本将自动：
+  1. 移除从浏览器下载产生的 com.apple.quarantine 隔离标记 (xattr -cr)；
+  2. 将 AccountManager-m.app 安装至 /Applications（若无权限则安装到 ~/Applications）；
+  3. 刷新 macOS Launch Services URL 协议注册，便于 Agy Studio OAuth 接管联动。
+
+方式二：手动安装（适用于 AccountManager-m-macOS.zip）
+  1. 双击解压并将 AccountManager-m.app 拖入“应用程序”(/Applications)；
+  2. 首次运行若提示“无法验证开发者/已损坏，建议移到废纸篓”（未签名开源包常见现象）：
+     请打开终端执行：
+       xattr -cr /Applications/AccountManager-m.app
+     随后即可直接双击启动（或在“系统设置 -> 隐私与安全性”点击“仍要打开”）。
+
+方式三：独立 CLI / 便携单文件运行
+  - 确保当前环境存在 Chrome / Edge / Brave 等 Chromium 浏览器，直接赋予可执行权限后运行：
+      chmod +x ./Account-Manager-m
+      ./Account-Manager-m --version
+
+--------------------------------------------------------------------------------
+【数据目录、代理联动与校验】
+- 运行数据目录: ~/.account_manager/（首次启动自动迁移旧 ~/.google_account_manager/）
+- 代理客户端联动: 支持 Clash / Mihomo UNIX Socket、HTTP Controller 与 scutil 系统代理嗅探
+- SHA-256 校验:
+    shasum -a 256 -c SHA256SUMS.txt
+================================================================================

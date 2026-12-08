@@ -20,7 +20,7 @@ All credentials persist offline inside a single authenticated binary container (
 
 ---
 
-## 2. Loopback HTTP Gateway Security (`src-tauri/src/server.rs`)
+## 2. Loopback HTTP Gateway Security (`src-tauri/src/server/`)
 
 When the UI falls back to HTTP mode (port `28888` or dynamic loopback port):
 

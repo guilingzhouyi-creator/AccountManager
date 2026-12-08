@@ -10,7 +10,7 @@
    - All account credentials are encrypted locally using **Argon2id** (`m_cost = 65536 KiB`, `t_cost = 3`, `p_cost = 1`) and **AES-256-GCM** (`GACV` binary envelope: `Magic[4] + Version[2] + Salt[32] + Nonce[12] + Ciphertext + Tag[16]`).
    - Decrypted keys and master passwords implement `zeroize` scrubbing on lock and drop (`VaultManager::drop`).
    - Disk persistence writes to a temporary file + `fs::File::sync_all` + atomic rename with rolling backup rotation.
-2. **Loopback HTTP Gateway Defense (`server.rs`)**:
+2. **Loopback HTTP Gateway Defense (`server/{mod,auth,routes}.rs`)**:
    - Binds strictly to `127.0.0.1` (default port `28888`, fallback dynamic port) for browser fallback mode.
    - Authenticates requests with an ephemeral per-session CSPRNG Bearer token (`runtime_gateway.json`) validated via constant-time string comparison (`constant_time_str_eq`) and strict `Origin` allowlisting (`tauri://localhost`, `127.0.0.1`, `localhost`, `[::1]`).
 3. **Browser Sandbox & Credential Hygiene**:

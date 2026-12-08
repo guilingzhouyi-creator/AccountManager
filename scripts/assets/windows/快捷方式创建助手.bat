@@ -2,6 +2,9 @@
 chcp 65001 >nul
 title 账号管理器 - 桌面快捷方式创建助手
 
+set "SILENT_MODE=0"
+if /i "%~1"=="/silent" set "SILENT_MODE=1"
+
 echo ======================================================
 echo    账号管理器 (Windows) - 快捷方式助手
 echo ======================================================
@@ -19,7 +22,7 @@ if exist "%CORE_EXE%" (
     echo [错误] 未在当前目录下找到应用程序可执行文件！
     echo 请确保本脚本与 AccountManager-w.exe 或 Account-Manager-w.exe 位于同一目录下。
     echo.
-    pause
+    if "%SILENT_MODE%"=="0" pause
     exit /b 1
 )
 
@@ -28,25 +31,27 @@ echo 正在创建桌面与开始菜单快捷方式...
 echo.
 
 powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ^
+    "$targetExe = $env:TARGET_EXE; " ^
+    "$workDir = $env:SCRIPT_DIR; " ^
     "$wsh = New-Object -ComObject WScript.Shell; " ^
     "$desktop = [Environment]::GetFolderPath('Desktop'); " ^
     "Get-ChildItem -LiteralPath $desktop -Filter '*Google*.lnk' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue; " ^
     "$shortcutPath = Join-Path $desktop '账号管理器.lnk'; " ^
     "$shortcut = $wsh.CreateShortcut($shortcutPath); " ^
-    "$shortcut.TargetPath = '%TARGET_EXE%'; " ^
-    "$shortcut.WorkingDirectory = '%SCRIPT_DIR%'; " ^
+    "$shortcut.TargetPath = $targetExe; " ^
+    "$shortcut.WorkingDirectory = $workDir; " ^
     "$shortcut.Description = '账号管理器 (Account Manager)'; " ^
-    "$shortcut.IconLocation = '%TARGET_EXE%,0'; " ^
+    "$shortcut.IconLocation = ($targetExe + ',0'); " ^
     "$shortcut.Save(); " ^
     "$startMenu = [Environment]::GetFolderPath('Programs'); " ^
     "Get-ChildItem -LiteralPath $startMenu -Filter '*Google*.lnk' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue; " ^
     "$startShortcutPath = Join-Path $startMenu '账号管理器.lnk'; " ^
     "$startShortcut = $wsh.CreateShortcut($startShortcutPath); " ^
-    "$startShortcut.TargetPath = '%TARGET_EXE%'; " ^
-    "$startShortcut.WorkingDirectory = '%SCRIPT_DIR%'; " ^
+    "$startShortcut.TargetPath = $targetExe; " ^
+    "$startShortcut.WorkingDirectory = $workDir; " ^
     "$startShortcut.Description = '账号管理器 (Account Manager)'; " ^
-    "$startShortcut.IconLocation = '%TARGET_EXE%,0'; " ^
-    "$startShortcut.Save(); "
+    "$startShortcut.IconLocation = ($targetExe + ',0'); " ^
+    "$startShortcut.Save();"
 
 if %ERRORLEVEL% EQU 0 (
     echo [成功] 快捷方式已成功创建！
@@ -59,4 +64,4 @@ if %ERRORLEVEL% EQU 0 (
 )
 
 echo.
-pause
+if "%SILENT_MODE%"=="0" pause

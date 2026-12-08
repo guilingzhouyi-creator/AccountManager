@@ -20,7 +20,7 @@
 
 ---
 
-## 2. 本地回环 HTTP 网关防护（`src-tauri/src/server.rs`）
+## 2. 本地回环 HTTP 网关防护（`src-tauri/src/server/`）
 
 当应用运行在本地 HTTP 降级模式（默认 `127.0.0.1:28888`）时：
 

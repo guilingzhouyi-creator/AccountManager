@@ -319,6 +319,15 @@ export function setVersion(newVer) {
     }
   }
 
+  // Keep Cargo.lock in sync with Cargo.toml version updates when Cargo is available
+  const lockPathCargo = path.join(ROOT_DIR, 'src-tauri', 'Cargo.lock');
+  if (fs.existsSync(lockPathCargo)) {
+    spawnSync('cargo', ['update', '--workspace', '--offline', '--manifest-path', 'src-tauri/Cargo.toml'], {
+      cwd: ROOT_DIR,
+      stdio: 'ignore',
+    });
+  }
+
   // 4. Update src-tauri/tauri.conf.json
   const tauriPath = path.join(ROOT_DIR, 'src-tauri', 'tauri.conf.json');
   if (fs.existsSync(tauriPath)) {

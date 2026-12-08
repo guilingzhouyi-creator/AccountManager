@@ -43,8 +43,10 @@ dist-release/
 │   └── SHA256SUMS.txt
 └── macos/
     ├── AccountManager-m.app
-    ├── Account-Manager-m.tar.gz
+    ├── AccountManager-m-macOS.zip
+    ├── Account-Manager-m.tar.gz          # 内含 .app、双架构二进制与 INSTALL-macOS.txt / install-macos.sh
     ├── AccountManager-m / Account-Manager-m
+    ├── INSTALL-macOS.txt / install-macos.sh
     ├── RELEASE_INFO.json
     └── SHA256SUMS.txt
 ```

@@ -1,6 +1,6 @@
 {
-  "lastUpdated": "2026-12-08T04:01:12.494Z",
-  "currentVersion": "0.2.3",
+  "lastUpdated": "2026-12-08T11:17:46.732Z",
+  "currentVersion": "0.2.4",
   "builds": [
     {
       "version": "0.1.0",
@@ -308,6 +308,24 @@
       "artifacts": [
         "Account-Manager-v0.2.3-windows-x64-setup.exe",
         "Account-Manager-v0.2.3-windows-x64.zip",
+        "Account-Manager-w.exe",
+        "AccountManager-w.exe",
+        "WebView2Loader.dll",
+        "使用与安装说明.txt",
+        "卸载快捷方式.bat",
+        "快捷方式创建助手.bat"
+      ]
+    },
+    {
+      "version": "0.2.4",
+      "formattedVersion": "v0.2.4w",
+      "platform": "windows",
+      "builtAt": "2026-12-08T11:17:46.732Z",
+      "artifacts": [
+        "Account-Manager-v0.2.3-windows-x64-setup.exe",
+        "Account-Manager-v0.2.3-windows-x64.zip",
+        "Account-Manager-v0.2.4-windows-x64-setup.exe",
+        "Account-Manager-v0.2.4-windows-x64.zip",
         "Account-Manager-w.exe",
         "AccountManager-w.exe",
         "WebView2Loader.dll",

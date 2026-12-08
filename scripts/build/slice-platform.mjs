@@ -316,7 +316,18 @@ ${SHARED_CARGO_PROFILES}`;
       "icon": [
         "icons/icon.ico",
         "icons/icon.png"
-      ]
+      ],
+      "windows": {
+        "webviewInstallMode": {
+          "type": "downloadBootstrapper",
+          "silent": true
+        },
+        "nsis": {
+          "installMode": "currentUser",
+          "installerIcon": "icons/icon.ico",
+          "displayLanguageSelector": false
+        }
+      }
     }
   };
   fs.writeFileSync(path.join(tauriDest, 'tauri.conf.json'), JSON.stringify(winTauriConf, null, 2), 'utf-8');

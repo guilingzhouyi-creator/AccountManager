@@ -461,9 +461,25 @@ function buildMacOSNative() {
 `;
   fs.writeFileSync(path.join(appBundle, 'Contents', 'Info.plist'), plist, UTF8_ENCODING);
 
+  const macAssetDir = path.join(__dirname, '..', 'assets', 'macos');
+  const macReadmeSrc = path.join(macAssetDir, 'INSTALL-macOS.txt');
+  const macInstallerSrc = path.join(macAssetDir, 'install-macos.sh');
+  const macTarEntries = ['AccountManager-m', 'Account-Manager-m', 'AccountManager-m.app'];
+  if (fs.existsSync(macReadmeSrc)) {
+    const readmeTpl = fs.readFileSync(macReadmeSrc, UTF8_ENCODING);
+    fs.writeFileSync(path.join(releaseDist, 'INSTALL-macOS.txt'), readmeTpl.replace(/\{\{VERSION\}\}/g, version), UTF8_ENCODING);
+    macTarEntries.push('INSTALL-macOS.txt');
+  }
+  if (fs.existsSync(macInstallerSrc)) {
+    const installerDest = path.join(releaseDist, 'install-macos.sh');
+    fs.copyFileSync(macInstallerSrc, installerDest);
+    safeRun('chmod', ['+x', installerDest]);
+    macTarEntries.push('install-macos.sh');
+  }
+
   // 打包 tar.gz 与 macOS .app Zip 分发包
   const tarballPath = path.join(releaseDist, 'Account-Manager-m.tar.gz');
-  safeRun('tar', ['-czf', tarballPath, 'AccountManager-m', 'Account-Manager-m', 'AccountManager-m.app'], { cwd: releaseDist });
+  safeRun('tar', ['-czf', tarballPath, ...macTarEntries], { cwd: releaseDist });
 
   const appZipPath = path.join(releaseDist, 'AccountManager-m-macOS.zip');
   if (fs.existsSync(appZipPath)) {

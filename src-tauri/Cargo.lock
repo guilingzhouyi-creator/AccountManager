@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "account-manager-core"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -92,7 +92,7 @@ dependencies = [
 
 [[package]]
 name = "am-launcher"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "ruzstd",
  "tauri-winres",

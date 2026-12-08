@@ -3,47 +3,61 @@
                         版本: v{{VERSION}}w (x64)
 ================================================================================
 
-【产品简介】
-本应用是一款通用型工业级本地安全账号与浏览器指纹管理工具。
-- 零云端依赖：所有账号数据保存在本地单文件加密保险箱中，绝无网络外泄。
-- 银行级安全：采用 Argon2id 密码散列派生算法 + AES-256-GCM 高度防篡改加密。
-- 实时 2FA 令牌：内置 TOTP 算法，精准毫秒级同步计算六位动态验证码。
-- 多实例环境隔离：支持指定浏览器配置文件启动，杜绝多账号串号与 Cookie 污染。
+【官方下载地址与校验归档】
+- 最新正式版发布页: https://github.com/guilingzhouyi-creator/GoogleAccountManager/releases/latest
+- 当前版本专属归档: https://github.com/guilingzhouyi-creator/GoogleAccountManager/releases/tag/v{{VERSION}}
+- 分发清单:
+  1. Account-Manager-v{{VERSION}}-windows-x64-setup.exe  (NSIS 安装向导，推荐日常使用)
+  2. Account-Manager-v{{VERSION}}-windows-x64.zip        (绿色便携包，解压即用)
+  3. Account-Manager-w.exe                              (单文件高压缩启动器)
+  4. SHA256SUMS.txt / *-sbom.cdx.json                   (完整性校验与 CycloneDX 物料清单)
 
 --------------------------------------------------------------------------------
-【安装与运行方式】
-
-方式一：标准安装向导【推荐日常使用】
-  - 双击运行安装包：Account-Manager-v{{VERSION}}-windows-x64-setup.exe
-  - 自动安装至：%LOCALAPPDATA%\Programs\Account Manager
-  - 自动在桌面与开始菜单生成带图标快捷方式
-  - 支持 Windows 设置中的“应用和功能”一键干净卸载，无需管理员 UAC 提权。
-
-方式二：便携免安装版【推荐移动存储 / 开发者使用】
-  - 便携压缩包 (Account-Manager-v{{VERSION}}-windows-x64.zip) 解压至任意目录后，直接双击 AccountManager-w.exe 即可运行（同目录自带 WebView2Loader.dll，免二次解压）。
-  - 单文件启动器 (Account-Manager-w.exe) 单独发布于发行页，可任意拷贝单文件运行（内置 Zstd 高压缩自解压与退出自愈）。
-  - 快捷方式助手：双击运行“快捷方式创建助手.bat”，即可自动在桌面与开始菜单创建快捷方式。
-  - 清理快捷方式：双击“卸载快捷方式.bat”可一键清理之前创建的快捷方式。
+【产品核心特性】
+- 零云端依赖: 全部账号与 2FA 密钥均保存在本地加密保险箱，无遥测上传。
+- 银行级加密: Argon2id (64 MiB) + AES-256-GCM 认证加密容器与 zeroize 内存擦除。
+- 指纹隔离与代理联动: 独立 Chromium 沙箱、WebRTC/QUIC 防泄漏、自动嗅探本机 Clash/Mihomo
+  订阅真实 IP 并对齐 25 个国家/地区时区、语言与地理位置，精准联动 Agy Studio OAuth。
 
 --------------------------------------------------------------------------------
-【数据存储与备份说明】
-- 密码箱默认存储路径：
-  %USERPROFILE%\.account_manager\accounts.vault
-  （若存在旧版 %USERPROFILE%\.google_account_manager\ 数据，首次启动将自动无损迁移）
-- 数据迁移与备份：
-  只需备份上述 accounts.vault 单文件或应用内点击“备份/导出”，即可在任意电脑恢复全部数据。
-- 主密码遗忘警告：
-  基于零知识加密原理，本程序不存储主密码，密码丢失后数据无法恢复，请务必妥善记忆。
+【安装、静默部署与运行方式】
+
+方式一：标准安装向导（推荐日常使用）
+  - 交互安装: 双击运行 Account-Manager-v{{VERSION}}-windows-x64-setup.exe
+  - 静默安装 / 覆盖升级 (CLI):
+      Account-Manager-v{{VERSION}}-windows-x64-setup.exe /S
+  - 安装位置: %LOCALAPPDATA%\Programs\Account Manager（无需管理员 UAC 提权）
+  - 卸载入口: Windows 设置 -> “应用” -> “安装的应用” -> 搜索“Account Manager”
+
+方式二：绿色便携版（U 盘 / 开发者推荐）
+  - 解压 Account-Manager-v{{VERSION}}-windows-x64.zip 至任意非系统只读目录后，
+    直接双击 AccountManager-w.exe（同目录自带 WebView2Loader.dll，免二次解压）。
+  - 创建桌面/开始菜单快捷方式: 双击“快捷方式创建助手.bat”（支持传入 /silent 参数静默创建）。
+  - 清理快捷方式: 双击“卸载快捷方式.bat”（同样支持 /silent 参数）。
+
+方式三：单文件独立启动器（Account-Manager-w.exe）
+  - 内置 Zstd level-19 自解压与退出异常自愈，可独立拷贝至任意目录直接运行。
 
 --------------------------------------------------------------------------------
-【系统要求与环境依赖】
-1. 操作系统：Windows 10 1809 及以上 / Windows 11 (64-bit)
-2. 运行时依赖：Microsoft Edge WebView2 Runtime
-   （Windows 10 20H2 及 Windows 11 已默认内置；若首次运行提示缺少运行时，
-     可前往微软官网下载安装 WebView2 Evergreen Bootstrapper）
+【系统要求、SmartScreen 与 WebView2 适配】
+1. 操作系统: Windows 10 (1809+) / Windows 11 (x64)
+2. 运行时依赖: Microsoft Edge WebView2 Runtime
+   - Windows 11 及新版 Windows 10 已内置；NSIS 安装包已集成下载引导器，检测到缺失时将自动
+     静默安装 Evergreen WebView2 Runtime。
+3. Windows Defender SmartScreen 提示处理:
+   - 开源构建二进制暂未购买商业 EV 代码签名，若首次运行出现“Windows 已保护你的电脑”弹窗，
+     请核对 GitHub Release 页面的 SHA-256 哈希后，点击“更多信息 -> 仍要运行”。
 
 --------------------------------------------------------------------------------
-【文件校验与安全审计】
-发行包附带 SHA256SUMS.txt 与 RELEASE_INFO.json，您可通过以下命令自检文件完整性：
-  certutil -hashfile Account-Manager-v{{VERSION}}-windows-x64-setup.exe SHA256
+【数据存储与无损迁移】
+- 保险箱与运行数据根目录: %USERPROFILE%\.account_manager\
+  - 密码箱:   accounts.vault（首次启动自动从旧版 .google_account_manager\ 无损迁移）
+  - 运行日志: logs\app.log / events.jsonl / crash.log（已自动脱敏）
+- 遗忘主密码提醒: 基于零知识加密原则，程序不保存主密码，请务必妥善备份主密码与 .vault 文件。
+
+--------------------------------------------------------------------------------
+【SHA-256 完整性校验】
+下载后请对照 GitHub Release 中的 SHA256SUMS.txt 核验哈希:
+  PowerShell: Get-FileHash .\Account-Manager-v{{VERSION}}-windows-x64-setup.exe -Algorithm SHA256
+  CMD:        certutil -hashfile Account-Manager-v{{VERSION}}-windows-x64-setup.exe SHA256
 ================================================================================

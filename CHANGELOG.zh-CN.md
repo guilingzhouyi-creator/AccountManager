@@ -6,17 +6,25 @@
 
 ## [Unreleased]
 
+_暂无未发布变更。_
+
+---
+
+## [0.2.4] - 2026-12-08
+
 ### 新增能力（Added）
-- **双语开源门面、统一文档中心与版本档案**：补齐中英文成对的 `README*.md`、`CHANGELOG*.md`、`CONTRIBUTING*.md`、`SECURITY*.md`、`SUPPORT*.md`、`CODE_OF_CONDUCT*.md`、`LICENSE`、`deny.toml`、[`docs/`](docs/README.zh-CN.md) 技术指南、[`docs/releases/`](docs/releases/v0.2.3.md) 版本档案，以及自动化文档契约门禁 `npm run docs:verify`。
-- **R 盘统一开发规范与可移植快捷方式工具**：完善 `.editorconfig`、`.vscode/settings.json`、`AGENTS.md` 与 `src-tauri/.cargo/config.toml` 配置，新增 `npm run shortcut:update`，并将 `scripts/ops/update-desktop-shortcut.ps1` 改造为无硬编码盘符的动态路径解析。
-- **对标 Maint 的安全审计与可溯源发布流水线**：新增 `.github/workflows/security-audit.yml`（`cargo-audit`、`cargo-deny`、`zizmor` 与仓库卫生检查）与 `scripts/build/generate-sbom.mjs`（CycloneDX 1.5 SBOM）；全面升级 `windows-ci.yml`、`macos-ci.yml` 与 `release.yml`，引入全量 SHA 固定 Action、最小权限隔离、Tag/清单/更新日志一致性核验、草稿先行原子发布与 SLSA 构建出处证明。
+- **双语开源门面、统一文档中心与版本档案**：补齐中英文成对的 `README*.md`、`CHANGELOG*.md`、`CONTRIBUTING*.md`、`SECURITY*.md`、`SUPPORT*.md`、`CODE_OF_CONDUCT*.md`、`LICENSE`、`deny.toml`、[`docs/`](docs/README.zh-CN.md) 技术指南、[`docs/releases/v0.2.4.md`](docs/releases/v0.2.4.md) 版本档案，以及自动化文档契约门禁 `npm run docs:verify`。
+- **指纹浏览器一致性加固与 25 国/区 Geo 对齐**：深度加固 `src/assets/cdp/inject.js`（Metal/ANGLE WebGPU 对齐、Canvas/Audio/硬件指纹与原型链防护并自动豁免 Google 认证域）、扩展浏览器系统预设（`src-tauri/src/browser/fingerprint.rs`），并将 IP 时区/语言/地理位置映射扩展至 25 个常用地区（`src-tauri/src/browser/geo.rs`）。
+- **动态代理订阅 IP 绑定与 Agy Studio OAuth 状态持久化**：Agy Studio 联动 IP 绑定彻底取消硬编码，改为实时嗅探本机代理订阅节点与 Clash/Mihomo 控制器真实状态（`src-tauri/src/proxy/`），并持久化双向 `oauth_authorized` 认证记录（`c3d4265`）。
+- **双端安装适配与一键脚本增强**：在 `src-tauri/tauri.conf.json` 显式配置 Windows NSIS 用户级安装（`currentUser`）与 WebView2 自动下载引导（`downloadBootstrapper` 静默回退）；强化 `快捷方式创建助手.bat` / `卸载快捷方式.bat`（支持 `/silent`）与 `使用与安装说明.txt`；在 macOS `Account-Manager-m.tar.gz` 内置 `INSTALL-macOS.txt` 与 `install-macos.sh`（自动移除 Gatekeeper `com.apple.quarantine`、安装至 `/Applications` 并刷新 Launch Services）。
+- **对标 Maint 的安全审计与可溯源发布流水线**：统一 `.editorconfig`、`.vscode/settings.json`、`AGENTS.md` 与 `src-tauri/.cargo/config.toml`，新增 `npm run shortcut:update` 动态快捷方式脚本、`.github/workflows/security-audit.yml`（`cargo-audit`、`cargo-deny`、`zizmor`）、`scripts/build/generate-sbom.mjs`（CycloneDX 1.5 SBOM），以及草稿先行原子发布与 SLSA 构建出处证明流水线（`release.yml`）。
 
 ### 架构与变更（Changed）
-- **品牌统一为「账号管理器」、发行版零调试剥离与对标 Maint 性能/体积优化**：
-  - 将应用名称、窗口标题、二进制与包名全面统一为**账号管理器 / Account Manager**（`AccountManager-w.exe`、`Account-Manager-w.exe`、`AccountManager-m.app`、`com.local.accountmanager`），前端合并账号管理视图并支持自定义 `login_url`，运行时数据目录迁至 `~/.account_manager/` 并支持从旧版 `~/.google_account_manager/` 自动无损兼容迁移；同时更新桌面 `.lnk` 快捷方式并清理旧版图标。
-  - 对齐 `Maint` 工程基线：默认启用 `mimalloc` 全局分配器，强制非测试代码 `unwrap_used`/`expect_used`/`panic`/`unsafe_op_in_unsafe_fn = deny`；将诊断与测试封装迁至可选 Cargo Feature（`diagnostics` / `testing`），默认发行版严格仅保留运行日志系统；Vite 生产包全面剔除 `console.*`/`debugger` 与 sourcemap，链接阶段剥离符号（`-s` / `/DEBUG:NONE` / `-Wl,-dead_strip`），并新增 `npm run verify:prod`（PE32+ 零符号/零调试目录校验）与 `npm run clean:deep` 磁盘回收。
-- **底层无头遥测全英文化与 CLI 凭据防泄露加固**：将全部底层运行日志（`app.log`、`events.jsonl`、`crash.log`、Panic 钩子、`log_from_frontend`）、`WindowState` 输出、`gam-agent-diagnostics/v1` 诊断异常建议与 `proxy.client_name` 以及无头 CLI 子命令统一规范为纯正 ASCII 英文与标准子系统标签（`PROXY`、`WINDOW`、`CLI`、`VERSION`、`SHIM`、`MAIN`、`PANIC`）；`list` 命令默认掩码密码并新增 `--reveal-secrets` 显式开关（同时保留桌面 GUI 本地化交互体验），并配套自动化回归单测防止非 ASCII 日志回流。
-- **macOS 原生 Agy Studio 接管对齐、模块化拆分与静态零告警收口**：在 macOS 补齐与 Windows 等价的 Agy Studio OAuth 接管全链路（`CoreFoundation`/`CoreServices` Launch Services 默认浏览器备份/切换/退出还原、`lsregister` 注册、`Info.plist` `CFBundleURLTypes` `http`/`https` 声明、`tauri::RunEvent::Opened` 事件捕获、防自循环透传、`GoogleAccountManager-m` 桌面特性构建及单实例 `--oauth-url` 转发）；拆解 `logger.rs` 与 `src/App.vue`；移除失效远端 Linux SSH 工具并统一 `macos-latest` 原生 CI；补齐 `license = "MIT"` 并升级 `Cargo.lock` 修复上游依赖告警；消除包括 macOS `scutil` `manual_strip` 在内的全平台 Clippy `-D warnings`、`rustfmt` 与 Oxlint 告警。
+- **品牌统一为「账号管理器」、独立 `am-launcher` 解压器与发行版零调试剥离**：
+  - 全面统一应用名称、窗口标题、快捷键与包名为**账号管理器 / Account Manager**（`AccountManager-w.exe`、`Account-Manager-w.exe`、`AccountManager-m.app`、`com.local.accountmanager`），支持统一多账号视图与自定义 `login_url`，数据目录迁至 `~/.account_manager/` 并兼容无损迁移旧 `~/.google_account_manager/`。
+  - 将 `Account-Manager-w` / `Account-Manager-m` 拆出至独立工作区 crate `src-tauri/launcher/`（`am-launcher`，Zstd level-19 与纯 Rust `ruzstd` 流式解压，零 Tauri/加密/mimalloc 体积耦合）；主核心默认启用 `mimalloc-alloc`，非测试代码全面启用 `unwrap_used`/`expect_used`/`panic`/`unsafe_op_in_unsafe_fn = deny`，剥离前端 `console.*`/sourcemap 与二进制符号（`npm run verify:prod`），并在版本递增时同步刷新 `Cargo.lock`。
+- **底层无头遥测全英文化与 CLI 凭据防泄露加固**：全部底层运行日志（`app.log`、`events.jsonl`、`crash.log`）、`WindowState`、`gam-agent-diagnostics/v1` 及 CLI 子命令统一规范为纯 ASCII 英文与标准子系统标签（`PROXY`、`WINDOW`、`CLI`、`VERSION`、`SHIM`、`MAIN`、`PANIC`）；`list` 命令默认掩码密码并提供 `--reveal-secrets` 开关（桌面 UI 保持中文体验）。
+- **核心模块细粒度拆分、macOS 原生 OAuth 接管与依赖升级**：将 Rust 单体文件拆解为 `browser/launcher/{mod,vault_sync,tests}.rs`、`server/{mod,auth,routes,tests}.rs`、`shim/{mod,windows,macos,tests}.rs` 与 `logger/{mod,sanitizer,rotation,diagnostics,tests}.rs`；提取 Vue Composables（`useVaultSettings`、`useAccountSelection`、`useAgyOAuthBridge`）；补齐 macOS Launch Services 协议接管（`shim/macos.rs`）；移除失效远端 Linux SSH 工具；升级 `argon2`（`0.6.0`）、`@vitejs/plugin-vue`（`6.1.1`）与 `vue-tsc`（`3.4.0`），通过 0 告警静态门禁及全部 166 项测试（`59 TS + 107 Rust`）。
 
 ---
 

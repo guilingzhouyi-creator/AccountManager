@@ -4,7 +4,7 @@
 
 `Account Manager` pairs a reactive **Vue 3 + TypeScript** frontend with a modular **Rust** backend compiled into two complementary binaries:
 
-1. **`AccountManager-w` / `AccountManager-m`** (`default = ["desktop", "mimalloc-alloc"]`): Tauri 2.1 WebView desktop shell with native IPC, Win32/macOS window-state persistence, single-instance mutex locking, and zero `diagnostics`/`testing` payload in release builds.
+1. **`AccountManager-w` / `AccountManager-m`** (`default = ["desktop", "mimalloc-alloc"]`): Tauri 2.13 WebView desktop shell with native IPC, Win32/macOS window-state persistence, single-instance mutex locking, and zero `diagnostics`/`testing` payload in release builds.
 2. **`Account-Manager-w` / `Account-Manager-m`** (`am-launcher` crate in `src-tauri/launcher/src/main.rs`): Minimal standalone self-extracting bootstrapper embedding Zstd-compressed release payloads (`GAM_CORE_EXE_PATH`, `GAM_WEBVIEW2_LOADER_PATH`) decoded via pure-Rust `ruzstd`, with fast `--version` response and automatic post-exit hijack recovery.
 
 ---
@@ -41,8 +41,8 @@ sequenceDiagram
 | Subsystem | Files | Responsibilities |
 | :--- | :--- | :--- |
 | **Vault & Crypto** | `crypto.rs`, `vault.rs`, `totp.rs`, `models.rs` | `GACV` encrypted file IO, `Argon2id` + `AES-256-GCM`, schema migration (`V1 -> V2`), RFC 6238 TOTP |
-| **Paths & OS Integration** | `paths.rs`, `dialog.rs`, `window_state.rs`, `shim.rs` | `~/.account_manager/` hierarchy (auto-migrating `.google_account_manager`), native file pickers, geometry restoration, Agy URL protocol shim |
-| **Browser Isolation** | `browser/{mod,detector,fingerprint,geo,launcher,session}.rs` | Chromium binary discovery, deterministic fingerprint/geo profiles, extension mounting, PID session tracking |
-| **Proxy Orchestrator** | `proxy/{mod,types,discovery,controller,parser,allocator}.rs` | Process/port sniffing (`proxy_db.json`), Clash/Mihomo HTTP/NamedPipe/UnixSocket controller switching |
+| **Paths & OS Integration** | `paths.rs`, `dialog.rs`, `window_state.rs`, `shim/{mod,windows,macos}.rs` | `~/.account_manager/` hierarchy (auto-migrating `.google_account_manager`), native file pickers, geometry restoration, Agy URL protocol shim |
+| **Browser Isolation** | `browser/{mod,detector,fingerprint,geo,session}.rs`, `browser/launcher/{mod,vault_sync}.rs` | Chromium binary discovery, deterministic Metal/ANGLE stealth profiles, 25-region geo alignment, extension mounting, PID session tracking |
+| **Proxy Orchestrator** | `proxy/{mod,types,discovery,controller,parser,allocator}.rs` | Live subscription & process/port sniffing (`proxy_db.json`), dynamic IP binding, Clash/Mihomo HTTP/NamedPipe/UnixSocket switching |
 | **Logging System** | `logger/{mod,sanitizer,rotation}.rs` *(optional feature `diagnostics`)* | Dual-sink `app.log` + `events.jsonl`, log coalescing, `.gz` rotation, lock-free `crash.log` |
-| **IPC & Gateway** | `commands.rs`, `server.rs`, `main.rs`, `constants.rs`, `version.rs` | Tauri IPC commands, Bearer-protected loopback HTTP server, CLI `--oauth-proxy` / `--version` dispatch |
+| **IPC & Gateway** | `commands.rs`, `server/{mod,auth,routes}.rs`, `main.rs`, `constants.rs`, `version.rs` | Tauri IPC commands, Bearer-protected loopback HTTP server, CLI `--oauth-proxy` / `--version` dispatch |

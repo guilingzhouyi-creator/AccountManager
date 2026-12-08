@@ -10,7 +10,7 @@
    - 所有账号凭据均通过 **Argon2id**（`m_cost = 65536 KiB`、`t_cost = 3`、`p_cost = 1`）与 **AES-256-GCM** 在本地加密存储（`GACV` 封装头：`Magic[4] + Version[2] + Salt[32] + Nonce[12] + Ciphertext + Tag[16]`）。
    - 派生主密钥与主密码在锁库或对象销毁时通过 `zeroize` 强制清零。
    - 落盘写入严格采用 `.tmp` 临时文件 + `sync_all` 物理刷盘 + 原子重命名覆盖与备份轮转。
-2. **本地回环 HTTP 网关防护（`server.rs`）**：
+2. **本地回环 HTTP 网关防护（`server/{mod,auth,routes}.rs`）**：
    - 仅绑定 `127.0.0.1`（默认 `28888` 端口，冲突时自动探测回落），绝不暴露公网监听接口。
    - 每次启动通过密码学安全随机数生成一次性会话 Bearer Token（`runtime_gateway.json`），结合常量时间比对（`constant_time_str_eq`）与严格 `Origin` 白名单（`tauri://localhost`、`127.0.0.1`、`localhost`、`[::1]`）阻断跨站拖库。
 3. **浏览器指纹沙箱与凭据擦除**：
