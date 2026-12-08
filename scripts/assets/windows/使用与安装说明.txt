@@ -51,7 +51,8 @@
 --------------------------------------------------------------------------------
 【数据存储与无损迁移】
 - 保险箱与运行数据根目录: %USERPROFILE%\.account_manager\
-  - 密码箱:   accounts.vault（首次启动自动从旧版 .google_account_manager\ 无损迁移）
+  - 密码箱:   accounts.vault（首次解锁旧版 GACV 库将自动生成 .v02_archive.bak 冷备份并
+              单向升迁至不可逆 AMVT v2 / Schema v3；旧目录将封存至 .google_account_manager.retired_v02）
   - 运行日志: logs\app.log / events.jsonl / crash.log（已自动脱敏）
 - 遗忘主密码提醒: 基于零知识加密原则，程序不保存主密码，请务必妥善备份主密码与 .vault 文件。
 

@@ -120,7 +120,7 @@ import { ref, onMounted } from 'vue';
 import { api } from '../api';
 import { parseAccountText } from '../utils/parser';
 import { copyToClipboard } from '../utils/clipboard';
-import type { GoogleAccount } from '../types';
+import type { AccountEntity } from '../types';
 import {
   normalizeGroupName,
   createGroupAliasAllocator,
@@ -128,7 +128,7 @@ import {
 
 const props = defineProps<{
   existingGroups?: string[];
-  accounts?: GoogleAccount[];
+  accounts?: AccountEntity[];
 }>();
 
 const emit = defineEmits(['close', 'toast', 'refresh']);
@@ -143,7 +143,7 @@ const importGroup = ref('');
 const importing = ref(false);
 const importError = ref('');
 const parsedCount = ref(0);
-let parsedList: Partial<GoogleAccount>[] = [];
+let parsedList: Partial<AccountEntity>[] = [];
 
 async function refreshExport() {
   try {

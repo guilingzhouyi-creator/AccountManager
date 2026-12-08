@@ -2,7 +2,7 @@
 //! File Path: src-tauri/src/main.rs
 //! Architecture Role: Presentation Host & Tauri Process Coordinator
 //! Dependencies & Triggers:
-//!   - Entry point for desktop binary `GoogleAccountManager-w` (Windows) / `GoogleAccountManager-m` (macOS).
+//!   - Entry point for desktop binary `AccountManager-w` (Windows) / `AccountManager-m` (macOS).
 //!   - Handles CLI arguments (`--register-shim`, `--oauth-proxy`, `--standalone`, `--browser-open`).
 //!   - Instantiates Tauri runtime, sets up IPC handlers, and orchestrates graceful termination.
 //!
@@ -45,7 +45,7 @@ use account_manager_core::{
     get_current_totp, init_logger, log_debug, log_error, log_info, log_warn,
     server::{read_runtime_gateway_info, set_pending_oauth_url},
     shim::is_agy_oauth,
-    GoogleAccount, VaultManager,
+    AccountEntity, VaultManager,
 };
 use std::env;
 use std::path::Path;
@@ -621,7 +621,7 @@ fn run_cli(args: &[String]) {
                 eprintln!("[CLI] ERROR: Failed to unlock vault: {}", e);
                 return;
             }
-            let acc = GoogleAccount {
+            let acc = AccountEntity {
                 id: String::new(),
                 account_type: if args.len() > 10 {
                     args[10].clone()

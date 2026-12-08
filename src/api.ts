@@ -19,7 +19,7 @@
  */
 
 import type {
-  GoogleAccount,
+  AccountEntity,
   VaultStatus,
   VaultFileMetadata,
   TotpResult,
@@ -208,15 +208,15 @@ export const api = {
   lockVault: () => tauriInvoke<VaultStatus>('lock_vault'),
   changeVaultPassword: (currentPassword: string, newPassword: string) =>
     tauriInvoke<void>('change_vault_password', { currentPassword, newPassword }),
-  listAccounts: () => tauriInvoke<GoogleAccount[]>('list_accounts'),
-  createAccount: (account: Partial<GoogleAccount>) =>
-    tauriInvoke<GoogleAccount>('create_account', { account }),
-  updateAccount: (account: GoogleAccount) =>
-    tauriInvoke<GoogleAccount>('update_account', { account }),
-  batchUpdateAccounts: (accounts: GoogleAccount[]) =>
+  listAccounts: () => tauriInvoke<AccountEntity[]>('list_accounts'),
+  createAccount: (account: Partial<AccountEntity>) =>
+    tauriInvoke<AccountEntity>('create_account', { account }),
+  updateAccount: (account: AccountEntity) =>
+    tauriInvoke<AccountEntity>('update_account', { account }),
+  batchUpdateAccounts: (accounts: AccountEntity[]) =>
     tauriInvoke<number>('batch_update_accounts', { accounts }),
   deleteAccount: (id: string) => tauriInvoke<void>('delete_account', { id }),
-  batchImportAccounts: (records: Partial<GoogleAccount>[]) =>
+  batchImportAccounts: (records: Partial<AccountEntity>[]) =>
     tauriInvoke<number>('batch_import_accounts', { records }),
   batchSetAccountGroup: (accountIds: string[], group: string) =>
     tauriInvoke<number>('batch_set_account_group', { accountIds, group }),
@@ -234,7 +234,7 @@ export const api = {
   importAccountsJson: (jsonContent: string) =>
     tauriInvoke<number>('import_accounts_json', { jsonContent }),
   getTotp: (secret: string) => tauriInvoke<TotpResult>('get_totp', { secret }),
-  launchBrowser: (account: GoogleAccount, dataDir?: string, targetUrl?: string, syncHostPasswords?: boolean) =>
+  launchBrowser: (account: AccountEntity, dataDir?: string, targetUrl?: string, syncHostPasswords?: boolean) =>
     tauriInvoke<LaunchResult>('launch_browser', { account, dataDir, targetUrl, syncHostPasswords }),
   getPendingOAuth: async (): Promise<string | null> => {
     try {
@@ -262,14 +262,14 @@ export const api = {
     proxyNode: string,
     locked: boolean
   ) =>
-    tauriInvoke<GoogleAccount>('bind_account_proxy_node', {
+    tauriInvoke<AccountEntity>('bind_account_proxy_node', {
       accountId,
       proxyUrl,
       proxyNode,
       locked,
     }),
   setAccountNodeLock: (accountId: string, locked: boolean) =>
-    tauriInvoke<GoogleAccount>('set_account_node_lock', { accountId, locked }),
+    tauriInvoke<AccountEntity>('set_account_node_lock', { accountId, locked }),
   checkAgyStatus: () =>
     tauriInvoke<{
       agy_running: boolean;

@@ -40,8 +40,8 @@ sequenceDiagram
 
 | Subsystem | Files | Responsibilities |
 | :--- | :--- | :--- |
-| **Vault & Crypto** | `crypto.rs`, `vault.rs`, `totp.rs`, `models.rs` | `GACV` encrypted file IO, `Argon2id` + `AES-256-GCM`, schema migration (`V1 -> V2`), RFC 6238 TOTP |
-| **Paths & OS Integration** | `paths.rs`, `dialog.rs`, `window_state.rs`, `shim/{mod,windows,macos}.rs` | `~/.account_manager/` hierarchy (auto-migrating `.google_account_manager`), native file pickers, geometry restoration, Agy URL protocol shim |
+| **Vault & Crypto** | `crypto.rs`, `vault.rs`, `legacy_upgrade.rs`, `totp.rs`, `models.rs` | AAD-bound `AMVT v2` container, `Argon2id` + `AES-256-GCM`, quarantined one-way `GACV v1 -> AMVT v2` / `Schema v3` promotion & anti-downgrade, RFC 6238 TOTP |
+| **Paths & OS Integration** | `paths.rs`, `dialog.rs`, `window_state.rs`, `shim/{mod,windows,macos}.rs` | `~/.account_manager/` hierarchy (one-time archival of `.google_account_manager.retired_v02`), native file pickers, geometry restoration, Agy URL protocol shim |
 | **Browser Isolation** | `browser/{mod,detector,fingerprint,geo,session}.rs`, `browser/launcher/{mod,vault_sync}.rs` | Chromium binary discovery, deterministic Metal/ANGLE stealth profiles, 25-region geo alignment, extension mounting, PID session tracking |
 | **Proxy Orchestrator** | `proxy/{mod,types,discovery,controller,parser,allocator}.rs` | Live subscription & process/port sniffing (`proxy_db.json`), dynamic IP binding, Clash/Mihomo HTTP/NamedPipe/UnixSocket switching |
 | **Logging System** | `logger/{mod,sanitizer,rotation}.rs` *(optional feature `diagnostics`)* | Dual-sink `app.log` + `events.jsonl`, log coalescing, `.gz` rotation, lock-free `crash.log` |

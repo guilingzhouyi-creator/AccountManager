@@ -2,21 +2,22 @@
 
 > [English](security-and-cryptography.md) · [简体中文](security-and-cryptography.zh-CN.md) · [文档中心](README.zh-CN.md)
 
-## 1. 单文件 `.vault` 二进制封装格式（`GACV`）
+## 1. 单文件 `.vault` 二进制封装格式（`AMVT` v2 · 全头 AAD 防降级容器）
 
-所有账号凭据均以单文件离线密文容器存储（默认路径：`~/.account_manager/accounts.vault`，并自动兼容无损迁移旧 `~/.google_account_manager/`）：
+所有账号凭据均以单文件离线密文容器存储（默认路径：`~/.account_manager/accounts.vault`；旧目录在首次迁入后自动归档退役至 `~/.google_account_manager.retired_v02`，旧 `GACV v1` 库经一次性冷备份 `<vault>.v02_archive.bak` 后单向升迁至 `AMVT v2`，不可逆回退）：
 
 ```text
-+-------------------+--------------------+--------------------+--------------------+----------------------------+
-| MAGIC (4 Bytes)   | VERSION (2 Bytes)  | SALT (32 Bytes)    | NONCE (12 Bytes)   | CIPHERTEXT + TAG (var)     |
-| b"GACV"           | 0x0001 (大端序)    | CSPRNG 随机 Salt   | AES-GCM Nonce      | 密文 JSON + 16B 认证 Tag   |
-+-------------------+--------------------+--------------------+--------------------+----------------------------+
++-------------+------------+----------+---------------+------------+-------------+-------------+------------------+
+| MAGIC (4B)  | VER (2B)   | FLAGS(2) | MIN_APP (4B)  | SALT (32B) | NONCE (12B) | RESERVED(8) | 密文 + TAG (var) |
+| b"AMVT"     | 0x0002 BE  | 0x0001   | [0, 3, 0, 0]  | Argon2id   | AES-GCM IV  | 0x00...     | JSON + 16B Tag   |
++-------------+------------+----------+---------------+------------+-------------+-------------+------------------+
+\__________________________________ 64 字节全头绑定 AES-256-GCM AAD 认证数据 __________________________________/
 ```
 
 - **密钥派生（KDF）**：采用 **Argon2id**（`m_cost = 65536 KiB`、`t_cost = 3`、`p_cost = 1`）派生 256 位加密主密钥（`ARGON2_SALT_LENGTH = 32` 由 `constants.rs` 统一约束）。
-- **认证加密（AEAD）**：采用 **AES-256-GCM**（`AES_GCM_NONCE_LENGTH = 12`）。文件头、密文或 16 字节认证标签发生任何字节篡改均会在解密阶段被确定性拦截。
-- **内存清零（`zeroize`）**：锁库或 `VaultManager::drop` 时对主密码、派生主密钥及中间缓冲执行内存覆写清零。
-- **崩溃安全原子落盘**：保存先写入 `.tmp` 临时文件并执行 `sync_all` 物理刷盘，随后轮转备份并原子重命名替换目标 `.vault` 文件。
+- **全头 AAD 认证加密（AEAD）**：采用 **AES-256-GCM**（`AES_GCM_NONCE_LENGTH = 12`），将 64 字节文件头作为 Associated Data 绑定加密；文件头标志位、版本号或密文认证标签任何字节篡改均会被确定的校验拦阻。
+- **双层不可逆防降级**：`<= v0.2.4` 旧版本无法解析 `AMVT v2` 魔数头；同时结构内封存 `Schema v3`（含 `min_app_version`），低版本程序拒绝降级打开（`MinimumAppVersionRequired` / `DowngradeBlocked`）。
+- **内存清零与崩溃安全原子落盘**：主密码、密钥及解密明文在锁库和析构时执行 `zeroize` 擦除；写入采用 `.tmp` + `sync_all` + 滚动备份与原子重命名。
 
 ---
 

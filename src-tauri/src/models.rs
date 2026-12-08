@@ -1,41 +1,27 @@
-//! Module: Account & Vault Data Models Schema
+//! Module: Account & Vault Data Models Schema (v3 Non-Downgradable Contract)
 //! File Path: src-tauri/src/models.rs
-//! Architecture Role: Domain Entities & Data Serialization Contracts
-//! Dependencies & Triggers:
-//!   - Serialized to encrypted JSON payload in `vault.rs`.
-//!   - Passed across IPC boundaries via Tauri commands and Vue stores.
-//!
-//! Responsibilities:
-//!   - Define schema for Google/ChatGPT/Other accounts (`AccountEntity` / `GoogleAccount`).
-//!   - Enforce backward-compatible serde attributes (aliased field names, default fallbacks).
-//!   - Model vault metadata, TOTP calculation results, and runtime proxy configurations.
-//!
-//! Exit Semantics & Design Rationale:
-//!   - Schema versioning handles field additions without breaking existing encrypted vaults.
-//!   - Human-Recoverable Operations Protocol:
-//!     - Field Missing: All non-essential fields use `#[serde(default)]` to prevent deserialization failure.
-//!   - Agent Quick Reference:
-//!     - Primary structs: `GoogleAccount`, `VaultData`, `VaultStatus`, `TotpResult`
+//! Architecture Role: Domain Entities & Canonical Serialization Contracts
 
 use serde::{Deserialize, Serialize};
+use std::cmp::Ordering;
 
 fn default_account_type() -> String {
     "General".to_string()
 }
 
-/// 账号数据实体（兼容历史 Google / ChatGPT / Other 与通用自定义登录入口）
+/// 账号数据实体（Schema v3 标准规范结构；已彻底退役历史 GoogleAccount 别名与旧 Serde 字段别名）
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AccountEntity {
     #[serde(default)]
     pub id: String,
 
     #[serde(default = "default_account_type")]
-    pub account_type: String, // 历史兼容分类 ("General" | "Google" | "ChatGPT" | "Other")
+    pub account_type: String,
 
     #[serde(default)]
-    pub login_url: String, // 自定义登录入口 URL（为空时回退历史 account_type 默认页）
+    pub login_url: String,
 
-    #[serde(default, alias = "account")]
+    #[serde(default)]
     pub account_email: String,
 
     #[serde(default)]
@@ -53,10 +39,10 @@ pub struct AccountEntity {
     #[serde(default)]
     pub recovery_phone: String,
 
-    #[serde(default, alias = "secret_key")]
+    #[serde(default)]
     pub two_factor_secret: String,
 
-    #[serde(default, alias = "initial_secret_key")]
+    #[serde(default)]
     pub initial_two_factor_secret: String,
 
     #[serde(default)]
@@ -74,7 +60,7 @@ pub struct AccountEntity {
     #[serde(default)]
     pub reg_region: String,
 
-    #[serde(default, alias = "note")]
+    #[serde(default)]
     pub notes: String,
 
     #[serde(default)]
@@ -89,7 +75,7 @@ pub struct AccountEntity {
     #[serde(default)]
     pub node_locked: bool,
 
-    #[serde(default, alias = "category", alias = "tag")]
+    #[serde(default)]
     pub group: String,
 
     #[serde(default)]
@@ -138,21 +124,52 @@ impl Default for AccountEntity {
     }
 }
 
-/// 向后兼容的别名，确保原有代码无缝编译
-pub type GoogleAccount = AccountEntity;
-pub type AccountRecord = AccountEntity;
-
-pub const CURRENT_VAULT_SCHEMA_VERSION: u32 = 2;
+pub const CURRENT_VAULT_SCHEMA_VERSION: u32 = 3;
 
 fn default_vault_version() -> u32 {
     CURRENT_VAULT_SCHEMA_VERSION
 }
 
-/// 保险箱内容数据结构（序列化后被 AES-GCM 加密）
+fn default_min_app_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
+pub fn parse_semver_triplet(ver: &str) -> (u64, u64, u64) {
+    let trimmed = ver.trim().trim_start_matches('v');
+    let core = trimmed.split(['-', '+']).next().unwrap_or("");
+    let mut parts = core.split('.');
+    let major = parts
+        .next()
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(0);
+    let minor = parts
+        .next()
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(0);
+    let patch = parts
+        .next()
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(0);
+    (major, minor, patch)
+}
+
+pub fn compare_semver(a: &str, b: &str) -> Ordering {
+    parse_semver_triplet(a).cmp(&parse_semver_triplet(b))
+}
+
+/// 保险箱内容数据结构（Schema v3：携带不可降级版本锁与唯一库标识）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VaultData {
     #[serde(default = "default_vault_version")]
     pub version: u32,
+    #[serde(default)]
+    pub vault_id: String,
+    #[serde(default = "default_min_app_version")]
+    pub min_app_version: String,
+    #[serde(default)]
+    pub upgraded_from_version: u32,
+    #[serde(default)]
+    pub upgraded_at: i64,
     #[serde(default)]
     pub accounts: Vec<AccountEntity>,
     #[serde(default)]
@@ -162,7 +179,11 @@ pub struct VaultData {
 impl Default for VaultData {
     fn default() -> Self {
         Self {
-            version: 2,
+            version: CURRENT_VAULT_SCHEMA_VERSION,
+            vault_id: String::new(),
+            min_app_version: default_min_app_version(),
+            upgraded_from_version: 0,
+            upgraded_at: 0,
             accounts: Vec::new(),
             groups: Vec::new(),
         }

@@ -322,7 +322,7 @@ user@example.com----pwd123----recovery@example.com----JBSWY3DPEHPK3PXP
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue';
-import type { GoogleAccount, TotpResult } from '../types';
+import type { AccountEntity, TotpResult } from '../types';
 import { api } from '../api';
 import { parseAccountText } from '../utils/parser';
 import AccountGroupSelect from './AccountGroupSelect.vue';
@@ -337,9 +337,9 @@ import {
 
 const props = withDefaults(
   defineProps<{
-    account?: GoogleAccount | null;
+    account?: AccountEntity | null;
     existingGroups?: string[];
-    accounts?: GoogleAccount[];
+    accounts?: AccountEntity[];
     busy?: boolean;
   }>(),
   {
@@ -349,8 +349,8 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   (e: 'close'): void;
-  (e: 'save', account: GoogleAccount): void;
-  (e: 'batch-save', accounts: Partial<GoogleAccount>[]): void;
+  (e: 'save', account: AccountEntity): void;
+  (e: 'batch-save', accounts: Partial<AccountEntity>[]): void;
   (e: 'open-group-manager'): void;
 }>();
 
@@ -358,10 +358,10 @@ const isEdit = computed(() => !!props.account);
 const showPassword = ref(false);
 
 const smartRawText = ref('');
-const parsedBatch = ref<Partial<GoogleAccount>[]>([]);
+const parsedBatch = ref<Partial<AccountEntity>[]>([]);
 const batchGroup = ref('');
 
-const form = reactive<GoogleAccount>({
+const form = reactive<AccountEntity>({
   id: '',
   account_type: 'General',
   login_url: '',
@@ -531,7 +531,7 @@ function handleSave() {
     finalName = form.account_email.trim().split('@')[0];
   }
 
-  const payload: GoogleAccount = {
+  const payload: AccountEntity = {
     ...form,
     login_url: (form.login_url || '').trim(),
     group: finalGroup,

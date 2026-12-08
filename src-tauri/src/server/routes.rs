@@ -6,7 +6,7 @@ use super::{
     json_opt_str, lock_vault_or_500, notify_oauth_request, record_finished_oauth,
     send_error_response, send_json_response, SharedVault,
 };
-use crate::models::GoogleAccount;
+use crate::models::AccountEntity;
 use crate::totp::get_current_totp;
 use crate::{log_debug, log_error, log_info, log_warn};
 use std::net::TcpStream;
@@ -127,7 +127,7 @@ pub(super) fn handle_api_request(
         "/api/create_account" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let acc_val = val.get("account").unwrap_or(&val);
-            match serde_json::from_value::<GoogleAccount>(acc_val.clone()) {
+            match serde_json::from_value::<AccountEntity>(acc_val.clone()) {
                 Ok(acc) => {
                     let Some(mut mgr) = lock_vault_or_500(stream, &vault) else {
                         return;
@@ -143,7 +143,7 @@ pub(super) fn handle_api_request(
         "/api/update_account" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let acc_val = val.get("account").unwrap_or(&val);
-            match serde_json::from_value::<GoogleAccount>(acc_val.clone()) {
+            match serde_json::from_value::<AccountEntity>(acc_val.clone()) {
                 Ok(acc) => {
                     let Some(mut mgr) = lock_vault_or_500(stream, &vault) else {
                         return;
@@ -170,7 +170,7 @@ pub(super) fn handle_api_request(
         "/api/batch_import_accounts" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let records_val = val.get("records").unwrap_or(&val);
-            match serde_json::from_value::<Vec<GoogleAccount>>(records_val.clone()) {
+            match serde_json::from_value::<Vec<AccountEntity>>(records_val.clone()) {
                 Ok(records) => {
                     let Some(mut mgr) = lock_vault_or_500(stream, &vault) else {
                         return;
@@ -186,7 +186,7 @@ pub(super) fn handle_api_request(
         "/api/batch_update_accounts" => {
             let val: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
             let accounts_val = val.get("accounts").unwrap_or(&val);
-            match serde_json::from_value::<Vec<GoogleAccount>>(accounts_val.clone()) {
+            match serde_json::from_value::<Vec<AccountEntity>>(accounts_val.clone()) {
                 Ok(accounts) => {
                     let Some(mut mgr) = lock_vault_or_500(stream, &vault) else {
                         return;
@@ -326,7 +326,7 @@ pub(super) fn handle_api_request(
                 .or_else(|| val.get("sync_host_passwords"))
                 .and_then(|v| v.as_bool())
                 .unwrap_or(true);
-            match serde_json::from_value::<GoogleAccount>(acc_val.clone()) {
+            match serde_json::from_value::<AccountEntity>(acc_val.clone()) {
                 Ok(acc) => {
                     let dir = data_dir
                         .map(PathBuf::from)

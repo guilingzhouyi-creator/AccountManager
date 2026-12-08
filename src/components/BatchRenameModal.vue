@@ -156,7 +156,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
-import type { GoogleAccount } from '../types';
+import type { AccountEntity } from '../types';
 import {
   normalizeGroupName,
   extractGroupPrefix,
@@ -166,7 +166,7 @@ import {
 
 const props = withDefaults(
   defineProps<{
-    accounts: GoogleAccount[];
+    accounts: AccountEntity[];
     selectedIds: string[];
     existingGroups: string[];
     initialGroup?: string;

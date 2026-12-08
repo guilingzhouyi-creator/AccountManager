@@ -22,9 +22,9 @@ import {
   createGroupAliasAllocator,
   batchGenerateGroupAliases,
 } from '../src/utils/group-helper.ts';
-import type { GoogleAccount } from '../src/types.ts';
+import type { AccountEntity } from '../src/types.ts';
 
-function createMockAccount(partial: Partial<GoogleAccount>): GoogleAccount {
+function createMockAccount(partial: Partial<AccountEntity>): AccountEntity {
   return {
     id: partial.id || Math.random().toString(),
     account_type: partial.account_type || 'Google',
@@ -89,7 +89,7 @@ test('generateGroupAlias formats aliases as XX1, XX2, XX3...', () => {
 });
 
 test('getNextGroupIndex calculates the next available index for a given group', () => {
-  const accounts: GoogleAccount[] = [
+  const accounts: AccountEntity[] = [
     createMockAccount({ group: 'Google分组', account_name: 'Google1' }),
     createMockAccount({ group: 'Google分组', account_name: 'Google2' }),
     createMockAccount({ group: 'Google分组', account_name: 'Google5' }),
@@ -109,7 +109,7 @@ test('getNextGroupIndex calculates the next available index for a given group', 
   assert.equal(getNextGroupIndex([], 'Google分组'), 1);
 
   // When accounts exist in group but none have numeric suffix, returns account count + 1
-  const nonNumberedAccounts: GoogleAccount[] = [
+  const nonNumberedAccounts: AccountEntity[] = [
     createMockAccount({ group: '测试分组', account_name: '张三' }),
     createMockAccount({ group: '测试分组', account_name: '李四' }),
   ];
@@ -117,7 +117,7 @@ test('getNextGroupIndex calculates the next available index for a given group', 
 });
 
 test('batchGenerateGroupAliases creates sequential aliases and target group mapping', () => {
-  const allAccounts: GoogleAccount[] = [
+  const allAccounts: AccountEntity[] = [
     createMockAccount({ id: 'acc-1', group: 'Google分组', account_name: 'Google1' }),
     createMockAccount({ id: 'acc-2', group: 'Google分组', account_name: 'Google2' }),
     createMockAccount({ id: 'acc-3', group: '未分组', account_name: '旧名称A' }),
@@ -160,7 +160,7 @@ test('isAutoGroupAlias safely handles regex metacharacters in prefix', () => {
 });
 
 test('createGroupAliasAllocator increments independently per target group', () => {
-  const existing: GoogleAccount[] = [
+  const existing: AccountEntity[] = [
     createMockAccount({ group: 'Google分组', account_name: 'Google2' }),
     createMockAccount({ group: '运营分组', account_name: '运营1' }),
   ];

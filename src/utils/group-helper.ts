@@ -10,7 +10,7 @@
  *   - Provide pure deterministic batch rename mapping.
  */
 
-import type { GoogleAccount } from '../types';
+import type { AccountEntity } from '../types';
 
 /**
  * Escapes characters with special meaning in regular expressions.
@@ -72,7 +72,7 @@ export function generateGroupAlias(prefix: string, index: number): string {
  * - Returns `maxIndex + 1` (minimum 1).
  */
 export function getNextGroupIndex(
-  accounts: Array<Pick<GoogleAccount, 'group' | 'account_name'>>,
+  accounts: Array<Pick<AccountEntity, 'group' | 'account_name'>>,
   groupName?: string | null
 ): number {
   const normalizedTarget = normalizeGroupName(groupName);
@@ -151,7 +151,7 @@ export function isAutoGroupAlias(alias: string, prefix: string): boolean {
  * for batch import flows so accounts in distinct groups advance independently.
  */
 export function createGroupAliasAllocator(
-  existingAccounts: Array<Pick<GoogleAccount, 'group' | 'account_name'>>
+  existingAccounts: Array<Pick<AccountEntity, 'group' | 'account_name'>>
 ): (targetGroup: string) => string {
   const nextIndexMap = new Map<string, number>();
 
@@ -172,8 +172,8 @@ export function createGroupAliasAllocator(
  * Generate sequential aliases and group assignment for a batch of accounts.
  */
 export function batchGenerateGroupAliases(
-  accountsToRename: Array<Pick<GoogleAccount, 'id' | 'account_name' | 'group'>>,
-  allAccounts: Array<Pick<GoogleAccount, 'id' | 'account_name' | 'group'>>,
+  accountsToRename: Array<Pick<AccountEntity, 'id' | 'account_name' | 'group'>>,
+  allAccounts: Array<Pick<AccountEntity, 'id' | 'account_name' | 'group'>>,
   targetGroup: string,
   options?: BatchRenameOption
 ): RenameResultItem[] {

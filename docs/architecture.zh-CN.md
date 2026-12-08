@@ -40,8 +40,8 @@ sequenceDiagram
 
 | 子系统 | 模块路径 | 核心职责 |
 | :--- | :--- | :--- |
-| **保险箱与密码学** | `crypto.rs`、`vault.rs`、`totp.rs`、`models.rs` | `GACV` 二进制加解密、`Argon2id` + `AES-256-GCM`、`V1 -> V2` 模型迁移、RFC 6238 TOTP 计算 |
-| **路径与系统集成** | `paths.rs`、`dialog.rs`、`window_state.rs`、`shim/{mod,windows,macos}.rs` | `~/.account_manager/` 路径体系（无损迁移旧 `.google_account_manager`）、原生文件选择框、窗口状态恢复、Agy URL 协议分发器 |
+| **保险箱与密码学** | `crypto.rs`、`vault.rs`、`legacy_upgrade.rs`、`totp.rs`、`models.rs` | 全头 AAD 绑定 `AMVT v2` 容器、`Argon2id` + `AES-256-GCM`、隔离式单向升迁（`GACV v1 -> AMVT v2` / `Schema v3`）与防降级校验、RFC 6238 TOTP |
+| **路径与系统集成** | `paths.rs`、`dialog.rs`、`window_state.rs`、`shim/{mod,windows,macos}.rs` | `~/.account_manager/` 路径体系（一次性迁入并将旧目录封存至 `.google_account_manager.retired_v02`）、原生文件选择框、窗口状态恢复、Agy URL 协议分发器 |
 | **浏览器指纹沙箱** | `browser/{mod,detector,fingerprint,geo,session}.rs`、`browser/launcher/{mod,vault_sync}.rs` | Chromium 探测、Metal/ANGLE 确定性硬件指纹、25 区时区/地理对齐、扩展装配、活跃浏览器 PID 会话注册 |
 | **代理嗅探与调度** | `proxy/{mod,types,discovery,controller,parser,allocator}.rs` | 本机订阅与代理客户端嗅探（`proxy_db.json`）、动态 IP 绑定、Clash/Mihomo HTTP/NamedPipe/UnixSocket 节点切换 |
 | **运行日志系统** | `logger/{mod,sanitizer,rotation}.rs` *(可选 `diagnostics` feature)* | `app.log` + `events.jsonl` 同步输出、重复日志折叠、`.gz` 轮转、无死锁 `crash.log` |

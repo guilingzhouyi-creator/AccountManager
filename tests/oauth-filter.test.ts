@@ -1,15 +1,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { GoogleAccount } from '../src/types';
+import type { AccountEntity } from '../src/types';
 
 /**
  * Filter accounts fuzzy matching logic matching OAuthModal.vue
  */
 export function filterOAuthAccounts(
-  accounts: GoogleAccount[],
+  accounts: AccountEntity[],
   tab: 'all' | 'unauth' | 'authed',
   searchQuery: string
-): GoogleAccount[] {
+): AccountEntity[] {
   let list = accounts.filter((a) => {
     const t = (a.account_type || '').trim().toLowerCase();
     return !t || t === 'google' || t === 'general';
@@ -49,7 +49,7 @@ export function filterOAuthAccounts(
 }
 
 describe('OAuthModal fuzzy search and filtering', () => {
-  const dummyAccounts: GoogleAccount[] = [
+  const dummyAccounts: AccountEntity[] = [
     {
       id: '1',
       account_type: 'Google',
@@ -135,7 +135,7 @@ describe('OAuthModal fuzzy search and filtering', () => {
     assert.equal(res.length, 2);
     assert.ok(res.every((a) => a.account_type === 'Google' || a.account_type === 'General'));
 
-    const withGeneral: GoogleAccount[] = [
+    const withGeneral: AccountEntity[] = [
       ...dummyAccounts,
       {
         ...dummyAccounts[1],

@@ -30,11 +30,13 @@ use thiserror::Error;
 use uuid::Uuid;
 use zeroize::Zeroize;
 
+use crate::constants::LEGACY_VAULT_MAGIC_BYTES;
 use crate::crypto::{
-    decrypt_vault_and_extract_key, derive_key, encrypt_vault, encrypt_vault_with_key,
-    generate_salt, CryptoError,
+    decrypt_legacy_gacv_v1, decrypt_vault_and_extract_key, derive_key, encrypt_vault,
+    encrypt_vault_with_key, generate_salt, CryptoError,
 };
-use crate::models::{GoogleAccount, VaultData, VaultStatus};
+use crate::legacy_upgrade::{upgrade_and_complete_vault_json, write_legacy_vault_cold_archive};
+use crate::models::{AccountEntity, VaultData, VaultStatus};
 
 #[derive(Error, Debug)]
 pub enum VaultError {
@@ -70,6 +72,9 @@ pub enum VaultError {
 
     #[error("检测到来自更高版本程序的保险箱数据 (Schema v{0})，请升级本管理器以防止数据降级损坏")]
     UnsupportedSchemaVersion(u32),
+
+    #[error("检测到由更新版本 (v{0}) 锁定的保险箱，禁止退回旧版本软件打开或修改")]
+    DowngradeBlocked(String),
 }
 
 /// 内存中的保险箱管理上下文
@@ -89,75 +94,9 @@ fn current_timestamp() -> i64 {
         .unwrap_or(0)
 }
 
-/// 保险箱数据 Schema 自动迁移管道 (解密后、反序列化前执行，向下兼容与向前防护)
+/// 保险箱数据单向升迁入口（委托给隔离的 `legacy_upgrade` 管线执行不可逆补全）
 pub fn migrate_vault_schema(raw: &mut serde_json::Value) -> Result<bool, VaultError> {
-    let obj = raw.as_object_mut().ok_or_else(|| {
-        VaultError::Serialization(serde_json::Error::io(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "保险箱解密数据非有效 JSON 对象",
-        )))
-    })?;
-
-    let version = obj
-        .get("version")
-        .and_then(|v| v.as_u64())
-        .map(|v| v as u32)
-        .unwrap_or(1);
-
-    // 防破坏屏障：若保险箱由更高版本创建，拒绝盲目降级落盘以防止丢失高版本专有字段
-    if version > crate::models::CURRENT_VAULT_SCHEMA_VERSION {
-        return Err(VaultError::UnsupportedSchemaVersion(version));
-    }
-
-    let mut modified = false;
-
-    // V1 -> V2 迁移: 补齐 groups 数组以及每个账号的分组、节点锁定与二次验证修改标记
-    if version < 2 {
-        if !obj.contains_key("groups") || !obj["groups"].is_array() {
-            obj.insert("groups".to_string(), serde_json::json!([]));
-        }
-
-        if let Some(accounts_val) = obj.get_mut("accounts") {
-            if let Some(accounts) = accounts_val.as_array_mut() {
-                for acc in accounts {
-                    if let Some(acc_obj) = acc.as_object_mut() {
-                        if !acc_obj.contains_key("group") {
-                            acc_obj.insert("group".to_string(), serde_json::json!(""));
-                        }
-                        if !acc_obj.contains_key("proxy_node") {
-                            acc_obj.insert("proxy_node".to_string(), serde_json::json!(""));
-                        }
-                        if !acc_obj.contains_key("node_locked") {
-                            acc_obj.insert("node_locked".to_string(), serde_json::json!(false));
-                        }
-                        if !acc_obj.contains_key("initial_two_factor_secret") {
-                            let curr_secret = acc_obj
-                                .get("two_factor_secret")
-                                .and_then(|v| v.as_str())
-                                .unwrap_or("")
-                                .to_string();
-                            acc_obj.insert(
-                                "initial_two_factor_secret".to_string(),
-                                serde_json::json!(curr_secret),
-                            );
-                        }
-                        if !acc_obj.contains_key("twofa_modified") {
-                            acc_obj.insert("twofa_modified".to_string(), serde_json::json!(false));
-                        }
-                        if !acc_obj.contains_key("password_modified") {
-                            acc_obj
-                                .insert("password_modified".to_string(), serde_json::json!(false));
-                        }
-                    }
-                }
-            }
-        }
-
-        obj.insert("version".to_string(), serde_json::json!(2));
-        modified = true;
-    }
-
-    Ok(modified)
+    upgrade_and_complete_vault_json(raw, false, current_timestamp(), env!("CARGO_PKG_VERSION"))
 }
 
 impl Drop for VaultManager {
@@ -197,6 +136,10 @@ impl VaultManager {
 
         let initial_data = VaultData {
             version: crate::models::CURRENT_VAULT_SCHEMA_VERSION,
+            vault_id: Uuid::new_v4().to_string(),
+            min_app_version: env!("CARGO_PKG_VERSION").to_string(),
+            upgraded_from_version: 0,
+            upgraded_at: current_timestamp(),
             accounts: Vec::new(),
             groups: Vec::new(),
         };
@@ -222,7 +165,7 @@ impl VaultManager {
         Ok(())
     }
 
-    /// 解锁现有 Vault 文件（提取 Master Key 并在内存中保持 AES-256-GCM 极速加密能力）
+    /// 解锁现有 Vault 文件（对 AMVT v2 执行 AAD 防降级校验；遇到旧版 GACV v1 则一次性冷备份并不可逆升级固化为 AMVT v2 / Schema v3）
     pub fn unlock_vault(&mut self, path: &Path, password: &str) -> Result<usize, VaultError> {
         if password.trim().is_empty() {
             return Err(VaultError::EmptyPassword);
@@ -232,12 +175,26 @@ impl VaultManager {
         }
 
         let file_bytes = fs::read(path)?;
-        let (mut decrypted_bytes, key, salt) =
-            decrypt_vault_and_extract_key(password, &file_bytes)?;
+        let is_legacy_gacv = file_bytes.starts_with(LEGACY_VAULT_MAGIC_BYTES);
+        let (mut decrypted_bytes, key, salt) = if is_legacy_gacv {
+            let plain = decrypt_legacy_gacv_v1(password, &file_bytes)?;
+            write_legacy_vault_cold_archive(path, &file_bytes)?;
+            let new_salt = generate_salt()?;
+            let new_key = derive_key(password, &new_salt)?;
+            (plain, new_key, new_salt)
+        } else {
+            decrypt_vault_and_extract_key(password, &file_bytes)?
+        };
+
         let raw_val_res = serde_json::from_slice::<serde_json::Value>(&decrypted_bytes);
         decrypted_bytes.zeroize();
         let mut raw_val = raw_val_res?;
-        let migrated = migrate_vault_schema(&mut raw_val)?;
+        let migrated = upgrade_and_complete_vault_json(
+            &mut raw_val,
+            is_legacy_gacv,
+            current_timestamp(),
+            env!("CARGO_PKG_VERSION"),
+        )?;
         let data: VaultData = serde_json::from_value(raw_val)?;
 
         let count = data.accounts.len();
@@ -247,12 +204,13 @@ impl VaultManager {
         self.salt = Some(salt);
         self.data = Some(data);
 
-        if migrated {
+        if is_legacy_gacv || migrated {
             crate::log_info!(
-                "[VAULT] Auto-migrated vault schema to v{}; persisting lossless upgrade",
+                "[VAULT] Upgraded vault to AMVT v{} / schema v{} (non-downgradable)",
+                crate::crypto::CURRENT_VERSION,
                 crate::models::CURRENT_VAULT_SCHEMA_VERSION
             );
-            let _ = self.persist();
+            self.persist()?;
         }
 
         Ok(count)
@@ -384,7 +342,7 @@ impl VaultManager {
     // ================= CRUD 操作 =================
 
     /// 列出所有账号
-    pub fn list_accounts(&self) -> Result<Vec<GoogleAccount>, VaultError> {
+    pub fn list_accounts(&self) -> Result<Vec<AccountEntity>, VaultError> {
         let data = self.data.as_ref().ok_or(VaultError::NotUnlocked)?;
         Ok(data.accounts.clone())
     }
@@ -392,8 +350,8 @@ impl VaultManager {
     /// 新建账号
     pub fn create_account(
         &mut self,
-        mut account: GoogleAccount,
-    ) -> Result<GoogleAccount, VaultError> {
+        mut account: AccountEntity,
+    ) -> Result<AccountEntity, VaultError> {
         let data = self.data.as_mut().ok_or(VaultError::NotUnlocked)?;
         let now = current_timestamp();
 
@@ -410,7 +368,7 @@ impl VaultManager {
     }
 
     /// 更新账号
-    pub fn update_account(&mut self, updated: GoogleAccount) -> Result<GoogleAccount, VaultError> {
+    pub fn update_account(&mut self, updated: AccountEntity) -> Result<AccountEntity, VaultError> {
         let data = self.data.as_mut().ok_or(VaultError::NotUnlocked)?;
         let now = current_timestamp();
 
@@ -449,7 +407,7 @@ impl VaultManager {
         proxy_url: &str,
         proxy_node: &str,
         lock: bool,
-    ) -> Result<GoogleAccount, VaultError> {
+    ) -> Result<AccountEntity, VaultError> {
         let data = self.data.as_mut().ok_or(VaultError::NotUnlocked)?;
         let index = data
             .accounts
@@ -477,7 +435,7 @@ impl VaultManager {
         &mut self,
         account_id: &str,
         locked: bool,
-    ) -> Result<GoogleAccount, VaultError> {
+    ) -> Result<AccountEntity, VaultError> {
         let data = self.data.as_mut().ok_or(VaultError::NotUnlocked)?;
         let index = data
             .accounts
@@ -502,14 +460,14 @@ impl VaultManager {
 
     /// 从 JSON 批量导入账号
     pub fn import_accounts_json(&mut self, json_str: &str) -> Result<usize, VaultError> {
-        let imported: Vec<GoogleAccount> = serde_json::from_str(json_str)?;
+        let imported: Vec<AccountEntity> = serde_json::from_str(json_str)?;
         self.batch_import_accounts(imported)
     }
 
     /// 批量导入账号实体
     pub fn batch_import_accounts(
         &mut self,
-        records: Vec<GoogleAccount>,
+        records: Vec<AccountEntity>,
     ) -> Result<usize, VaultError> {
         let data = self.data.as_mut().ok_or(VaultError::NotUnlocked)?;
         let now = current_timestamp();
@@ -562,7 +520,7 @@ impl VaultManager {
     /// 批量更新多个已有账号的字段信息并原子持久化
     pub fn batch_update_accounts(
         &mut self,
-        updates: Vec<GoogleAccount>,
+        updates: Vec<AccountEntity>,
     ) -> Result<usize, VaultError> {
         let data = self.data.as_mut().ok_or(VaultError::NotUnlocked)?;
         let now = current_timestamp();
@@ -823,7 +781,7 @@ mod tests {
         assert_eq!(mgr.get_status().account_count, 0);
 
         // 2. 新增账号 (Create)
-        let new_acc = GoogleAccount {
+        let new_acc = AccountEntity {
             id: String::new(),
             account_email: "alice@gmail.com".to_string(),
             account_name: "Alice Main".to_string(),
@@ -904,17 +862,27 @@ mod tests {
             "password": "pwd",
             "group": "开发测试组"
         }"#;
-        let acc: GoogleAccount = serde_json::from_str(json_with_group).unwrap();
+        let acc: AccountEntity = serde_json::from_str(json_with_group).unwrap();
         assert_eq!(acc.group, "开发测试组");
 
-        let json_with_alias = r#"{
+        let json_with_legacy_alias = r#"{
             "id": "grp-2",
             "account_email": "alias@gmail.com",
             "password": "pwd",
             "category": "海外主号"
         }"#;
-        let acc_alias: GoogleAccount = serde_json::from_str(json_with_alias).unwrap();
-        assert_eq!(acc_alias.group, "海外主号");
+        // Direct Schema v3 deserialization has retired old aliases
+        let acc_direct: AccountEntity = serde_json::from_str(json_with_legacy_alias).unwrap();
+        assert_eq!(acc_direct.group, "");
+
+        // Legacy alias is converted exclusively during one-way forward upgrade
+        let mut legacy_vault = serde_json::json!({
+            "version": 1,
+            "accounts": [serde_json::from_str::<serde_json::Value>(json_with_legacy_alias).unwrap()]
+        });
+        assert!(migrate_vault_schema(&mut legacy_vault).unwrap());
+        let upgraded: VaultData = serde_json::from_value(legacy_vault).unwrap();
+        assert_eq!(upgraded.accounts[0].group, "海外主号");
     }
 
     #[test]
@@ -928,7 +896,7 @@ mod tests {
         let mut mgr = VaultManager::new();
         mgr.create_vault(&vault_file, password).unwrap();
 
-        let acc = GoogleAccount {
+        let acc = AccountEntity {
             id: String::new(),
             account_email: "lock@gmail.com".to_string(),
             password: "pwd".to_string(),
@@ -989,21 +957,21 @@ mod tests {
 
         // 插入3个无分组账号 (模拟已有持久化数据)
         let acc1 = mgr
-            .create_account(GoogleAccount {
+            .create_account(AccountEntity {
                 account_email: "acc1@gmail.com".to_string(),
                 password: "p1".to_string(),
                 ..Default::default()
             })
             .unwrap();
         let acc2 = mgr
-            .create_account(GoogleAccount {
+            .create_account(AccountEntity {
                 account_email: "acc2@gmail.com".to_string(),
                 password: "p2".to_string(),
                 ..Default::default()
             })
             .unwrap();
         let acc3 = mgr
-            .create_account(GoogleAccount {
+            .create_account(AccountEntity {
                 account_email: "acc3@gmail.com".to_string(),
                 password: "p3".to_string(),
                 ..Default::default()
@@ -1070,13 +1038,14 @@ mod tests {
     }
 
     #[test]
-    fn test_migrate_vault_schema_v1_to_v2() {
+    fn test_migrate_vault_schema_v1_to_v3() {
         let mut raw = serde_json::json!({
             "version": 1,
             "accounts": [
                 {
                     "id": "acc-old-1",
                     "account_email": "old@gmail.com",
+                    "account_type": "Google",
                     "password": "secret_pwd",
                     "two_factor_secret": "JBSWY3DPEHPK3PXP"
                 }
@@ -1085,13 +1054,15 @@ mod tests {
 
         let migrated = migrate_vault_schema(&mut raw).expect("迁移应成功");
         assert!(migrated, "应返回已迁移");
-        assert_eq!(raw["version"], 2);
+        assert_eq!(raw["version"], 3);
+        assert_eq!(raw["min_app_version"], env!("CARGO_PKG_VERSION"));
         assert!(raw["groups"].is_array());
 
         let accounts = raw["accounts"].as_array().unwrap();
         assert_eq!(accounts[0]["initial_two_factor_secret"], "JBSWY3DPEHPK3PXP");
         assert_eq!(accounts[0]["group"], "");
         assert_eq!(accounts[0]["node_locked"], false);
+        assert_eq!(accounts[0]["login_url"], "https://accounts.google.com/");
     }
 
     #[test]
@@ -1110,16 +1081,18 @@ mod tests {
     }
 
     #[test]
-    fn test_migrate_vault_schema_v2_noop() {
-        let mut v2_raw = serde_json::json!({
-            "version": 2,
+    fn test_migrate_vault_schema_v3_noop() {
+        let mut v3_raw = serde_json::json!({
+            "version": 3,
+            "vault_id": "v-001",
+            "min_app_version": env!("CARGO_PKG_VERSION"),
             "accounts": [],
             "groups": ["VIP"]
         });
 
-        let migrated = migrate_vault_schema(&mut v2_raw).expect("v2 应该成功");
-        assert!(!migrated, "已是 v2 无需迁移");
-        assert_eq!(v2_raw["version"], 2);
+        let migrated = migrate_vault_schema(&mut v3_raw).expect("v3 应该成功");
+        assert!(!migrated, "已是 v3 无需迁移");
+        assert_eq!(v3_raw["version"], 3);
     }
 
     #[test]
@@ -1131,7 +1104,7 @@ mod tests {
 
         let mut mgr = VaultManager::new();
         mgr.create_vault(&vault_file, "SuperMasterPwd!99").unwrap();
-        mgr.create_account(GoogleAccount {
+        mgr.create_account(AccountEntity {
             account_email: "sec@gmail.com".to_string(),
             password: "AccountSecretPassword!".to_string(),
             two_factor_secret: "JBSWY3DPEHPK3PXP".to_string(),
@@ -1163,7 +1136,7 @@ mod tests {
 
         let mut mgr = VaultManager::new();
         mgr.create_vault(&vault_file, "OldPass!123").unwrap();
-        mgr.create_account(GoogleAccount {
+        mgr.create_account(AccountEntity {
             account_email: "rot@gmail.com".to_string(),
             password: "AccPass!456".to_string(),
             ..Default::default()

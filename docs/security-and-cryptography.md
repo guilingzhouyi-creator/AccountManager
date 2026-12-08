@@ -2,21 +2,22 @@
 
 > [English](security-and-cryptography.md) · [简体中文](security-and-cryptography.zh-CN.md) · [Docs Hub](README.md)
 
-## 1. Single-File `.vault` Binary Format (`GACV`)
+## 1. Single-File `.vault` Binary Format (`AMVT` v2 — Non-Downgradable)
 
-All credentials persist offline inside a single authenticated binary container (default `~/.account_manager/accounts.vault`, automatically migrated from legacy `~/.google_account_manager/`):
+All credentials persist offline inside a single authenticated binary container (default `~/.account_manager/accounts.vault`; legacy `~/.google_account_manager` is retired into `.google_account_manager.retired_v02` on first launch and legacy `GACV v1` vaults are promoted one-way into `AMVT v2` after writing a `<vault>.v02_archive.bak` snapshot):
 
 ```text
-+-------------------+--------------------+--------------------+--------------------+----------------------------+
-| MAGIC (4 Bytes)   | VERSION (2 Bytes)  | SALT (32 Bytes)    | NONCE (12 Bytes)   | CIPHERTEXT + TAG (var)     |
-| b"GACV"           | 0x0001 (big-endian)| CSPRNG Argon2 Salt | AES-GCM Nonce      | Encrypted JSON + 16B Tag   |
-+-------------------+--------------------+--------------------+--------------------+----------------------------+
++-------------+------------+----------+---------------+------------+-------------+-------------+------------------+
+| MAGIC (4B)  | VER (2B)   | FLAGS(2) | MIN_APP (4B)  | SALT (32B) | NONCE (12B) | RESERVED(8) | CIPHERTEXT + TAG |
+| b"AMVT"     | 0x0002 BE  | 0x0001   | [0, 3, 0, 0]  | Argon2id   | AES-GCM IV  | 0x00...     | JSON + 16B Tag   |
++-------------+------------+----------+---------------+------------+-------------+-------------+------------------+
+\___________________________ 64-Byte Authenticated Associated Data (AES-256-GCM AAD) ___________________________/
 ```
 
 - **Key Derivation (KDF)**: **Argon2id** (`m_cost = 65536 KiB`, `t_cost = 3`, `p_cost = 1`) producing a 256-bit key (`SALT_LEN = 32` defined in `constants.rs` / `crypto.rs`).
-- **Authenticated Encryption (AEAD)**: **AES-256-GCM** (`NONCE_LEN = 12`). Any tampering with header bytes, ciphertext, or authentication tag fails deterministically at decryption.
-- **Memory Scrubbing (`zeroize`)**: Master keys, temporary buffers, and password strings are scrubbed via `zeroize` on vault lock and `VaultManager::drop`.
-- **Crash-Safe Atomic Persistence**: Writes target a `.tmp` sibling file, call `sync_all()`, rotate `.bak` archives, and atomically rename onto the active `.vault` path.
+- **Authenticated Encryption + Header AAD Binding**: **AES-256-GCM** (`NONCE_LEN = 12`) authenticates the full 64-byte header as AAD. Any header tampering, downgrade flag modification, or minimum-version rollback fails deterministically.
+- **Anti-Downgrade Enforcement**: Older releases (`<= v0.2.4`) reject `AMVT v2` headers; newer vaults also embed `Schema v3` (`min_app_version`), causing `VaultError::DowngradeBlocked` / `CryptoError::MinimumAppVersionRequired` if opened by an older build.
+- **Memory Scrubbing & Atomic Persistence**: Master keys and plaintext buffers implement `zeroize` on lock/drop; writes use `.tmp` + `fs::File::sync_all` + rolling backups + atomic rename.
 
 ---
 

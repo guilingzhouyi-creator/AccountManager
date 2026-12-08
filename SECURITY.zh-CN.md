@@ -7,7 +7,7 @@
 `账号管理器 (Account Manager)` 严格践行纯离线隔离、认证加密与本地最小暴露面原则：
 
 1. **零云端外联与零知识 `.vault` 存储**：
-   - 所有账号凭据均通过 **Argon2id**（`m_cost = 65536 KiB`、`t_cost = 3`、`p_cost = 1`）与 **AES-256-GCM** 在本地加密存储（`GACV` 封装头：`Magic[4] + Version[2] + Salt[32] + Nonce[12] + Ciphertext + Tag[16]`）。
+   - 所有账号凭据均通过 **Argon2id**（`m_cost = 65536 KiB`、`t_cost = 3`、`p_cost = 1`）与 **AES-256-GCM** 在本地加密存储（`AMVT` v2 64 字节全头 AAD 封装：`Magic[4] + Version[2] + Flags[2] + MinApp[4] + Salt[32] + Nonce[12] + Reserved[8] + Ciphertext + Tag[16]`），支持旧 `GACV v1` 一次性冷备份后单向升迁并阻断降级退回。
    - 派生主密钥与主密码在锁库或对象销毁时通过 `zeroize` 强制清零。
    - 落盘写入严格采用 `.tmp` 临时文件 + `sync_all` 物理刷盘 + 原子重命名覆盖与备份轮转。
 2. **本地回环 HTTP 网关防护（`server/{mod,auth,routes}.rs`）**：

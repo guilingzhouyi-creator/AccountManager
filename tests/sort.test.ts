@@ -19,9 +19,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sortAccounts, naturalCompare } from '../src/utils/sort.ts';
-import type { GoogleAccount } from '../src/types.ts';
+import type { AccountEntity } from '../src/types.ts';
 
-function createMockAccount(partial: Partial<GoogleAccount>): GoogleAccount {
+function createMockAccount(partial: Partial<AccountEntity>): AccountEntity {
   return {
     id: partial.id || Math.random().toString(),
     account_type: partial.account_type || 'Google',
@@ -51,7 +51,7 @@ test('naturalCompare properly sorts numbers in text (e.g. Jio号2 < Jio号10)', 
 });
 
 test('sortAccounts by group clusters same group together and sorts by natural name inside group', () => {
-  const accounts: GoogleAccount[] = [
+  const accounts: AccountEntity[] = [
     createMockAccount({ group: 'Jio组', account_name: '学生号3', account_email: 'jio3@example.com' }),
     createMockAccount({ group: '学生组', account_name: '学生号2', account_email: 'stu2@example.com' }),
     createMockAccount({ group: '学生组', account_name: '学生号4', account_email: 'stu4@example.com' }),
@@ -126,7 +126,7 @@ test('sortAccounts by status prioritizes active over deactivated', () => {
 });
 
 test('oauth_authorized status flags and unauthenticated prioritization', () => {
-  const accounts: GoogleAccount[] = [
+  const accounts: AccountEntity[] = [
     createMockAccount({ account_name: 'Authed 1', oauth_authorized: true, oauth_authorized_at: 1700000000 }),
     createMockAccount({ account_name: 'Pending 1', oauth_authorized: false }),
     createMockAccount({ account_name: 'Authed 2', oauth_authorized: true }),

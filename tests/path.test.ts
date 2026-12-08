@@ -11,8 +11,8 @@ import type { VaultFileMetadata } from '../src/types.ts';
 
 test('normalizePath standardizes Windows backslashes and quotes', () => {
   assert.equal(
-    normalizePath('C:\\Users\\guiling\\.google_account_manager\\accounts.vault'),
-    'C:/Users/guiling/.google_account_manager/accounts.vault'
+    normalizePath('C:\\Users\\alice\\.account_manager\\accounts.vault'),
+    'C:/Users/alice/.account_manager/accounts.vault'
   );
   assert.equal(
     normalizePath('"C:\\My Dir\\accounts.vault"'),
@@ -26,9 +26,9 @@ test('normalizePath standardizes Windows backslashes and quotes', () => {
 });
 
 test('arePathsEqual recognizes identical paths regardless of slashes or casing', () => {
-  const winBackslash = 'C:\\Users\\guiling\\.google_account_manager\\accounts.vault';
-  const winForwardSlash = 'c:/users/guiling/.google_account_manager/accounts.vault';
-  const quoted = '"C:\\Users\\guiling\\.google_account_manager\\accounts.vault"';
+  const winBackslash = 'C:\\Users\\alice\\.account_manager\\accounts.vault';
+  const winForwardSlash = 'c:/users/alice/.account_manager/accounts.vault';
+  const quoted = '"C:\\Users\\alice\\.account_manager\\accounts.vault"';
 
   assert.equal(arePathsEqual(winBackslash, winForwardSlash), true);
   assert.equal(arePathsEqual(winBackslash, quoted), true);
@@ -39,11 +39,11 @@ test('arePathsEqual recognizes identical paths regardless of slashes or casing',
 
 test('getFileName extracts basename from various path formats', () => {
   assert.equal(
-    getFileName('C:\\Users\\admin\\.google_account_manager\\accounts2.vault'),
+    getFileName('C:\\Users\\admin\\.account_manager\\accounts2.vault'),
     'accounts2.vault'
   );
   assert.equal(
-    getFileName('/home/user/.google_account_manager/accounts.vault'),
+    getFileName('/home/user/.account_manager/accounts.vault'),
     'accounts.vault'
   );
   assert.equal(getFileName('simple.vault'), 'simple.vault');
@@ -52,8 +52,8 @@ test('getFileName extracts basename from various path formats', () => {
 
 test('formatDisplayPath generates compact display paths', () => {
   assert.equal(
-    formatDisplayPath('C:\\Users\\guiling\\.google_account_manager\\accounts.vault', 2),
-    '.../.google_account_manager/accounts.vault'
+    formatDisplayPath('C:\\Users\\alice\\.account_manager\\accounts.vault', 2),
+    '.../.account_manager/accounts.vault'
   );
   assert.equal(formatDisplayPath('accounts.vault', 2), 'accounts.vault');
   assert.equal(formatDisplayPath(null), '未加载');

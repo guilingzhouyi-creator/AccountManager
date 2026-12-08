@@ -13,15 +13,15 @@
  *   - Human-Recoverable Operations Protocol:
  *     - Structural typing ensures compatibility when optional fields are missing.
  *   - Agent Quick Reference:
- *     - Core interfaces: `GoogleAccount`, `VaultStatus`, `TotpResult`, `AppVersionInfo`
+ *     - Core interfaces: `AccountEntity`, `VaultStatus`, `TotpResult`, `AppVersionInfo`
  */
 
 /**
- * Core account entity representing a single authenticated or stored account.
+ * Core account entity representing a single authenticated or stored account (Schema v3).
  */
-export interface GoogleAccount {
+export interface AccountEntity {
   id: string;
-  account_type: string; // 兼容字段: "General" | "Google" | "ChatGPT" | "Other"
+  account_type: string;
   login_url?: string;
   account_email: string;
   account_name: string;
@@ -303,8 +303,6 @@ export interface AgentDiagnosticReport {
   recent_warnings: string[];
   recent_events: LogEventRecord[];
 }
-
-export type AccountRecord = GoogleAccount;
 
 export interface LogStats {
   path: string;

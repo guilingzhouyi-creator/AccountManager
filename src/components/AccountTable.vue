@@ -271,7 +271,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue';
-import type { GoogleAccount, TotpResult, SortMode } from '../types';
+import type { AccountEntity, TotpResult, SortMode } from '../types';
 import { api } from '../api';
 import { maskEmail, maskPassword } from '../utils/mask';
 import { computeUsageInfo } from '../utils/parser';
@@ -280,7 +280,7 @@ import { copyToClipboard, copySensitiveToClipboard } from '../utils/clipboard';
 import AccountGroupSelect from './AccountGroupSelect.vue';
 
 const props = defineProps<{
-  accounts: GoogleAccount[];
+  accounts: AccountEntity[];
   selectedIds?: Set<string>;
   existingGroups?: string[];
   sortMode?: SortMode;
@@ -289,15 +289,15 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  (e: 'edit', account: GoogleAccount): void;
+  (e: 'edit', account: AccountEntity): void;
   (e: 'delete', id: string): void;
-  (e: 'open-proxy', account: GoogleAccount): void;
+  (e: 'open-proxy', account: AccountEntity): void;
   (e: 'filter-group', group: string): void;
   (e: 'toggle-select', id: string): void;
   (e: 'toggle-select-all'): void;
   (e: 'invert-select'): void;
   (e: 'select-range', rangeIds: string[], willSelect: boolean): void;
-  (e: 'toggle-oauth', account: GoogleAccount): void;
+  (e: 'toggle-oauth', account: AccountEntity): void;
   (e: 'quick-update-group', accountId: string, newGroup: string): void;
   (e: 'open-group-manager'): void;
   (e: 'sort-change', mode: SortMode): void;
@@ -388,7 +388,7 @@ function handleCheckboxClick(
 }
 
 function handleSelectCellClick(
-  acc: GoogleAccount,
+  acc: AccountEntity,
   index: number,
   event: MouseEvent
 ) {
@@ -469,7 +469,7 @@ function togglePwd(id: string) {
   revealedPwds[id] = !revealedPwds[id];
 }
 
-function getUsage(acc: GoogleAccount) {
+function getUsage(acc: AccountEntity) {
   return computeUsageInfo(acc.purchase_date, acc.deactivated_date);
 }
 
@@ -485,7 +485,7 @@ async function refreshAllTotp(force = false) {
     remainingSec.value = 30 - (now % 30);
   }
 
-  const targets: GoogleAccount[] = [];
+  const targets: AccountEntity[] = [];
   for (const acc of props.accounts) {
     const secret = acc.two_factor_secret || '';
     if (!secret) {
@@ -538,14 +538,14 @@ watch(
   }
 );
 
-function copyTotp(acc: GoogleAccount) {
+function copyTotp(acc: AccountEntity) {
   const t = totpMap[acc.id]?.code;
   if (t && t !== '------') {
     copyText(t, '2FA 验证码');
   }
 }
 
-async function launchBrowser(acc: GoogleAccount) {
+async function launchBrowser(acc: AccountEntity) {
   try {
     const res = await api.launchBrowser(acc);
     if (res.ok) {

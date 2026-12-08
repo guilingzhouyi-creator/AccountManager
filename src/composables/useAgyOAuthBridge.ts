@@ -4,13 +4,13 @@
  */
 
 import { ref, onMounted, onUnmounted } from 'vue';
-import type { GoogleAccount } from '../types';
+import type { AccountEntity } from '../types';
 import { api } from '../api';
 
 export function useAgyOAuthBridge(options: {
   isUnlocked: () => boolean;
-  getAccounts: () => GoogleAccount[];
-  setAccountAt: (idx: number, updated: GoogleAccount) => void;
+  getAccounts: () => AccountEntity[];
+  setAccountAt: (idx: number, updated: AccountEntity) => void;
   loadAccounts: () => Promise<void>;
   showToast: (msg: string) => void;
 }) {
@@ -38,7 +38,7 @@ export function useAgyOAuthBridge(options: {
     if (idx !== -1) {
       const existing = options.getAccounts()[idx];
       if (!existing.oauth_authorized) {
-        const updated: GoogleAccount = {
+        const updated: AccountEntity = {
           ...existing,
           oauth_authorized: true,
           oauth_authorized_at: Date.now(),
@@ -119,7 +119,7 @@ export function useAgyOAuthBridge(options: {
     pendingOAuthUrl.value = null;
   }
 
-  async function handleLaunchOAuthFromModal(account: GoogleAccount, url: string) {
+  async function handleLaunchOAuthFromModal(account: AccountEntity, url: string) {
     oauthLaunchBusy.value = true;
     try {
       const res = await api.launchBrowser(account, undefined, url);
@@ -161,10 +161,10 @@ export function useAgyOAuthBridge(options: {
     }
   }
 
-  async function handleToggleAccountOAuth(account: GoogleAccount) {
+  async function handleToggleAccountOAuth(account: AccountEntity) {
     try {
       const nextState = !account.oauth_authorized;
-      const updated: GoogleAccount = {
+      const updated: AccountEntity = {
         ...account,
         oauth_authorized: nextState,
         oauth_authorized_at: nextState ? Date.now() : 0,

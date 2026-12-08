@@ -223,7 +223,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
-import type { GoogleAccount, ViewMode } from '../types';
+import type { AccountEntity, ViewMode } from '../types';
 import { api } from '../api';
 import { maskEmail, maskPassword } from '../utils/mask';
 import { computeUsageInfo } from '../utils/parser';
@@ -232,7 +232,7 @@ import AccountGroupSelect from './AccountGroupSelect.vue';
 
 const props = withDefaults(
   defineProps<{
-    account: GoogleAccount;
+    account: AccountEntity;
     mode?: ViewMode;
     selected?: boolean;
     existingGroups?: string[];
@@ -246,12 +246,12 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
-  (e: 'edit', account: GoogleAccount): void;
+  (e: 'edit', account: AccountEntity): void;
   (e: 'delete', id: string): void;
-  (e: 'open-proxy', account: GoogleAccount): void;
+  (e: 'open-proxy', account: AccountEntity): void;
   (e: 'filter-group', group: string): void;
   (e: 'toggle-select', id: string): void;
-  (e: 'toggle-oauth', account: GoogleAccount): void;
+  (e: 'toggle-oauth', account: AccountEntity): void;
   (e: 'quick-update-group', accountId: string, newGroup: string): void;
   (e: 'open-group-manager'): void;
   (e: 'proxy-rebound', accountId: string, proxyUrl: string, proxyNode: string): void;

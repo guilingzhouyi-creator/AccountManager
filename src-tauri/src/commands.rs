@@ -22,7 +22,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tauri::State;
 
-use crate::models::{GoogleAccount, TotpResult, VaultStatus};
+use crate::models::{AccountEntity, TotpResult, VaultStatus};
 use crate::totp::get_current_totp;
 use crate::vault::VaultManager;
 use crate::{log_debug, log_error, log_info, log_warn};
@@ -125,7 +125,7 @@ pub fn get_http_bridge_info() -> Result<crate::server::RuntimeGatewayInfo, Strin
 }
 
 #[tauri::command]
-pub fn list_accounts(state: State<'_, AppState>) -> Result<Vec<GoogleAccount>, String> {
+pub fn list_accounts(state: State<'_, AppState>) -> Result<Vec<AccountEntity>, String> {
     let mgr = state.lock().map_err(|e| e.to_string())?;
     mgr.list_accounts().map_err(|e| e.to_string())
 }
@@ -133,8 +133,8 @@ pub fn list_accounts(state: State<'_, AppState>) -> Result<Vec<GoogleAccount>, S
 #[tauri::command]
 pub fn create_account(
     state: State<'_, AppState>,
-    account: GoogleAccount,
-) -> Result<GoogleAccount, String> {
+    account: AccountEntity,
+) -> Result<AccountEntity, String> {
     let mut mgr = state.lock().map_err(|e| e.to_string())?;
     mgr.create_account(account).map_err(|e| e.to_string())
 }
@@ -142,8 +142,8 @@ pub fn create_account(
 #[tauri::command]
 pub fn update_account(
     state: State<'_, AppState>,
-    account: GoogleAccount,
-) -> Result<GoogleAccount, String> {
+    account: AccountEntity,
+) -> Result<AccountEntity, String> {
     let mut mgr = state.lock().map_err(|e| e.to_string())?;
     mgr.update_account(account).map_err(|e| e.to_string())
 }
@@ -162,7 +162,7 @@ pub fn get_totp(secret: String) -> Result<TotpResult, String> {
 #[tauri::command]
 pub fn batch_import_accounts(
     state: State<'_, AppState>,
-    records: Vec<GoogleAccount>,
+    records: Vec<AccountEntity>,
 ) -> Result<usize, String> {
     let mut mgr = state.lock().map_err(|e| e.to_string())?;
     mgr.batch_import_accounts(records)
@@ -172,7 +172,7 @@ pub fn batch_import_accounts(
 #[tauri::command]
 pub fn batch_update_accounts(
     state: State<'_, AppState>,
-    accounts: Vec<GoogleAccount>,
+    accounts: Vec<AccountEntity>,
 ) -> Result<usize, String> {
     let mut mgr = state.lock().map_err(|e| e.to_string())?;
     mgr.batch_update_accounts(accounts)
@@ -248,7 +248,7 @@ pub fn import_accounts_json(
 #[tauri::command]
 pub fn launch_browser(
     state: State<'_, AppState>,
-    account: GoogleAccount,
+    account: AccountEntity,
     data_dir: Option<String>,
     target_url: Option<String>,
     sync_host_passwords: Option<bool>,
@@ -352,7 +352,7 @@ pub fn bind_account_proxy_node(
     proxy_url: String,
     proxy_node: String,
     locked: bool,
-) -> Result<GoogleAccount, String> {
+) -> Result<AccountEntity, String> {
     let mut mgr = state.lock().map_err(|e| e.to_string())?;
     let updated = mgr
         .bind_account_proxy_node(&account_id, &proxy_url, &proxy_node, locked)
@@ -371,7 +371,7 @@ pub fn set_account_node_lock(
     state: State<'_, AppState>,
     account_id: String,
     locked: bool,
-) -> Result<GoogleAccount, String> {
+) -> Result<AccountEntity, String> {
     let mut mgr = state.lock().map_err(|e| e.to_string())?;
     mgr.set_account_node_lock(&account_id, locked)
         .map_err(|e| e.to_string())

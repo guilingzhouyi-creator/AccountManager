@@ -542,7 +542,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
-import type { GoogleAccount, VaultStatus, AppVersionInfo } from './types';
+import type { AccountEntity, VaultStatus, AppVersionInfo } from './types';
 import { api } from './api';
 import { SORT_OPTIONS, sortAccounts } from './utils/sort';
 import { formatDisplayPath } from './utils/path';
@@ -584,7 +584,7 @@ const vaultStatus = reactive<VaultStatus>({
   account_count: 0,
 });
 
-const accounts = ref<GoogleAccount[]>([]);
+const accounts = ref<AccountEntity[]>([]);
 const searchQuery = ref('');
 const selectedStatus = ref('ALL');
 const isSortMenuOpen = ref(false);
@@ -689,8 +689,8 @@ const showExportModal = ref(false);
 const showProxyModal = ref(false);
 const accountModalBusy = ref(false);
 const batchRenameBusy = ref(false);
-const selectedAccount = ref<GoogleAccount | null>(null);
-const proxyTargetAccount = ref<GoogleAccount | null>(null);
+const selectedAccount = ref<AccountEntity | null>(null);
+const proxyTargetAccount = ref<AccountEntity | null>(null);
 
 const {
   selectedAccountIds,
@@ -825,7 +825,7 @@ async function handleBatchRenameApply(
   batchRenameBusy.value = true;
   try {
     const idMap = new Map(payload.map((p) => [p.id, p]));
-    const updatedAccounts: GoogleAccount[] = [];
+    const updatedAccounts: AccountEntity[] = [];
 
     for (const acc of accounts.value) {
       const match = idMap.get(acc.id);
@@ -885,7 +885,7 @@ async function handleBatchSetOAuth(targetState: boolean) {
   if (selectedAccountIds.value.size === 0) return;
   try {
     const now = Date.now();
-    const toUpdate: GoogleAccount[] = [];
+    const toUpdate: AccountEntity[] = [];
     for (const acc of accounts.value) {
       if (selectedAccountIds.value.has(acc.id) && Boolean(acc.oauth_authorized) !== targetState) {
         toUpdate.push({
@@ -1081,12 +1081,12 @@ function openCreateModal() {
   showAccountModal.value = true;
 }
 
-function openEditModal(account: GoogleAccount) {
+function openEditModal(account: AccountEntity) {
   selectedAccount.value = account;
   showAccountModal.value = true;
 }
 
-function openAccountProxyModal(account: GoogleAccount) {
+function openAccountProxyModal(account: AccountEntity) {
   proxyTargetAccount.value = account;
   showProxyModal.value = true;
 }
@@ -1124,7 +1124,7 @@ function openProxyEnvModal() {
   showProxyModal.value = true;
 }
 
-async function handleAccountSaved(account: GoogleAccount) {
+async function handleAccountSaved(account: AccountEntity) {
   accountModalBusy.value = true;
   try {
     if (account.id) {
@@ -1143,7 +1143,7 @@ async function handleAccountSaved(account: GoogleAccount) {
   }
 }
 
-async function handleBatchSaved(batch: Partial<GoogleAccount>[]) {
+async function handleBatchSaved(batch: Partial<AccountEntity>[]) {
   accountModalBusy.value = true;
   try {
     const count = await api.batchImportAccounts(batch);
@@ -1157,7 +1157,7 @@ async function handleBatchSaved(batch: Partial<GoogleAccount>[]) {
   }
 }
 
-function handleProxyNodeUpdated(updated: GoogleAccount) {
+function handleProxyNodeUpdated(updated: AccountEntity) {
   const idx = accounts.value.findIndex((a) => a.id === updated.id);
   if (idx !== -1) {
     accounts.value[idx] = updated;
@@ -1176,7 +1176,7 @@ function handleProxyRebound(accountId: string, proxyUrl: string, proxyNode: stri
   }
 }
 
-async function handleLaunchBrowserFromModal(account: GoogleAccount) {
+async function handleLaunchBrowserFromModal(account: AccountEntity) {
   try {
     const res = await api.launchBrowser(account);
     if (res.ok) {

@@ -115,13 +115,10 @@ pub fn unregister_shim_protocol_windows() -> Result<String, String> {
 
     let _ = hkcu.delete_subkey_all(r#"Software\Classes\AccountManager.Url"#);
     let _ = hkcu.delete_subkey_all(r#"Software\Clients\StartMenuInternet\AccountManager"#);
-    let _ = hkcu.delete_subkey_all(r#"Software\Classes\GoogleAccountManager.Url"#);
-    let _ = hkcu.delete_subkey_all(r#"Software\Clients\StartMenuInternet\GoogleAccountManager"#);
     if let Ok(reg_apps_key) =
         hkcu.open_subkey_with_flags(r#"Software\RegisteredApplications"#, KEY_SET_VALUE)
     {
         let _ = reg_apps_key.delete_value("AccountManager");
-        let _ = reg_apps_key.delete_value("GoogleAccountManager");
     }
 
     crate::log_info!("[SHIM] Unregistered URL handler registry keys");
@@ -168,11 +165,7 @@ pub fn backup_and_set_as_default_browser_windows() -> Result<String, String> {
 
         if let Ok(existing_key) = hkcu.open_subkey(&subkey_path) {
             if let Ok(val) = existing_key.get_value::<String, _>("") {
-                if !val.contains("AccountManager")
-                    && !val.contains("Account-Manager")
-                    && !val.contains("GoogleAccountManager")
-                    && !val.contains("Google-Account-Manager")
-                {
+                if !val.contains("AccountManager") && !val.contains("Account-Manager") {
                     previous_commands.insert(progid.clone(), val);
                 }
             }

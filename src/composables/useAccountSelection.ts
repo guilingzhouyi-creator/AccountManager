@@ -4,14 +4,14 @@
  */
 
 import { ref, computed } from 'vue';
-import type { GoogleAccount } from '../types';
+import type { AccountEntity } from '../types';
 import {
   computeInvertedSelection,
   pruneSelectedIds,
   countHiddenSelected,
 } from '../utils/selection';
 
-export function useAccountSelection(getFilteredAccounts: () => GoogleAccount[]) {
+export function useAccountSelection(getFilteredAccounts: () => AccountEntity[]) {
   const selectedAccountIds = ref<Set<string>>(new Set());
   const selectionEpoch = ref(0);
 
@@ -86,7 +86,7 @@ export function useAccountSelection(getFilteredAccounts: () => GoogleAccount[]) 
     selectionEpoch.value += 1;
   }
 
-  function pruneAgainstAccounts(list: GoogleAccount[]) {
+  function pruneAgainstAccounts(list: AccountEntity[]) {
     const pruned = pruneSelectedIds(
       selectedAccountIds.value,
       list.map((a) => a.id)

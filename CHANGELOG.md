@@ -11,6 +11,27 @@ _No unreleased changes yet._
 
 ---
 
+## [0.3.0] - 2026-12-08
+
+> **Breaking Forward-Only Storage Cutover**: Upgrading an existing vault to `v0.3.0` (`AMVT v2` / `Schema v3`) is **one-way and non-downgradable**. Older releases (`<= v0.2.4`) cannot read or write upgraded `AMVT` vaults. An encrypted cold snapshot (`<vault>.v02_archive.bak`) is saved automatically before promoting any `GACV v1` vault.
+
+### Breaking Changes & Removed Legacy Compatibility
+- **New `AMVT` v2 AAD-Bound Container Format (`src-tauri/src/crypto.rs`, `constants.rs`)**: Replaced legacy `GACV v1` header with a 64-byte header (`AMVT[4] + Version=2[2] + Flags[2] + MinAppVersion[4] + Salt[32] + Nonce[12] + Reserved[8]`) authenticated in full via AES-256-GCM AAD. Normal decryption strictly rejects `GACV` containers, forged lower versions, higher container versions, and higher `MinAppVersion` locks.
+- **Retired Canonical Aliases & Legacy Runtime Fallbacks**:
+  - Removed `GoogleAccount` and `AccountRecord` type aliases across Rust (`models.rs`, `vault.rs`, `commands.rs`, `server/routes.rs`, `main.rs`) and TypeScript (`src/`, `tests/`) in favor of unified `AccountEntity`.
+  - Removed legacy Serde field aliases (`account`, `secret_key`, `initial_secret_key`, `note`, `category`, `tag`) from canonical `AccountEntity` deserialization.
+  - Replaced obsolete `GAMV2 || n >= 48` vault header checks and `"Google 账号保险箱"` strings in `src-tauri/src/dialog.rs` with strict `inspect_vault_header()` checks (`AMVT v2` / upgradable `GACV v1`) and unified `"账号管理器保险箱"` prompts.
+  - Removed legacy `GoogleAccountManager` registry cleanup and filters in `src-tauri/src/shim/windows.rs`.
+
+### Added
+- **Quarantined One-Way Forward Upgrader (`src-tauri/src/legacy_upgrade.rs`) & Schema `v3`**:
+  - Added Vault Schema `v3` (`vault_id`, `min_app_version`, `upgraded_from_version`, `upgraded_at`) with dual-layer downgrade blocking (`MinimumAppVersionRequired` + `VaultError::DowngradeBlocked`).
+  - Unlocking a legacy `GACV v1` vault verifies the master password, writes an atomic cold backup (`<vault>.v02_archive.bak`), converts old JSON aliases, backfills missing UUIDs, timestamps, and explicit `login_url` endpoints from legacy `account_type`, re-keys with a fresh Argon2id salt, and seals irreversibly as `AMVT v2 / Schema v3`.
+- **One-Time Legacy Directory Retirement (`src-tauri/src/paths.rs`)**: `ensure_migrated_dir()` writes `.migrated_from_legacy_v3` and retires `~/.google_account_manager` cleanly to `~/.google_account_manager.retired_v02` instead of running ongoing fallback scans.
+- **Repository Storefront Alignment**: Populated GitHub `AccountManager` About description, homepage link, Discussions, and 17 repository Topics, and aligned all repository links to `guilingzhouyi-creator/AccountManager`.
+
+---
+
 ## [0.2.4] - 2026-12-08
 
 ### Added

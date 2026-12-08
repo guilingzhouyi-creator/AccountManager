@@ -204,13 +204,13 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
-import type { GoogleAccount, ProxyNode, ProxyPortInfo } from '../types';
+import type { AccountEntity, ProxyNode, ProxyPortInfo } from '../types';
 import { api } from '../api';
 
 const props = withDefaults(
   defineProps<{
     oauthUrl: string;
-    accounts: GoogleAccount[];
+    accounts: AccountEntity[];
     busy?: boolean;
   }>(),
   {
@@ -220,7 +220,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   (e: 'close'): void;
-  (e: 'launch', account: GoogleAccount, oauthUrl: string): void;
+  (e: 'launch', account: AccountEntity, oauthUrl: string): void;
 }>();
 
 const selectedAccountId = ref<string>('');
@@ -415,7 +415,7 @@ onUnmounted(() => {
   window.removeEventListener('keydown', handleKeydown);
 });
 
-function selectAccount(acc: GoogleAccount) {
+function selectAccount(acc: AccountEntity) {
   selectedAccountId.value = acc.id;
 }
 
@@ -443,7 +443,7 @@ async function confirmLaunch() {
   isPreparingLaunch.value = true;
   try {
     const liveUrl = currentProxyUrl.value || defaultAllocatedUrl.value;
-    const effectiveAcc: GoogleAccount = {
+    const effectiveAcc: AccountEntity = {
       ...acc,
       proxy_url: liveUrl,
       proxy_node: activeNode.value || acc.proxy_node || defaultAllocatedNode.value,

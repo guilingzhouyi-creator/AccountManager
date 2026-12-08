@@ -6,7 +6,7 @@
 //!   - Cross-platform resolution of user data, logs, database files, and locks.
 //!
 //! Responsibilities:
-//!   - Provide single source of truth for `~/.google_account_manager/` and its subdirectories.
+//!   - Provide single source of truth for `~/.account_manager/` and its subdirectories.
 //!   - Standardize path normalization (slashes, relative resolution, extension enforcement).
 //!   - Implement high-performance natural alphanumeric collation for file names.
 //!
@@ -26,8 +26,10 @@ use std::sync::OnceLock;
 /// 默认根数据文件夹名称
 pub const APP_DATA_DIR_NAME: &str = ".account_manager";
 
-/// 旧版本遗留数据文件夹名称（启动时自动兼容/无损迁移）
+/// 旧版本遗留数据文件夹名称（仅限单向升迁；迁移完成后立即归档封存并退役）
 pub const LEGACY_APP_DATA_DIR_NAME: &str = ".google_account_manager";
+const LEGACY_RETIRED_DIR_NAME: &str = ".google_account_manager.retired_v02";
+const LEGACY_MIGRATION_SEAL_FILE: &str = ".migrated_from_legacy_v3";
 
 /// 默认保险箱文件名
 pub const DEFAULT_VAULT_FILENAME: &str = "accounts.vault";
@@ -58,23 +60,41 @@ fn copy_missing_entries_recursive(src: &Path, dst: &Path) {
     }
 }
 
+fn retire_legacy_dir(base_dir: &Path, legacy: &Path) {
+    let retired = base_dir.join(LEGACY_RETIRED_DIR_NAME);
+    if !retired.exists() && std::fs::rename(legacy, &retired).is_ok() {
+        return;
+    }
+    let _ = std::fs::write(
+        legacy.join(LEGACY_MIGRATION_SEAL_FILE),
+        b"retired=true\ntarget=.account_manager\n",
+    );
+}
+
 fn ensure_migrated_dir(base_dir: &Path) -> PathBuf {
     let target = base_dir.join(APP_DATA_DIR_NAME);
     let legacy = base_dir.join(LEGACY_APP_DATA_DIR_NAME);
-    if legacy.is_dir() {
+    let seal_file = target.join(LEGACY_MIGRATION_SEAL_FILE);
+
+    if legacy.is_dir() && !seal_file.exists() {
         if !target.exists() {
             if std::fs::rename(&legacy, &target).is_err() {
                 copy_missing_entries_recursive(&legacy, &target);
+                retire_legacy_dir(base_dir, &legacy);
             }
         } else {
             copy_missing_entries_recursive(&legacy, &target);
+            retire_legacy_dir(base_dir, &legacy);
         }
+        let _ = std::fs::create_dir_all(&target);
+        let _ = std::fs::write(&seal_file, b"upgraded_to=AMVT-v2/Schema-v3\n");
+    } else {
+        let _ = std::fs::create_dir_all(&target);
     }
-    let _ = std::fs::create_dir_all(&target);
     target
 }
 
-/// 获取跨平台统一的应用数据根目录 (`~/.account_manager`，自动无损兼容/迁移旧 `~/.google_account_manager`)
+/// 获取跨平台统一的应用数据根目录 (`~/.account_manager`，旧目录仅一次性单向升迁并自动封存退役)
 pub fn get_app_home_dir() -> PathBuf {
     MIGRATED_APP_HOME
         .get_or_init(|| {
@@ -86,44 +106,44 @@ pub fn get_app_home_dir() -> PathBuf {
         .clone()
 }
 
-/// 获取默认保险箱文件的完整绝对路径 (`~/.google_account_manager/accounts.vault`)
+/// 获取默认保险箱文件的完整绝对路径 (`~/.account_manager/accounts.vault`)
 pub fn get_default_vault_path_buf() -> PathBuf {
     get_app_home_dir().join(DEFAULT_VAULT_FILENAME)
 }
 
-/// 获取系统运行日志目录 (`~/.google_account_manager/logs`)
+/// 获取系统运行日志目录 (`~/.account_manager/logs`)
 pub fn get_logs_dir() -> PathBuf {
     let dir = get_app_home_dir().join("logs");
     let _ = std::fs::create_dir_all(&dir);
     dir
 }
 
-/// 获取默认主日志文件路径 (`~/.google_account_manager/logs/app.log`)
+/// 获取默认主日志文件路径 (`~/.account_manager/logs/app.log`)
 pub fn get_default_log_path() -> PathBuf {
     get_logs_dir().join("app.log")
 }
 
-/// 获取结构化 Agent 诊断事件流路径 (`~/.google_account_manager/logs/events.jsonl`)
+/// 获取结构化 Agent 诊断事件流路径 (`~/.account_manager/logs/events.jsonl`)
 pub fn get_events_log_path() -> PathBuf {
     get_logs_dir().join("events.jsonl")
 }
 
-/// 获取系统崩溃排障日志路径 (`~/.google_account_manager/logs/crash.log`)
+/// 获取系统崩溃排障日志路径 (`~/.account_manager/logs/crash.log`)
 pub fn get_crash_log_path() -> PathBuf {
     get_logs_dir().join("crash.log")
 }
 
-/// 获取代理节点配置扩充库路径 (`~/.google_account_manager/proxy_db.json`)
+/// 获取代理节点配置扩充库路径 (`~/.account_manager/proxy_db.json`)
 pub fn get_proxy_db_path() -> PathBuf {
     get_app_home_dir().join("proxy_db.json")
 }
 
-/// 获取桌面窗口状态持久化路径 (`~/.google_account_manager/window_state.json`)
+/// 获取桌面窗口状态持久化路径 (`~/.account_manager/window_state.json`)
 pub fn get_window_state_path() -> PathBuf {
     get_app_home_dir().join("window_state.json")
 }
 
-/// 获取多账号隔离浏览器指纹沙箱根目录 (`~/.google_account_manager/browsers`)
+/// 获取多账号隔离浏览器指纹沙箱根目录 (`~/.account_manager/browsers`)
 pub fn get_browser_profiles_dir() -> PathBuf {
     let dir = get_app_home_dir().join("browsers");
     let _ = std::fs::create_dir_all(&dir);
@@ -140,27 +160,29 @@ pub fn get_browser_hijack_state_path() -> PathBuf {
     let target = base_path
         .join(APP_DATA_DIR_NAME)
         .join("browser_hijack_active.json");
-    let legacy = base_path
-        .join(LEGACY_APP_DATA_DIR_NAME)
-        .join("browser_hijack_active.json");
-    if !target.exists() && legacy.is_file() {
-        if let Some(parent) = target.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        if std::fs::rename(&legacy, &target).is_err() {
-            let _ = std::fs::copy(&legacy, &target);
-            let _ = std::fs::remove_file(&legacy);
+    if !target.exists() {
+        let legacy = base_path
+            .join(LEGACY_APP_DATA_DIR_NAME)
+            .join("browser_hijack_active.json");
+        if legacy.is_file() {
+            if let Some(parent) = target.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            if std::fs::rename(&legacy, &target).is_err() {
+                let _ = std::fs::copy(&legacy, &target);
+                let _ = std::fs::remove_file(&legacy);
+            }
         }
     }
     target
 }
 
-/// 获取本地 HTTP 网关运行时端口与会话 Bearer Token 信息文件路径 (`~/.google_account_manager/runtime_gateway.json`)
+/// 获取本地 HTTP 网关运行时端口与会话 Bearer Token 信息文件路径 (`~/.account_manager/runtime_gateway.json`)
 pub fn get_runtime_gateway_path() -> PathBuf {
     get_app_home_dir().join("runtime_gateway.json")
 }
 
-/// 获取单实例运行锁文件路径 (`~/.google_account_manager/{name}.lock`)
+/// 获取单实例运行锁文件路径 (`~/.account_manager/{name}.lock`)
 pub fn get_lock_file_path(name: &str) -> PathBuf {
     get_app_home_dir().join(format!("{name}.lock"))
 }
@@ -179,7 +201,7 @@ pub fn get_webview2_user_data_dir() -> PathBuf {
 
 /// 权威解析并标准化保险箱路径：
 /// 1. 过滤两端空白及被意外包裹的引号
-/// 2. 相对路径或纯文件名自动锚定至 `~/.google_account_manager/`
+/// 2. 相对路径或纯文件名自动锚定至 `~/.account_manager/`
 /// 3. 补全缺少的文件扩展名 `.vault`
 pub fn normalize_vault_path(input: &str) -> PathBuf {
     let trimmed = input.trim();
@@ -408,6 +430,8 @@ mod tests {
             .join("p1")
             .join("state.json")
             .is_file());
+        // Legacy directory must be moved/retired so old apps cannot keep sharing it
+        assert!(!legacy.exists());
 
         let _ = std::fs::remove_dir_all(&sandbox);
     }

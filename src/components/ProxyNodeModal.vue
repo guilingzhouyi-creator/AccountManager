@@ -225,17 +225,17 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
-import type { GoogleAccount, ProxyEnvironment } from '../types';
+import type { AccountEntity, ProxyEnvironment } from '../types';
 import { api } from '../api';
 
 const props = defineProps<{
-  account: GoogleAccount;
+  account: AccountEntity;
 }>();
 
 const emit = defineEmits<{
   (e: 'close'): void;
-  (e: 'updated', account: GoogleAccount): void;
-  (e: 'launch', account: GoogleAccount): void;
+  (e: 'updated', account: AccountEntity): void;
+  (e: 'launch', account: AccountEntity): void;
 }>();
 
 const loading = ref(false);

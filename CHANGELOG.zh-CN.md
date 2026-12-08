@@ -10,6 +10,26 @@ _暂无未发布变更。_
 
 ---
 
+## [0.3.0] - 2026-12-08
+
+> **不可逆向前存储架构换代说明**：从旧版本升级至 `v0.3.0`（`AMVT v2` 容器 + `Schema v3`）后将**单向固化且严禁退回旧版本**，所有 `<= v0.2.4` 旧版程序均无法识别或读取新版 `.vault` 存储文件；升迁任何旧版 `GACV v1` 保险箱前系统都会自动生成冷备份快照 `<vault>.v02_archive.bak`。
+
+### 破坏性变更与旧兼容层退役（Breaking & Removed）
+- **全新 `AMVT v2` 全头 AAD 认证加密容器（`crypto.rs`、`constants.rs`）**：正式退役历史 `GACV v1` 容器写入，启用 64 字节强绑定容器头（`AMVT[4] + Version=2[2] + Flags[2] + MinAppVersion[4] + Salt[32] + Nonce[12] + Reserved[8]`）并将 Header 全文绑定至 AES-256-GCM AAD 认证；常规解密路径严格拒收旧版 `GACV`、降级版本号及高版本要求头。
+- **彻底退役旧别名、僵尸探测与历史注册表兼容**：
+  - 前后端全面移除 `GoogleAccount` 与 `AccountRecord` 兼容别名，统一模型为标准 `AccountEntity`；清除 `AccountEntity` 上的 `account`/`secret_key`/`note`/`category`/`tag` 等历史 Serde 字段别名。
+  - 修复并退役 `dialog.rs` 中陈旧的 `GAMV2 || n >= 48` 宽泛判定与 `"Google 账号保险箱"` 弹窗文案，改为调用 `inspect_vault_header()` 精确鉴别 `AMVT v2` 与待升迁 `GACV v1`。
+  - 移除 `shim/windows.rs` 中的 `GoogleAccountManager` 注册表遗留键及路径清理冗余。
+
+### 新增与升迁机制（Added）
+- **隔离式单向升迁管道（`src-tauri/src/legacy_upgrade.rs`）与 `Schema v3`**：
+  - 引入 `Schema v3`（新增 `vault_id`、`min_app_version`、`upgraded_from_version`、`upgraded_at`）与双层防降级屏障（容器头 `MinimumAppVersionRequired` + Schema 层 `DowngradeBlocked`）。
+  - 解锁旧版 `GACV v1` 保险箱时，校验主密码后自动落盘冷备份 `<vault>.v02_archive.bak`，自动转写旧键名、补全缺失 UUID/时间戳与由 `account_type` 导出的显式 `login_url`，并以全新 Argon2id 随机盐重加密固化为不可逆 `AMVT v2`。
+- **一次性目录升迁封存退役（`paths.rs`）**：迁入 `~/.account_manager/` 后立即写入 `.migrated_from_legacy_v3` 封条并将旧目录归档重命名为 `~/.google_account_manager.retired_v02`，彻底终止运行期多目录混用分叉。
+- **GitHub 仓库门面与规范路径对齐**：配置 `AccountManager` 线上简介、主页直链、Discussions 与 17 个 Topics 标签，并将全仓链接统一对齐至 `guilingzhouyi-creator/AccountManager`。
+
+---
+
 ## [0.2.4] - 2026-12-08
 
 ### 新增能力（Added）

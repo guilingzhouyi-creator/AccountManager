@@ -158,13 +158,13 @@
 
 <script setup lang="ts">
 import { ref, computed, nextTick, onMounted } from 'vue';
-import type { GoogleAccount } from '../types';
+import type { AccountEntity } from '../types';
 import { api } from '../api';
 import GroupBadge from './GroupBadge.vue';
 import { normalizeGroupName } from '../utils/group-helper';
 
 const props = defineProps<{
-  accounts: GoogleAccount[];
+  accounts: AccountEntity[];
 }>();
 
 const emit = defineEmits<{

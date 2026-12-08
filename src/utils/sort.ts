@@ -18,7 +18,7 @@
  *     - Primary exports: `sortAccounts()`, `naturalCompare()`, `SORT_OPTIONS`
  */
 
-import type { GoogleAccount, SortMode } from '../types';
+import type { AccountEntity, SortMode } from '../types';
 
 export type { SortMode };
 
@@ -68,7 +68,7 @@ function parseAccountTimestamp(created_at?: string | number): number {
   return isNaN(parsed) ? 0 : parsed;
 }
 
-function sortByGroup(a: GoogleAccount, b: GoogleAccount): number {
+function sortByGroup(a: AccountEntity, b: AccountEntity): number {
   const gA = (a.group || '').trim();
   const gB = (b.group || '').trim();
 
@@ -90,21 +90,21 @@ function sortByGroup(a: GoogleAccount, b: GoogleAccount): number {
   return naturalCompare(a.account_email, b.account_email);
 }
 
-function sortByNameAsc(a: GoogleAccount, b: GoogleAccount): number {
+function sortByNameAsc(a: AccountEntity, b: AccountEntity): number {
   const nameA = a.account_name?.trim() || a.account_email?.trim() || '';
   const nameB = b.account_name?.trim() || b.account_email?.trim() || '';
   const cmp = naturalCompare(nameA, nameB);
   return cmp !== 0 ? cmp : naturalCompare(a.account_email, b.account_email);
 }
 
-function sortByNameDesc(a: GoogleAccount, b: GoogleAccount): number {
+function sortByNameDesc(a: AccountEntity, b: AccountEntity): number {
   const nameA = a.account_name?.trim() || a.account_email?.trim() || '';
   const nameB = b.account_name?.trim() || b.account_email?.trim() || '';
   const cmp = naturalCompare(nameB, nameA);
   return cmp !== 0 ? cmp : naturalCompare(b.account_email, a.account_email);
 }
 
-function sortByTimeDesc(a: GoogleAccount, b: GoogleAccount): number {
+function sortByTimeDesc(a: AccountEntity, b: AccountEntity): number {
   const timeA = parseAccountTimestamp(a.created_at);
   const timeB = parseAccountTimestamp(b.created_at);
   if (timeA !== timeB) {
@@ -113,7 +113,7 @@ function sortByTimeDesc(a: GoogleAccount, b: GoogleAccount): number {
   return String(b.id || '').localeCompare(String(a.id || ''));
 }
 
-function sortByTimeAsc(a: GoogleAccount, b: GoogleAccount): number {
+function sortByTimeAsc(a: AccountEntity, b: AccountEntity): number {
   const timeA = parseAccountTimestamp(a.created_at);
   const timeB = parseAccountTimestamp(b.created_at);
   if (timeA !== timeB) {
@@ -122,7 +122,7 @@ function sortByTimeAsc(a: GoogleAccount, b: GoogleAccount): number {
   return String(a.id || '').localeCompare(String(b.id || ''));
 }
 
-function sortByStatus(a: GoogleAccount, b: GoogleAccount): number {
+function sortByStatus(a: AccountEntity, b: AccountEntity): number {
   const deactA = a.deactivated_date ? 1 : 0;
   const deactB = b.deactivated_date ? 1 : 0;
   if (deactA !== deactB) return deactA - deactB;
@@ -132,7 +132,7 @@ function sortByStatus(a: GoogleAccount, b: GoogleAccount): number {
   return naturalCompare(nameA, nameB);
 }
 
-function sortByOAuthUnauth(a: GoogleAccount, b: GoogleAccount): number {
+function sortByOAuthUnauth(a: AccountEntity, b: AccountEntity): number {
   const aAuth = a.oauth_authorized ? 1 : 0;
   const bAuth = b.oauth_authorized ? 1 : 0;
   if (aAuth !== bAuth) {
@@ -144,7 +144,7 @@ function sortByOAuthUnauth(a: GoogleAccount, b: GoogleAccount): number {
 /**
  * Sort account array based on chosen sort criteria mode.
  */
-export function sortAccounts(accounts: GoogleAccount[], mode: SortMode): GoogleAccount[] {
+export function sortAccounts(accounts: AccountEntity[], mode: SortMode): AccountEntity[] {
   const list = [...accounts];
 
   switch (mode) {

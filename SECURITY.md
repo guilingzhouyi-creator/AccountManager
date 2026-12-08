@@ -7,7 +7,7 @@
 `Account Manager` enforces strict offline isolation, authenticated cryptography, and local privilege boundaries:
 
 1. **Zero Cloud Egress & Zero-Knowledge `.vault` Storage**:
-   - All account credentials are encrypted locally using **Argon2id** (`m_cost = 65536 KiB`, `t_cost = 3`, `p_cost = 1`) and **AES-256-GCM** (`GACV` binary envelope: `Magic[4] + Version[2] + Salt[32] + Nonce[12] + Ciphertext + Tag[16]`).
+   - All account credentials are encrypted locally using **Argon2id** (`m_cost = 65536 KiB`, `t_cost = 3`, `p_cost = 1`) and **AES-256-GCM** (`AMVT` v2 64-byte AAD-bound binary envelope: `Magic[4] + Version[2] + Flags[2] + MinApp[4] + Salt[32] + Nonce[12] + Reserved[8] + Ciphertext + Tag[16]`), with one-way upgrade from legacy `GACV v1` and strict anti-downgrade rejection.
    - Decrypted keys and master passwords implement `zeroize` scrubbing on lock and drop (`VaultManager::drop`).
    - Disk persistence writes to a temporary file + `fs::File::sync_all` + atomic rename with rolling backup rotation.
 2. **Loopback HTTP Gateway Defense (`server/{mod,auth,routes}.rs`)**:

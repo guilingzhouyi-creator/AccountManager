@@ -108,10 +108,12 @@ pub fn get_version_info() -> AppVersionInfo {
         container_version: crate::crypto::CURRENT_VERSION,
         vault_schema_version: crate::models::CURRENT_VAULT_SCHEMA_VERSION,
         capabilities: vec![
-            "argon2id_aes256gcm".to_string(),
-            "proxy_sniffer_v1".to_string(),
+            "amvt_v2_aad_aes256gcm".to_string(),
+            "argon2id_kdf".to_string(),
+            "proxy_sniffer_v2".to_string(),
             "oauth_url_shim".to_string(),
-            "vault_schema_v2".to_string(),
+            "vault_schema_v3".to_string(),
+            "anti_downgrade_seal".to_string(),
             "totp_rfc6238".to_string(),
             format!("platform_{}", get_platform_name()),
         ],
@@ -165,8 +167,8 @@ mod tests {
         let info = get_version_info();
         assert_eq!(info.version, env!("CARGO_PKG_VERSION"));
         assert_eq!(info.platform_suffix, get_platform_suffix());
-        assert_eq!(info.container_version, 1);
-        assert_eq!(info.vault_schema_version, 2);
+        assert_eq!(info.container_version, 2);
+        assert_eq!(info.vault_schema_version, 3);
         assert!(!info.capabilities.is_empty());
     }
 }

@@ -37,7 +37,7 @@
 
 --------------------------------------------------------------------------------
 【数据目录、代理联动与校验】
-- 运行数据目录: ~/.account_manager/（首次启动自动迁移旧 ~/.google_account_manager/）
+- 运行数据目录: ~/.account_manager/（首次升迁后将自动把旧 ~/.google_account_manager/ 封存至 ~/.google_account_manager.retired_v02，GACV 库自动升级为不可逆 AMVT v2）
 - 代理客户端联动: 支持 Clash / Mihomo UNIX Socket、HTTP Controller 与 scutil 系统代理嗅探
 - SHA-256 校验:
     shasum -a 256 -c SHA256SUMS.txt

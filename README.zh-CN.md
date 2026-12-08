@@ -2,7 +2,7 @@
 
 > **纯离线、零知识单文件加密保险箱、毫秒级 RFC 6238 TOTP 动态口令引擎、多实例指纹浏览器隔离与代理节点协同调度器。**
 >
-> 最后验证：2026-12-08（`v0.2.4`）
+> 最后验证：2026-12-08（`v0.3.0`）
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [文档中心](docs/README.zh-CN.md) · [Changelog (EN)](CHANGELOG.md) · [更新日志 (中文)](CHANGELOG.zh-CN.md) · [AI Agent 指南](AGENTS.md) · [系统架构](docs/architecture.zh-CN.md) · [安全与密码学](docs/security-and-cryptography.zh-CN.md) · [发布与打包](docs/release-and-packaging.zh-CN.md)
 
@@ -12,7 +12,7 @@
 [![Release](https://github.com/guilingzhouyi-creator/AccountManager/actions/workflows/release.yml/badge.svg)](https://github.com/guilingzhouyi-creator/AccountManager/actions/workflows/release.yml)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS%20Universal%202-0078D6?style=flat-square)
 ![Stack](https://img.shields.io/badge/stack-Vue%203%20%2B%20Tauri%202.13%20%2B%20Rust-DEA584?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-166%20passed%20(59%20TS%20%2B%20107%20Rust)-2EA043?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-172%20passed%20(59%20TS%20%2B%20113%20Rust)-2EA043?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)
 
 ---
@@ -25,8 +25,8 @@
 
 | 核心支柱 | 开箱即用能力 |
 | :--- | :--- |
-| **便携式单文件离线 `.vault`** | 零云端上报、零外部遥测。所有凭据封装于单一认证加密文件（`%USERPROFILE%\.account_manager\accounts.vault`，并自动无损兼容迁移旧 `.google_account_manager`），支持 `.tmp` + `sync_all` 崩溃安全原子落盘与备份轮转。 |
-| **银行级密码学防护** | **Argon2id**（`m=64 MiB`、`t=3`、`p=1`）强抗碰撞密钥派生 + **AES-256-GCM** 认证加密 + 锁库/析构时 `zeroize` 内存清零。 |
+| **便携式单文件离线 `.vault`** | 零云端上报、零外部遥测。采用全新 **`AMVT v2`** 全头 AAD 容器与 **`Schema v3`** 格式（`%USERPROFILE%\.account_manager\accounts.vault`，支持一次性升迁旧 `GACV v1` 并固化封存，升级后不可退回旧版）。 |
+| **银行级密码学防护** | **Argon2id**（`m=64 MiB`、`t=3`、`p=1`）强抗碰撞密钥派生 + **AES-256-GCM** 全头绑定 AAD 认证加密 + 锁库/析构时 `zeroize` 内存清零。 |
 | **实时 RFC 6238 TOTP 引擎** | 本地毫秒级同步计算 6 位动态口令，支持 30 秒倒计时进度环与最后 5 秒临界变色预警。 |
 | **防关联浏览器与代理隔离** | 为每个账号绑定独立 Chromium `User Data Dir` 与确定性指纹配置（WebGPU/Canvas/Audio/字体/时区对齐），自动清理非活跃配置凭据，并联动 Clash Verge / Mihomo / v2rayN 探活与一键切节点。 |
 | **Agy Studio OAuth 接管分发** | 可选系统级 URL 协议接管（`--register-shim`），拦截 OAuth 授权跳转并无损唤醒最大化主窗口，自动置顶待认证账号并持久化双向认证状态。 |
@@ -50,25 +50,25 @@ flowchart LR
 ```
 
 - **桌面端主程序（`AccountManager-w` / `AccountManager-m`）**：启用 `desktop` 与 `mimalloc-alloc` 的 Tauri v2 原生桌面应用，发行版严格剥离 COFF/调试目录（`DebugDirectory == 0`、零 `.pdb`）及所有测试/诊断代码。
-- **独立便携启动器（`Account-Manager-w` / `Account-Manager-m`）**：独立 `am-launcher` 工作区 crate（`src-tauri/launcher/`），采用纯 Rust `ruzstd` 流式解压（`--version` 秒级输出 `v0.2.4w` / `v0.2.4m`）。
+- **独立便携启动器（`Account-Manager-w` / `Account-Manager-m`）**：独立 `am-launcher` 工作区 crate（`src-tauri/launcher/`），采用纯 Rust `ruzstd` 流式解压（`--version` 秒级输出 `v0.3.0w` / `v0.3.0m`）。
 
 ---
 
 ## 快速开始
 
-### 方式一：下载与安装预编译发行版（`v0.2.4`）
+### 方式一：下载与安装预编译发行版（`v0.3.0`）
 
 - **最新正式版跳转页**：https://github.com/guilingzhouyi-creator/AccountManager/releases/latest
-- **`v0.2.4` 发行归档与校验文件**：https://github.com/guilingzhouyi-creator/AccountManager/releases/tag/v0.2.4 · [`docs/releases/v0.2.4.md`](docs/releases/v0.2.4.md)
+- **`v0.3.0` 发行归档与校验文件**：https://github.com/guilingzhouyi-creator/AccountManager/releases/tag/v0.3.0 · [`docs/releases/v0.3.0.md`](docs/releases/v0.3.0.md)
 
-| 运行平台 | 发行形态 | 直接下载地址（`v0.2.4`） | 安装与系统适配说明 |
+| 运行平台 | 发行形态 | 直接下载地址（`v0.3.0`） | 安装与系统适配说明 |
 | :--- | :--- | :--- | :--- |
-| **Windows x64** | **NSIS 安装向导** *（推荐）* | [`Account-Manager-v0.2.4-windows-x64-setup.exe`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.2.4/Account-Manager-v0.2.4-windows-x64-setup.exe) | 安装至 `%LOCALAPPDATA%\Programs\Account Manager`（免管理员 UAC，支持 `/S` 静默升级与 WebView2 缺失自动下载引导） |
-| **Windows x64** | **绿色便携包** | [`Account-Manager-v0.2.4-windows-x64.zip`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.2.4/Account-Manager-v0.2.4-windows-x64.zip) | 解压后直接运行 `AccountManager-w.exe`，或运行 `快捷方式创建助手.bat`（支持 `/silent`） |
-| **Windows x64** | **单文件启动器** | [`Account-Manager-w.exe`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.2.4/Account-Manager-w.exe) | 内置 Zstd level-19 自解压与退出自愈，随处拷贝即用 |
-| **macOS Universal 2** | **全量归档包（含安装脚本）** | [`Account-Manager-m.tar.gz`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.2.4/Account-Manager-m.tar.gz) | 解压后运行 `./install-macos.sh` 自动清理 Gatekeeper 隔离标记并安装至 `/Applications` |
-| **macOS Universal 2** | **原生 `.app` 压缩包** | [`AccountManager-m-macOS.zip`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.2.4/AccountManager-m-macOS.zip) | 拖入 `/Applications` 后，如遇系统提示无法验证开发者，执行 `xattr -cr /Applications/AccountManager-m.app` |
-| **完整性校验** | **SHA-256 哈希清单** | [`SHA256SUMS.txt`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.2.4/SHA256SUMS.txt) | Windows：`Get-FileHash <文件> -Algorithm SHA256` · macOS：`shasum -a 256 -c SHA256SUMS.txt` |
+| **Windows x64** | **NSIS 安装向导** *（推荐）* | [`Account-Manager-v0.3.0-windows-x64-setup.exe`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.3.0/Account-Manager-v0.3.0-windows-x64-setup.exe) | 安装至 `%LOCALAPPDATA%\Programs\Account Manager`（免管理员 UAC，支持 `/S` 静默升级与 WebView2 缺失自动下载引导） |
+| **Windows x64** | **绿色便携包** | [`Account-Manager-v0.3.0-windows-x64.zip`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.3.0/Account-Manager-v0.3.0-windows-x64.zip) | 解压后直接运行 `AccountManager-w.exe`，或运行 `快捷方式创建助手.bat`（支持 `/silent`） |
+| **Windows x64** | **单文件启动器** | [`Account-Manager-w.exe`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.3.0/Account-Manager-w.exe) | 内置 Zstd level-19 自解压与退出自愈，随处拷贝即用 |
+| **macOS Universal 2** | **全量归档包（含安装脚本）** | [`Account-Manager-m.tar.gz`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.3.0/Account-Manager-m.tar.gz) | 解压后运行 `./install-macos.sh` 自动清理 Gatekeeper 隔离标记并安装至 `/Applications` |
+| **macOS Universal 2** | **原生 `.app` 压缩包** | [`AccountManager-m-macOS.zip`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.3.0/AccountManager-m-macOS.zip) | 拖入 `/Applications` 后，如遇系统提示无法验证开发者，执行 `xattr -cr /Applications/AccountManager-m.app` |
+| **完整性校验** | **SHA-256 哈希清单** | [`SHA256SUMS.txt`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.3.0/SHA256SUMS.txt) | Windows：`Get-FileHash <文件> -Algorithm SHA256` · macOS：`shasum -a 256 -c SHA256SUMS.txt` |
 
 完整产物矩阵、CycloneDX SBOM 与 SLSA 构建出处证明见 [`docs/release-and-packaging.zh-CN.md`](docs/release-and-packaging.zh-CN.md) 与 [`CHANGELOG.zh-CN.md`](CHANGELOG.zh-CN.md)。
 
@@ -102,11 +102,11 @@ npm run shortcut:update
 | 路径 | 职责说明 |
 | :--- | :--- |
 | `src/` | Vue 3 前端（`App.vue`、`composables/`、`components/`、`utils/`、`constants/`、`assets/cdp/`） |
-| `src-tauri/` | Rust 安全核心（`crypto`、`vault`、`totp`、`browser/`、`proxy/`、`logger/`、`server/`、`shim/`、`commands`、`launcher/`） |
+| `src-tauri/` | Rust 安全核心（`crypto`、`vault`、`legacy_upgrade`、`totp`、`browser/`、`proxy/`、`logger/`、`server/`、`shim/`、`commands`、`launcher/`） |
 | `scripts/` | 工程脚本域（`build/`、`ops/`、`qa/`、`lib/`、`assets/`） |
 | `tests/` | Node.js 原生 TypeScript 测试套件（`npm test`） |
 | [`docs/README.zh-CN.md`](docs/README.zh-CN.md) · [`docs/README.md`](docs/README.md) | **双语统一文档中心与按角色阅读地图** |
-| [`CHANGELOG.zh-CN.md`](CHANGELOG.zh-CN.md) · [`CHANGELOG.md`](CHANGELOG.md) | **双语更新日志与版本演进记录（`v0.1.0` .. `v0.2.4`）** |
+| [`CHANGELOG.zh-CN.md`](CHANGELOG.zh-CN.md) · [`CHANGELOG.md`](CHANGELOG.md) | **双语更新日志与版本演进记录（`v0.1.0` .. `v0.3.0`）** |
 | [`AGENTS.md`](AGENTS.md) · [`docs/agent-guide.zh-CN.md`](docs/agent-guide.zh-CN.md) | **AI Agent 工作区导读与诊断协议**（[English](docs/agent-guide.md)） |
 | [`CONTRIBUTING.zh-CN.md`](CONTRIBUTING.zh-CN.md) · [`SECURITY.zh-CN.md`](SECURITY.zh-CN.md) · [`SUPPORT.zh-CN.md`](SUPPORT.zh-CN.md) | **贡献规范、安全信任边界与问题支持路由** |
 

@@ -7,7 +7,7 @@
 //!
 //! Responsibilities:
 //!   - Present native file pickers and directory choosers without heavy GUI dependencies.
-//!   - Resolve absolute vs relative vault paths with fallback to `~/.google_account_manager/`.
+//!   - Resolve absolute vs relative vault paths with fallback to `~/.account_manager/`.
 //!   - Inspect file headers and discover existing `.vault` databases across standard directories.
 //!
 //! Exit Semantics & Design Rationale:
@@ -97,14 +97,17 @@ pub fn get_vault_file_metadata(path_str: &str) -> VaultFileMetadata {
             }
         }
 
-        // 校验是否为合法 Google 账号保险箱格式 (GAMV2 头部或至少包含 AES-GCM IV 盐值结构)
-        // 关键性能优化：仅读取文件前 64 字节特征头，避免整文件读入内存
-        if size_bytes >= 32 {
+        // 校验是否为合法账号保险箱格式（仅识别新版 AMVT v2 与待单向升迁的旧版 GACV v1）
+        if size_bytes >= crate::crypto::LEGACY_GACV_HEADER_LEN as u64 {
             if let Ok(mut f) = std::fs::File::open(&resolved) {
                 use std::io::Read;
                 let mut header = [0u8; 64];
                 if let Ok(n) = f.read(&mut header) {
-                    if header.starts_with(b"GAMV2") || n >= 48 {
+                    if matches!(
+                        crate::crypto::inspect_vault_header(&header[..n]),
+                        crate::crypto::VaultContainerKind::AmvtV2
+                            | crate::crypto::VaultContainerKind::LegacyGacvV1
+                    ) {
                         is_valid_vault = true;
                     }
                 }
@@ -235,11 +238,11 @@ pub fn pick_vault_file_dialog(initial_dir: Option<&str>) -> Option<String> {
         use std::ffi::OsStr;
         use std::os::windows::ffi::OsStrExt;
 
-        let filter: Vec<u16> = "Google 账号保险箱 (*.vault)\0*.vault\0所有文件 (*.*)\0*.*\0\0"
+        let filter: Vec<u16> = "账号管理器保险箱 (*.vault)\0*.vault\0所有文件 (*.*)\0*.*\0\0"
             .encode_utf16()
             .collect();
 
-        let title: Vec<u16> = OsStr::new("选择并打开 Google 账号加密保险箱")
+        let title: Vec<u16> = OsStr::new("选择并打开账号管理器加密保险箱")
             .encode_wide()
             .chain(Some(0))
             .collect();
@@ -303,7 +306,7 @@ pub fn pick_vault_file_dialog(initial_dir: Option<&str>) -> Option<String> {
         let init_dir_str = init_dir.to_string_lossy();
 
         let script = format!(
-            "set f to choose file with prompt \"选择并打开 Google 账号加密保险箱\" of type {{\"vault\", \"public.data\"}} default location POSIX file \"{}\"\nPOSIX path of f",
+            "set f to choose file with prompt \"选择并打开账号管理器加密保险箱\" of type {{\"vault\", \"public.data\"}} default location POSIX file \"{}\"\nPOSIX path of f",
             init_dir_str.replace('"', "\\\"")
         );
         if let Ok(out) = std::process::Command::new("osascript")
@@ -414,7 +417,7 @@ pub fn save_vault_file_dialog(
         let def_name = default_name.unwrap_or("accounts.vault");
 
         let script = format!(
-            "set f to choose file name with prompt \"新建并保存 Google 账号加密保险箱\" default name \"{}\" default location POSIX file \"{}\"\nPOSIX path of f",
+            "set f to choose file name with prompt \"新建并保存账号管理器加密保险箱\" default name \"{}\" default location POSIX file \"{}\"\nPOSIX path of f",
             def_name.replace('"', "\\\""),
             init_dir_str.replace('"', "\\\"")
         );
