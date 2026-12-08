@@ -1,7 +1,7 @@
 {
   "version": "1.2.0",
   "granularity": "id",
-  "timestamp": "2026-12-08T04:01:17.245Z",
+  "timestamp": "2026-12-08T04:14:13.581Z",
   "issues": [
     "comments:CMT-WID-001:scripts/build/build-platform.mjs:78",
     "hygiene:HYG-CLN-001:scripts/build/build-platform.mjs:103",
@@ -57,50 +57,49 @@
     "governance:GOV-PRF-004:scripts/build/release-orchestrator.mjs:115",
     "comments:CMT-WID-001:scripts/build/slice-platform.mjs:9",
     "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:120",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:128",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:129",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:131",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:141",
     "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:142",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:154",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:144",
     "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:155",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:157",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:173",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:174",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:177",
-    "constants:duplicate-literal:scripts/build/slice-platform.mjs:182",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:183",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:185",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:167",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:168",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:170",
     "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:186",
-    "constants:duplicate-literal:scripts/build/slice-platform.mjs:190",
-    "constants:duplicate-literal:scripts/build/slice-platform.mjs:210",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:221",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:279",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:317",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:330",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:349",
-    "hygiene:HYG-CLN-001:scripts/build/slice-platform.mjs:358",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:361",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:362",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:364",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:380",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:381",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:384",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:390",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:392",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:393",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:428",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:432",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:434",
-    "ts-modern:TSM-REPLACE-001:scripts/build/slice-platform.mjs:435",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:436",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:490",
-    "hygiene:HYG-WRAP-002:scripts/build/slice-platform.mjs:528",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:584",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:626",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:639",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:658",
-    "complexity:CPX-NEST-001:scripts/build/slice-platform.mjs:663",
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:680",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:187",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:190",
+    "constants:duplicate-literal:scripts/build/slice-platform.mjs:195",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:196",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:198",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:199",
+    "constants:duplicate-literal:scripts/build/slice-platform.mjs:203",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:226",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:284",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:322",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:335",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:354",
+    "hygiene:HYG-CLN-001:scripts/build/slice-platform.mjs:363",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:366",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:367",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:369",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:385",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:386",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:389",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:395",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:397",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:398",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:425",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:429",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:431",
+    "ts-modern:TSM-REPLACE-001:scripts/build/slice-platform.mjs:432",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:433",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:487",
+    "hygiene:HYG-WRAP-002:scripts/build/slice-platform.mjs:525",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:581",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:623",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:636",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:655",
+    "complexity:CPX-NEST-001:scripts/build/slice-platform.mjs:660",
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:677",
     "constants:duplicate-literal:scripts/build/version-tracker.mjs:44",
     "complexity:CPX-NEST-001:scripts/build/version-tracker.mjs:51",
     "governance:GOV-PRF-004:scripts/build/version-tracker.mjs:53",
@@ -1223,136 +1222,133 @@
     "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:120": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:128": {
-      "warning": 1
-    },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:129": {
-      "warning": 1
-    },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:131": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:141": {
       "warning": 1
     },
     "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:142": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:154": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:144": {
       "warning": 1
     },
     "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:155": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:157": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:167": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:173": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:168": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:174": {
-      "warning": 1
-    },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:177": {
-      "warning": 1
-    },
-    "constants:duplicate-literal:scripts/build/slice-platform.mjs:182": {
-      "warning": 2
-    },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:183": {
-      "warning": 1
-    },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:185": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:170": {
       "warning": 1
     },
     "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:186": {
       "warning": 1
     },
-    "constants:duplicate-literal:scripts/build/slice-platform.mjs:190": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:187": {
       "warning": 1
     },
-    "constants:duplicate-literal:scripts/build/slice-platform.mjs:210": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:190": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:221": {
+    "constants:duplicate-literal:scripts/build/slice-platform.mjs:195": {
+      "warning": 2
+    },
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:196": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:279": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:198": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:317": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:199": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:330": {
+    "constants:duplicate-literal:scripts/build/slice-platform.mjs:203": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:349": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:226": {
       "warning": 1
     },
-    "hygiene:HYG-CLN-001:scripts/build/slice-platform.mjs:358": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:284": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:361": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:322": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:362": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:335": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:364": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:354": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:380": {
+    "hygiene:HYG-CLN-001:scripts/build/slice-platform.mjs:363": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:381": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:366": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:384": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:367": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:390": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:369": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:392": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:385": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:393": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:386": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:428": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:389": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:432": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:395": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:434": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:397": {
       "warning": 1
     },
-    "ts-modern:TSM-REPLACE-001:scripts/build/slice-platform.mjs:435": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:398": {
+      "warning": 1
+    },
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:425": {
+      "warning": 1
+    },
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:429": {
+      "warning": 1
+    },
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:431": {
+      "warning": 1
+    },
+    "ts-modern:TSM-REPLACE-001:scripts/build/slice-platform.mjs:432": {
       "info": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:436": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:433": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:490": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:487": {
       "warning": 1
     },
-    "hygiene:HYG-WRAP-002:scripts/build/slice-platform.mjs:528": {
+    "hygiene:HYG-WRAP-002:scripts/build/slice-platform.mjs:525": {
       "info": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:584": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:581": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:626": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:623": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:639": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:636": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:658": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:655": {
       "warning": 1
     },
-    "complexity:CPX-NEST-001:scripts/build/slice-platform.mjs:663": {
+    "complexity:CPX-NEST-001:scripts/build/slice-platform.mjs:660": {
       "warning": 1
     },
-    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:680": {
+    "governance:GOV-PRF-004:scripts/build/slice-platform.mjs:677": {
       "warning": 1
     },
     "constants:duplicate-literal:scripts/build/version-tracker.mjs:44": {

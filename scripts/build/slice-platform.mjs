@@ -115,13 +115,26 @@ inherits = "release"
 lto = "thin"
 `;
 
-function getAppVersion() {
+function readRootPackageMeta() {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf-8'));
-    return pkg.version || '0.1.0';
-  } catch {
-    return '0.1.0';
+    return {
+      version: pkg.version || '0.1.0',
+      dependencies: pkg.dependencies || {},
+      devDependencies: pkg.devDependencies || {},
+    };
+  } catch (err) {
+    console.warn(`[slice-platform] Failed to parse root package.json: ${err instanceof Error ? err.message : String(err)}`);
+    return {
+      version: '0.1.0',
+      dependencies: {},
+      devDependencies: {},
+    };
   }
+}
+
+function getAppVersion() {
+  return readRootPackageMeta().version;
 }
 
 function copyDirRecursive(src, dest) {
@@ -191,7 +204,8 @@ function sliceForWindows(outDir) {
   const tauriDest = path.join(outDir, 'src-tauri');
   copyDirRecursive(tauriSrc, tauriDest);
 
-  // 3. 生成专属 Windows package.json
+  // 3. 生成专属 Windows package.json (动态同步根包依赖，防止与 package-lock.json 漂移)
+  const rootMeta = readRootPackageMeta();
   const winPkgJson = {
     name: "account-manager-ui-windows",
     private: true,
@@ -206,17 +220,8 @@ function sliceForWindows(outDir) {
       "pack": "npm run build:binary && powershell -Command \"New-Item -ItemType Directory -Force ../../dist-release/windows; Copy-Item src-tauri/target/release/Account-Manager-w.exe ../../dist-release/windows/ -Force; Copy-Item src-tauri/target/release/AccountManager-w.exe ../../dist-release/windows/ -Force; if (Test-Path src-tauri/target/release/WebView2Loader.dll) { Copy-Item src-tauri/target/release/WebView2Loader.dll ../../dist-release/windows/ -Force }\"",
       "tauri": "tauri"
     },
-    dependencies: {
-      "@tauri-apps/api": "^2.13.0",
-      "vue": "^3.5.13"
-    },
-    devDependencies: {
-      "@tauri-apps/cli": "^2.13.0",
-      "@vitejs/plugin-vue": "^5.2.1",
-      "typescript": "^5.7.2",
-      "vite": "^6.0.1",
-      "vue-tsc": "^2.2.0"
-    }
+    dependencies: rootMeta.dependencies,
+    devDependencies: rootMeta.devDependencies,
   };
   fs.writeFileSync(path.join(outDir, 'package.json'), JSON.stringify(winPkgJson, null, 2), 'utf-8');
 
@@ -251,7 +256,7 @@ tauri = { version = "2.13", features = [], optional = true }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 aes-gcm = "0.10"
-argon2 = "0.5"
+argon2 = "0.6"
 hmac = "0.12"
 sha1 = "0.10"
 sha2 = "0.10"
@@ -398,7 +403,8 @@ function sliceForMacOS(outDir) {
   const tauriDest = path.join(outDir, 'src-tauri');
   copyDirRecursive(tauriSrc, tauriDest);
 
-  // 3. 生成专属 macOS package.json
+  // 3. 生成专属 macOS package.json (动态同步根包依赖，防止与 package-lock.json 漂移)
+  const rootMeta = readRootPackageMeta();
   const macPkgJson = {
     name: "account-manager-ui-macos",
     private: true,
@@ -413,17 +419,8 @@ function sliceForMacOS(outDir) {
       "pack": "npm run build:binary && mkdir -p ../../dist-release/macos && cp src-tauri/target/release/Account-Manager-m ../../dist-release/macos/ && cp src-tauri/target/release/AccountManager-m ../../dist-release/macos/",
       "tauri": "tauri"
     },
-    dependencies: {
-      "@tauri-apps/api": "^2.13.0",
-      "vue": "^3.5.13"
-    },
-    devDependencies: {
-      "@tauri-apps/cli": "^2.13.0",
-      "@vitejs/plugin-vue": "^5.2.1",
-      "typescript": "^5.7.2",
-      "vite": "^6.0.1",
-      "vue-tsc": "^2.2.0"
-    }
+    dependencies: rootMeta.dependencies,
+    devDependencies: rootMeta.devDependencies,
   };
   fs.writeFileSync(path.join(outDir, 'package.json'), JSON.stringify(macPkgJson, null, 2), 'utf-8');
 
@@ -466,7 +463,7 @@ tauri = { version = "2.13", features = [], optional = true }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 aes-gcm = "0.10"
-argon2 = "0.5"
+argon2 = "0.6"
 hmac = "0.12"
 sha1 = "0.10"
 sha2 = "0.10"
