@@ -26,7 +26,7 @@
 
 请**不要**在公开 GitHub Issue 中披露未修复的安全漏洞。
 
-如发现密码学缺陷、回环网关鉴权绕过、CSP/XSS 逃逸、路径遍历或凭据残留问题，请通过 **GitHub Security Advisories**（`https://github.com/guilingzhouyi-creator/GoogleAccountManager/security/advisories/new`）私密提交报告，并附带：
+如发现密码学缺陷、回环网关鉴权绕过、CSP/XSS 逃逸、路径遍历或凭据残留问题，请通过 **GitHub Security Advisories**（`https://github.com/guilingzhouyi-creator/AccountManager/security/advisories/new`）私密提交报告，并附带：
 
 - 软件版本号（`vX.Y.Zw` / `vX.Y.Zm`）与 Git Commit
 - 操作系统及运行形态（Tauri 桌面容器 vs 独立启动器 HTTP 模式）

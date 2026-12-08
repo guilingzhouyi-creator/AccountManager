@@ -4,8 +4,8 @@
 ================================================================================
 
 【官方下载地址与校验归档】
-- 最新正式版发布页: https://github.com/guilingzhouyi-creator/GoogleAccountManager/releases/latest
-- 当前版本专属归档: https://github.com/guilingzhouyi-creator/GoogleAccountManager/releases/tag/v{{VERSION}}
+- 最新正式版发布页: https://github.com/guilingzhouyi-creator/AccountManager/releases/latest
+- 当前版本专属归档: https://github.com/guilingzhouyi-creator/AccountManager/releases/tag/v{{VERSION}}
 - 分发产物:
   1. AccountManager-m-macOS.zip      (原生 .app 桌面应用包，含资源分支保留)
   2. Account-Manager-m.tar.gz        (含 .app、CLI 独立二进制与一键安装脚本)

@@ -26,7 +26,7 @@
 
 Please **do not** open public GitHub issues for security vulnerabilities.
 
-Report cryptographic flaws, loopback gateway bypasses, XSS/CSP escapes, path traversal, or credential leakage privately via **GitHub Security Advisories** at `https://github.com/guilingzhouyi-creator/GoogleAccountManager/security/advisories/new`. Please include:
+Report cryptographic flaws, loopback gateway bypasses, XSS/CSP escapes, path traversal, or credential leakage privately via **GitHub Security Advisories** at `https://github.com/guilingzhouyi-creator/AccountManager/security/advisories/new`. Please include:
 
 - Application version (`vX.Y.Zw` / `vX.Y.Zm`) and commit hash
 - OS platform (Windows 10/11 or macOS) and runtime mode (Desktop Tauri vs Standalone HTTP fallback)

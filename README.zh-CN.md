@@ -6,10 +6,10 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [文档中心](docs/README.zh-CN.md) · [Changelog (EN)](CHANGELOG.md) · [更新日志 (中文)](CHANGELOG.zh-CN.md) · [AI Agent 指南](AGENTS.md) · [系统架构](docs/architecture.zh-CN.md) · [安全与密码学](docs/security-and-cryptography.zh-CN.md) · [发布与打包](docs/release-and-packaging.zh-CN.md)
 
-[![Windows CI](https://github.com/guilingzhouyi-creator/GoogleAccountManager/actions/workflows/windows-ci.yml/badge.svg?branch=main)](https://github.com/guilingzhouyi-creator/GoogleAccountManager/actions/workflows/windows-ci.yml)
-[![macOS CI](https://github.com/guilingzhouyi-creator/GoogleAccountManager/actions/workflows/macos-ci.yml/badge.svg?branch=main)](https://github.com/guilingzhouyi-creator/GoogleAccountManager/actions/workflows/macos-ci.yml)
-[![Security Audit](https://github.com/guilingzhouyi-creator/GoogleAccountManager/actions/workflows/security-audit.yml/badge.svg?branch=main)](https://github.com/guilingzhouyi-creator/GoogleAccountManager/actions/workflows/security-audit.yml)
-[![Release](https://github.com/guilingzhouyi-creator/GoogleAccountManager/actions/workflows/release.yml/badge.svg)](https://github.com/guilingzhouyi-creator/GoogleAccountManager/actions/workflows/release.yml)
+[![Windows CI](https://github.com/guilingzhouyi-creator/AccountManager/actions/workflows/windows-ci.yml/badge.svg?branch=main)](https://github.com/guilingzhouyi-creator/AccountManager/actions/workflows/windows-ci.yml)
+[![macOS CI](https://github.com/guilingzhouyi-creator/AccountManager/actions/workflows/macos-ci.yml/badge.svg?branch=main)](https://github.com/guilingzhouyi-creator/AccountManager/actions/workflows/macos-ci.yml)
+[![Security Audit](https://github.com/guilingzhouyi-creator/AccountManager/actions/workflows/security-audit.yml/badge.svg?branch=main)](https://github.com/guilingzhouyi-creator/AccountManager/actions/workflows/security-audit.yml)
+[![Release](https://github.com/guilingzhouyi-creator/AccountManager/actions/workflows/release.yml/badge.svg)](https://github.com/guilingzhouyi-creator/AccountManager/actions/workflows/release.yml)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS%20Universal%202-0078D6?style=flat-square)
 ![Stack](https://img.shields.io/badge/stack-Vue%203%20%2B%20Tauri%202.13%20%2B%20Rust-DEA584?style=flat-square)
 ![Tests](https://img.shields.io/badge/tests-166%20passed%20(59%20TS%20%2B%20107%20Rust)-2EA043?style=flat-square)
@@ -58,17 +58,17 @@ flowchart LR
 
 ### 方式一：下载与安装预编译发行版（`v0.2.4`）
 
-- **最新正式版跳转页**：https://github.com/guilingzhouyi-creator/GoogleAccountManager/releases/latest
-- **`v0.2.4` 发行归档与校验文件**：https://github.com/guilingzhouyi-creator/GoogleAccountManager/releases/tag/v0.2.4 · [`docs/releases/v0.2.4.md`](docs/releases/v0.2.4.md)
+- **最新正式版跳转页**：https://github.com/guilingzhouyi-creator/AccountManager/releases/latest
+- **`v0.2.4` 发行归档与校验文件**：https://github.com/guilingzhouyi-creator/AccountManager/releases/tag/v0.2.4 · [`docs/releases/v0.2.4.md`](docs/releases/v0.2.4.md)
 
 | 运行平台 | 发行形态 | 直接下载地址（`v0.2.4`） | 安装与系统适配说明 |
 | :--- | :--- | :--- | :--- |
-| **Windows x64** | **NSIS 安装向导** *（推荐）* | [`Account-Manager-v0.2.4-windows-x64-setup.exe`](https://github.com/guilingzhouyi-creator/GoogleAccountManager/releases/download/v0.2.4/Account-Manager-v0.2.4-windows-x64-setup.exe) | 安装至 `%LOCALAPPDATA%\Programs\Account Manager`（免管理员 UAC，支持 `/S` 静默升级与 WebView2 缺失自动下载引导） |
-| **Windows x64** | **绿色便携包** | [`Account-Manager-v0.2.4-windows-x64.zip`](https://github.com/guilingzhouyi-creator/GoogleAccountManager/releases/download/v0.2.4/Account-Manager-v0.2.4-windows-x64.zip) | 解压后直接运行 `AccountManager-w.exe`，或运行 `快捷方式创建助手.bat`（支持 `/silent`） |
-| **Windows x64** | **单文件启动器** | [`Account-Manager-w.exe`](https://github.com/guilingzhouyi-creator/GoogleAccountManager/releases/download/v0.2.4/Account-Manager-w.exe) | 内置 Zstd level-19 自解压与退出自愈，随处拷贝即用 |
-| **macOS Universal 2** | **全量归档包（含安装脚本）** | [`Account-Manager-m.tar.gz`](https://github.com/guilingzhouyi-creator/GoogleAccountManager/releases/download/v0.2.4/Account-Manager-m.tar.gz) | 解压后运行 `./install-macos.sh` 自动清理 Gatekeeper 隔离标记并安装至 `/Applications` |
-| **macOS Universal 2** | **原生 `.app` 压缩包** | [`AccountManager-m-macOS.zip`](https://github.com/guilingzhouyi-creator/GoogleAccountManager/releases/download/v0.2.4/AccountManager-m-macOS.zip) | 拖入 `/Applications` 后，如遇系统提示无法验证开发者，执行 `xattr -cr /Applications/AccountManager-m.app` |
-| **完整性校验** | **SHA-256 哈希清单** | [`SHA256SUMS.txt`](https://github.com/guilingzhouyi-creator/GoogleAccountManager/releases/download/v0.2.4/SHA256SUMS.txt) | Windows：`Get-FileHash <文件> -Algorithm SHA256` · macOS：`shasum -a 256 -c SHA256SUMS.txt` |
+| **Windows x64** | **NSIS 安装向导** *（推荐）* | [`Account-Manager-v0.2.4-windows-x64-setup.exe`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.2.4/Account-Manager-v0.2.4-windows-x64-setup.exe) | 安装至 `%LOCALAPPDATA%\Programs\Account Manager`（免管理员 UAC，支持 `/S` 静默升级与 WebView2 缺失自动下载引导） |
+| **Windows x64** | **绿色便携包** | [`Account-Manager-v0.2.4-windows-x64.zip`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.2.4/Account-Manager-v0.2.4-windows-x64.zip) | 解压后直接运行 `AccountManager-w.exe`，或运行 `快捷方式创建助手.bat`（支持 `/silent`） |
+| **Windows x64** | **单文件启动器** | [`Account-Manager-w.exe`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.2.4/Account-Manager-w.exe) | 内置 Zstd level-19 自解压与退出自愈，随处拷贝即用 |
+| **macOS Universal 2** | **全量归档包（含安装脚本）** | [`Account-Manager-m.tar.gz`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.2.4/Account-Manager-m.tar.gz) | 解压后运行 `./install-macos.sh` 自动清理 Gatekeeper 隔离标记并安装至 `/Applications` |
+| **macOS Universal 2** | **原生 `.app` 压缩包** | [`AccountManager-m-macOS.zip`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.2.4/AccountManager-m-macOS.zip) | 拖入 `/Applications` 后，如遇系统提示无法验证开发者，执行 `xattr -cr /Applications/AccountManager-m.app` |
+| **完整性校验** | **SHA-256 哈希清单** | [`SHA256SUMS.txt`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.2.4/SHA256SUMS.txt) | Windows：`Get-FileHash <文件> -Algorithm SHA256` · macOS：`shasum -a 256 -c SHA256SUMS.txt` |
 
 完整产物矩阵、CycloneDX SBOM 与 SLSA 构建出处证明见 [`docs/release-and-packaging.zh-CN.md`](docs/release-and-packaging.zh-CN.md) 与 [`CHANGELOG.zh-CN.md`](CHANGELOG.zh-CN.md)。
 
