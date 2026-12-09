@@ -10,314 +10,43 @@
 
     <!-- 解锁后主工作区 -->
     <div v-else class="workspace-layout">
-      <!-- 顶栏导航 -->
-      <header class="top-nav">
-        <div class="nav-brand">
-          <div class="nav-logo">🔐</div>
-          <div>
-            <div class="brand-title-row">
-              <span class="brand-title">账号管理器</span>
-              <span
-                v-if="appVersion"
-                class="brand-version-chip"
-                :title="`版本号: ${appVersion.formatted_version}\n构建时间: ${appVersion.build_time}\nGit 提交: ${appVersion.git_hash}`"
-              >
-                {{ appVersion.formatted_version }}
-              </span>
-            </div>
-            <div class="vault-info">
-              <span class="status-dot"></span>
-              <span class="vault-path mono" :title="vaultStatus.vault_path || ''">
-                {{ shortVaultPath }}
-              </span>
-            </div>
-          </div>
-        </div>
+      <WorkspaceNavbar
+        :app-version="appVersion"
+        :vault-path="vaultStatus.vault_path"
+        :agy-running="agyRunning"
+        :search-query="searchQuery"
+        :global-countdown="globalCountdown"
+        :auto-lock-minutes="autoLockMinutes"
+        @update:search-query="searchQuery = $event"
+        @update:auto-lock-minutes="autoLockMinutes = $event"
+        @register-shim="handleRegisterShim"
+        @unregister-shim="handleUnregisterShim"
+        @create-account="openCreateModal"
+        @open-proxy-env="openProxyEnvModal"
+        @open-export="showExportModal = true"
+        @open-logs="showLogModal = true"
+        @logout="handleLogout()"
+      />
 
-        <!-- Agy Studio 联动状态药丸 -->
-        <div
-          ref="agyPillRef"
-          class="agy-status-pill"
-          :class="{ 'is-running': agyRunning }"
-          @click="showAgyMenu = !showAgyMenu"
-          title="点击管理 Agy Studio 联动分发器"
-        >
-          <span class="pulse-indicator"></span>
-          <span class="agy-text">Agy Studio: {{ agyRunning ? '运行中' : '静默监听' }}</span>
-          <span class="chevron">▾</span>
-
-          <!-- Agy Studio 控制下拉菜单 -->
-          <div v-if="showAgyMenu" class="agy-dropdown" @click.stop>
-            <div class="dropdown-header">
-              <span class="dd-title">Agy Studio 联动设置</span>
-              <span class="dd-status">{{ agyRunning ? '🟢 进程活跃' : '⚪ 待命中' }}</span>
-            </div>
-            <p class="dd-desc">
-              当 Agy Studio 发起 OAuth 登录授权时，由系统分发器自动拦截并唤醒本软件分配独立指纹与出口 IP。
-            </p>
-            <div class="dd-actions">
-              <button class="dd-btn primary" @click="handleRegisterShim(); showAgyMenu = false">
-                ⚙️ 注册 {{ isMacOSHost ? 'macOS' : 'Windows' }} 分发器
-              </button>
-              <button class="dd-btn" @click="handleUnregisterShim(); showAgyMenu = false">
-                注销分发器
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <!-- 搜索栏 -->
-        <div class="search-bar">
-          <span class="search-icon">🔍</span>
-          <input
-            type="text"
-            v-model="searchQuery"
-            placeholder="搜索邮箱、名称、辅助邮箱、代理节点或备注..."
-          />
-          <button v-if="searchQuery" class="clear-search" @click="searchQuery = ''">×</button>
-        </div>
-
-        <!-- 全局 30s 倒计时指示 -->
-        <div class="global-totp-ring" title="全局 2FA 口令刷新倒计时">
-          <svg width="22" height="22">
-            <circle
-              stroke="rgba(255, 255, 255, 0.15)"
-              stroke-width="2.5"
-              fill="transparent"
-              r="8"
-              cx="11"
-              cy="11"
-            />
-            <circle
-              class="ring-progress"
-              :stroke="globalCountdown <= 5 ? '#f43f5e' : '#38bdf8'"
-              stroke-width="2.5"
-              :stroke-dasharray="ringCircumference"
-              :stroke-dashoffset="ringOffset"
-              fill="transparent"
-              r="8"
-              cx="11"
-              cy="11"
-            />
-          </svg>
-          <span class="global-countdown mono">{{ globalCountdown }}s</span>
-        </div>
-
-        <!-- 工具栏按钮 -->
-        <div class="nav-actions">
-          <button class="btn-primary" @click="openCreateModal" title="智能识别剪贴板或手动输入添加账号">
-            + 智能添加<span class="text-responsive"> / 粘贴</span>
-          </button>
-          <button class="btn-secondary" @click="openProxyEnvModal" title="探测本机 Clash / Mihomo 代理环境">
-            🌐 代理探测
-          </button>
-          <button class="btn-secondary" @click="showExportModal = true" title="备份与恢复加密保险箱或 JSON 数据">
-            📦 备份<span class="text-responsive"> / 导入</span>
-          </button>
-          <button class="btn-secondary" @click="showLogModal = true" title="查看系统运行日志与诊断信息">
-            📋 日志
-          </button>
-          <select
-            v-model.number="autoLockMinutes"
-            class="idle-lock-select"
-            title="无操作自动锁定保险箱超时"
-          >
-            <option :value="15">⏱️ 15分钟锁库</option>
-            <option :value="30">⏱️ 30分钟锁库</option>
-            <option :value="60">⏱️ 60分钟锁库</option>
-            <option :value="0">⏱️ 不自动锁库</option>
-          </select>
-          <button class="btn-secondary btn-logout" @click="handleLogout" title="安全锁定保险箱并返回登录解锁页">
-            🚪 退出<span class="text-responsive">到登录页</span>
-          </button>
-        </div>
-      </header>
-
-      <!-- 次级过滤与视图切换栏 -->
-      <section class="toolbar-sub">
-        <!-- 自定义分组筛选 -->
-        <div class="filter-group">
-          <span class="filter-label">分组:</span>
-          <div class="chip-group">
-            <button
-              type="button"
-              class="chip-btn"
-              :class="{ active: selectedGroup === 'ALL' }"
-              @click="selectedGroup = 'ALL'"
-            >
-              全部分组
-              <span class="chip-count">{{ accounts.length }}</span>
-            </button>
-            <GroupBadge
-              v-if="ungroupedCount > 0"
-              name="未分组"
-              :is-ungrouped="true"
-              :count="ungroupedCount"
-              :active="selectedGroup === '__UNGROUPED__'"
-              :interactive="true"
-              size="md"
-              @click="selectedGroup = '__UNGROUPED__'"
-            />
-            <GroupBadge
-              v-for="grp in customGroupsWithCounts"
-              :key="grp.name"
-              :name="grp.name"
-              :count="grp.count"
-              :active="selectedGroup === grp.name"
-              :interactive="true"
-              size="md"
-              @click="selectedGroup = grp.name"
-            />
-            <!-- 分组管理中心 -->
-            <button
-              type="button"
-              class="chip-btn btn-manage-groups"
-              @click="showGroupManagerModal = true"
-              title="打开分组管理中心（新建、改名、解散分组）"
-            >
-              ⚙️ 管理分组
-            </button>
-          </div>
-        </div>
-
-        <!-- 使用状态筛选 -->
-        <div class="filter-group">
-          <span class="filter-label">状态:</span>
-          <div class="chip-group">
-            <button
-              v-for="s in statusTabs"
-              :key="s.value"
-              type="button"
-              class="chip-btn"
-              :class="{ active: selectedStatus === s.value }"
-              @click="selectedStatus = s.value"
-            >
-              {{ s.label }}
-            </button>
-          </div>
-        </div>
-
-        <!-- OAuth 认证状态筛选 -->
-        <div class="filter-group">
-          <span class="filter-label">OAuth:</span>
-          <div class="chip-group">
-            <button
-              type="button"
-              class="chip-btn"
-              :class="{ active: selectedOAuthFilter === 'ALL' }"
-              @click="selectedOAuthFilter = 'ALL'"
-            >
-              全部
-              <span class="chip-count">{{ accounts.length }}</span>
-            </button>
-            <button
-              type="button"
-              class="chip-btn chip-oauth unauth"
-              :class="{ active: selectedOAuthFilter === 'UNAUTH' }"
-              @click="selectedOAuthFilter = 'UNAUTH'"
-              title="筛选尚未完成 Agy OAuth 认证的账号"
-            >
-              ⚪ 待认证
-              <span class="chip-count">{{ unauthOAuthCount }}</span>
-            </button>
-            <button
-              type="button"
-              class="chip-btn chip-oauth authed"
-              :class="{ active: selectedOAuthFilter === 'AUTHED' }"
-              @click="selectedOAuthFilter = 'AUTHED'"
-              title="筛选已完成 Agy OAuth 认证的账号"
-            >
-              🛡️ 已认证
-              <span class="chip-count">{{ authedOAuthCount }}</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- 排序方式选择器 -->
-        <div class="filter-group sort-filter-group" ref="sortDropdownRef">
-          <span class="filter-label">排序:</span>
-          <div class="custom-sort-dropdown">
-            <button
-              type="button"
-              class="sort-trigger-btn"
-              :class="{ 'is-open': isSortMenuOpen }"
-              @click.stop="isSortMenuOpen = !isSortMenuOpen"
-              title="切换账号排列顺序"
-            >
-              <span class="sort-icon">{{ currentSortOption.icon }}</span>
-              <span class="sort-text">{{ currentSortOption.label }}</span>
-              <span class="sort-caret">▾</span>
-            </button>
-
-            <Teleport to="body">
-              <transition name="popover-fade">
-                <div
-                  v-if="isSortMenuOpen"
-                  ref="sortMenuRef"
-                  class="sort-popover-menu"
-                  :style="sortMenuStyle"
-                  @click.stop
-                >
-                  <div class="sort-popover-header">
-                    <span>选择列表排序规则</span>
-                    <button
-                      type="button"
-                      class="btn-popover-close"
-                      @click="isSortMenuOpen = false"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                  <div class="sort-popover-body">
-                    <div
-                      v-for="opt in SORT_OPTIONS"
-                      :key="opt.value"
-                      class="sort-popover-item"
-                      :class="{ 'is-active': selectedSortMode === opt.value }"
-                      @click="setSortMode(opt.value)"
-                    >
-                      <span class="opt-icon">{{ opt.icon }}</span>
-                      <span class="opt-label">{{ opt.label }}</span>
-                      <span v-if="selectedSortMode === opt.value" class="opt-check">✓</span>
-                    </div>
-                  </div>
-                </div>
-              </transition>
-            </Teleport>
-          </div>
-        </div>
-
-        <!-- 3 种视图模式切换 -->
-        <div class="view-mode-selector">
-          <button
-            type="button"
-            class="view-btn"
-            :class="{ active: viewMode === 'compact' }"
-            @click="setViewMode('compact')"
-            title="紧凑卡片视图"
-          >
-            🗂️ 紧凑卡片
-          </button>
-          <button
-            type="button"
-            class="view-btn"
-            :class="{ active: viewMode === 'full' }"
-            @click="setViewMode('full')"
-            title="完整详细卡片视图"
-          >
-            📑 完整卡片
-          </button>
-          <button
-            type="button"
-            class="view-btn"
-            :class="{ active: viewMode === 'table' }"
-            @click="setViewMode('table')"
-            title="密集表格视图"
-          >
-            📊 密集表格
-          </button>
-        </div>
-      </section>
+      <FilterToolbar
+        :total-count="accounts.length"
+        :ungrouped-count="ungroupedCount"
+        :custom-groups="customGroupsWithCounts"
+        :selected-group="selectedGroup"
+        :selected-status="selectedStatus"
+        :selected-oauth-filter="selectedOAuthFilter"
+        :authed-oauth-count="authedOAuthCount"
+        :unauth-oauth-count="unauthOAuthCount"
+        :selected-sort-mode="selectedSortMode"
+        :current-sort-option="currentSortOption"
+        :view-mode="viewMode"
+        @update:selected-group="selectedGroup = $event"
+        @update:selected-status="selectedStatus = $event"
+        @update:selected-oauth-filter="selectedOAuthFilter = $event"
+        @sort-change="applySortMode"
+        @view-change="setViewMode"
+        @open-group-manager="showGroupManagerModal = true"
+      />
 
       <!-- 主体内容区 -->
       <main class="main-content" :class="{ 'has-batch-bar': selectedAccountIds.size > 0 }">
@@ -350,7 +79,7 @@
           :sort-mode="selectedSortMode"
           :countdown="globalCountdown"
           :selection-epoch="selectionEpoch"
-          @sort-change="setSortMode"
+          @sort-change="applySortMode"
           @edit="openEditModal"
           @delete="confirmDelete"
           @open-proxy="openAccountProxyModal"
@@ -492,7 +221,7 @@
 
     <!-- 弹窗: 代理环境与节点绑定 -->
     <ProxyNodeModal
-      v-if="showProxyModal && proxyTargetAccount"
+      v-if="showProxyModal"
       :account="proxyTargetAccount"
       @close="showProxyModal = false"
       @updated="handleProxyNodeUpdated"
@@ -525,6 +254,9 @@
       @close="showLogModal = false"
     />
 
+    <!-- 全局深色确认弹窗 -->
+    <ConfirmDialogModal />
+
     <!-- Toast 浮动提示 -->
     <transition name="fade">
       <div
@@ -541,38 +273,38 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
+import { ref, reactive, computed, defineAsyncComponent, onMounted, onUnmounted } from 'vue';
 import type { AccountEntity, VaultStatus, AppVersionInfo } from './types';
 import { api } from './api';
-import { SORT_OPTIONS, sortAccounts } from './utils/sort';
-import { formatDisplayPath } from './utils/path';
+import { sortAccounts } from './utils/sort';
 import { clearSensitiveClipboardNow } from './utils/clipboard';
 import { useVaultSettings } from './composables/useVaultSettings';
 import { useAccountSelection } from './composables/useAccountSelection';
 import { useAgyOAuthBridge } from './composables/useAgyOAuthBridge';
+import { useTotpRegistry } from './composables/useTotpRegistry';
 import VaultUnlock from './components/VaultUnlock.vue';
+import WorkspaceNavbar from './components/WorkspaceNavbar.vue';
+import FilterToolbar from './components/FilterToolbar.vue';
 import AccountCard from './components/AccountCard.vue';
 import AccountTable from './components/AccountTable.vue';
-import AccountModal from './components/AccountModal.vue';
-import ProxyNodeModal from './components/ProxyNodeModal.vue';
-import ExportImportModal from './components/ExportImportModal.vue';
-import OAuthModal from './components/OAuthModal.vue';
-import LogViewerModal from './components/LogViewerModal.vue';
-import GroupManagerModal from './components/GroupManagerModal.vue';
-import GroupBadge from './components/GroupBadge.vue';
 import AccountGroupSelect from './components/AccountGroupSelect.vue';
-import BatchRenameModal from './components/BatchRenameModal.vue';
-import { computePopoverPosition } from './utils/popover';
+import ConfirmDialogModal from './components/ConfirmDialogModal.vue';
+import { askConfirm } from './composables/useConfirmDialog';
 import {
   normalizeGroupName,
   extractGroupPrefix,
   batchGenerateGroupAliases,
 } from './utils/group-helper';
 
+const AccountModal = defineAsyncComponent(() => import('./components/AccountModal.vue'));
+const ProxyNodeModal = defineAsyncComponent(() => import('./components/ProxyNodeModal.vue'));
+const ExportImportModal = defineAsyncComponent(() => import('./components/ExportImportModal.vue'));
+const OAuthModal = defineAsyncComponent(() => import('./components/OAuthModal.vue'));
+const LogViewerModal = defineAsyncComponent(() => import('./components/LogViewerModal.vue'));
+const GroupManagerModal = defineAsyncComponent(() => import('./components/GroupManagerModal.vue'));
+const BatchRenameModal = defineAsyncComponent(() => import('./components/BatchRenameModal.vue'));
+
 const appVersion = ref<AppVersionInfo | null>(null);
-const isMacOSHost =
-  typeof navigator !== 'undefined' &&
-  /Mac|Macintosh/i.test(`${navigator.platform || ''} ${navigator.userAgent || ''}`);
 const showLogModal = ref(false);
 const showGroupManagerModal = ref(false);
 const showBatchRenameModal = ref(false);
@@ -587,11 +319,6 @@ const vaultStatus = reactive<VaultStatus>({
 const accounts = ref<AccountEntity[]>([]);
 const searchQuery = ref('');
 const selectedStatus = ref('ALL');
-const isSortMenuOpen = ref(false);
-const sortDropdownRef = ref<HTMLElement | null>(null);
-const sortMenuRef = ref<HTMLElement | null>(null);
-const sortMenuStyle = ref<Record<string, string>>({});
-const agyPillRef = ref<HTMLElement | null>(null);
 const selectedOAuthFilter = ref<'ALL' | 'UNAUTH' | 'AUTHED'>('ALL');
 
 const {
@@ -607,82 +334,6 @@ const {
     void handleLogout(notice);
   },
 });
-
-function setSortMode(mode: Parameters<typeof applySortMode>[0]) {
-  applySortMode(mode);
-  isSortMenuOpen.value = false;
-}
-
-function updateSortMenuPosition() {
-  if (!sortDropdownRef.value) return;
-  const trigger = sortDropdownRef.value.querySelector('.sort-trigger-btn') || sortDropdownRef.value;
-  const rect = trigger.getBoundingClientRect();
-  if (rect.width === 0 && rect.height === 0) return;
-
-  const menuWidth = sortMenuRef.value?.offsetWidth || 256;
-  const layout = computePopoverPosition(
-    rect,
-    { width: window.innerWidth, height: window.innerHeight },
-    {
-      preferredPlacement: 'bottom',
-      menuWidth,
-      estimatedHeight: sortMenuRef.value?.offsetHeight || 280,
-      gap: 6,
-      viewportMargin: 12,
-      minMaxHeight: 160,
-    }
-  );
-
-  const style: Record<string, string> = {
-    position: 'fixed',
-    left: `${layout.left}px`,
-    maxHeight: `${layout.maxHeight}px`,
-    zIndex: '10050',
-  };
-  if (layout.placement === 'top' && layout.bottom !== undefined) {
-    style.bottom = `${layout.bottom}px`;
-    style.top = 'auto';
-  } else if (layout.top !== undefined) {
-    style.top = `${layout.top}px`;
-    style.bottom = 'auto';
-  }
-  sortMenuStyle.value = style;
-}
-
-watch(isSortMenuOpen, (open) => {
-  if (open) {
-    updateSortMenuPosition();
-    nextTick(() => {
-      updateSortMenuPosition();
-    });
-  }
-});
-
-function handleSortScrollOrResize() {
-  if (!isSortMenuOpen.value || !sortDropdownRef.value) return;
-  const rect = sortDropdownRef.value.getBoundingClientRect();
-  if (rect.bottom < 0 || rect.top > window.innerHeight) {
-    isSortMenuOpen.value = false;
-    return;
-  }
-  updateSortMenuPosition();
-}
-
-function handleClickOutside(e: Event) {
-  if (!isSortMenuOpen.value && !showAgyMenu.value) return;
-  const target = e.target as Node | null;
-  if (!target) return;
-  if (
-    isSortMenuOpen.value &&
-    (!sortDropdownRef.value || !sortDropdownRef.value.contains(target)) &&
-    (!sortMenuRef.value || !sortMenuRef.value.contains(target))
-  ) {
-    isSortMenuOpen.value = false;
-  }
-  if (showAgyMenu.value && agyPillRef.value && !agyPillRef.value.contains(target)) {
-    showAgyMenu.value = false;
-  }
-}
 
 const showAccountModal = ref(false);
 const showExportModal = ref(false);
@@ -711,7 +362,6 @@ const {
   oauthLaunchBusy,
   pendingOAuthUrl,
   agyRunning,
-  showAgyMenu,
   checkPendingOAuth,
   handleRegisterShim,
   handleUnregisterShim,
@@ -740,30 +390,11 @@ const isAnyModalOpen = computed(() => {
   );
 });
 
-watch(isAnyModalOpen, (isOpen) => {
-  if (typeof document !== 'undefined') {
-    document.body.style.overflow = isOpen ? 'hidden' : '';
-  }
-});
-
 const toastMessage = ref('');
 let toastTimer: number | null = null;
 
-// 全局 30 秒倒计时
-const globalCountdown = ref(30);
-let countdownTimer: number | null = null;
-const ringRadius = 8;
-const ringCircumference = 2 * Math.PI * ringRadius;
-const ringOffset = computed(() => {
-  const p = (30 - globalCountdown.value) / 30;
-  return ringCircumference * p;
-});
-
-const statusTabs = [
-  { label: '全部状态', value: 'ALL' },
-  { label: '使用中', value: 'ACTIVE' },
-  { label: '已停用', value: 'DEACTIVATED' },
-];
+// 全局 30 秒倒计时（与列表/卡片共享同一单例计时器）
+const { remainingSeconds: globalCountdown } = useTotpRegistry();
 
 const authedOAuthCount = computed(() => accounts.value.filter((a) => Boolean(a.oauth_authorized)).length);
 const unauthOAuthCount = computed(() => accounts.value.filter((a) => !a.oauth_authorized).length);
@@ -861,9 +492,14 @@ async function handleBatchAssignGroup(targetGroup: string) {
       const confirmMsg =
         `已选择分组「${finalGroup}」。\n\n` +
         `是否同时按「${prefix}1, ${prefix}2...」规范为所选 ${ids.length} 个账号批量重命名？\n\n` +
-        `【确定】：同时更新别名为 ${prefix}1, ${prefix}2... 并归组\n` +
-        `【取消】：仅设置分组，保留原别名`;
-      const shouldRename = window.confirm(confirmMsg);
+        `【同时重命名并归组】：将别名更新为 ${prefix}1, ${prefix}2... 并归组\n` +
+        `【仅设分组】：保留原别名`;
+      const shouldRename = await askConfirm({
+        title: '批量归组与别名规范',
+        message: confirmMsg,
+        confirmText: '同时重命名并归组',
+        cancelText: '仅设分组',
+      });
       if (shouldRename) {
         const selectedObjs = accounts.value.filter((a) => selectedAccountIds.value.has(a.id));
         const renamedItems = batchGenerateGroupAliases(selectedObjs, accounts.value, finalGroup);
@@ -914,7 +550,13 @@ async function handleBatchSetOAuth(targetState: boolean) {
 async function handleBatchDelete() {
   const count = selectedAccountIds.value.size;
   if (count === 0) return;
-  if (!confirm(`确定要彻底删除选中的 ${count} 个账号吗？此操作无法撤销！`)) return;
+  const confirmed = await askConfirm({
+    title: '批量删除账号',
+    message: `确定要彻底删除选中的 ${count} 个账号吗？此操作无法撤销！`,
+    confirmText: `确认删除 (${count})`,
+    tone: 'danger',
+  });
+  if (!confirmed) return;
 
   const remaining = new Set(selectedAccountIds.value);
   try {
@@ -945,10 +587,6 @@ async function handleQuickUpdateGroup(accountId: string, newGroup: string) {
     showToast(`更新分组失败: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
-
-const shortVaultPath = computed(() => {
-  return formatDisplayPath(vaultStatus.vault_path);
-});
 
 const filteredAccounts = computed(() => {
   const q = searchQuery.value.trim().toLowerCase();
@@ -1061,8 +699,6 @@ async function handleLogout(customNotice?: string | Event) {
     selectedAccount.value = null;
     searchQuery.value = '';
     selectedGroup.value = 'ALL';
-    showAgyMenu.value = false;
-    isSortMenuOpen.value = false;
     showAccountModal.value = false;
     showBatchRenameModal.value = false;
     showGroupManagerModal.value = false;
@@ -1092,35 +728,7 @@ function openAccountProxyModal(account: AccountEntity) {
 }
 
 function openProxyEnvModal() {
-  if (accounts.value.length > 0) {
-    proxyTargetAccount.value = accounts.value[0];
-  } else {
-    proxyTargetAccount.value = {
-      id: '0',
-      account_type: 'General',
-      login_url: '',
-      account_email: 'proxy-probe@localhost',
-      account_name: '本地代理环境探测',
-      password: '',
-      password_modified: false,
-      recovery_email: '',
-      recovery_phone: '',
-      two_factor_secret: '',
-      initial_two_factor_secret: '',
-      twofa_modified: false,
-      purchase_date: '',
-      deactivated_date: '',
-      reg_year: '',
-      reg_region: '',
-      notes: '',
-      fp_config_json: '',
-      proxy_url: '',
-      proxy_node: '',
-      node_locked: false,
-      created_at: 0,
-      updated_at: 0,
-    };
-  }
+  proxyTargetAccount.value = accounts.value.length > 0 ? accounts.value[0] : null;
   showProxyModal.value = true;
 }
 
@@ -1203,7 +811,13 @@ async function handleLaunchBrowserFromModal(account: AccountEntity) {
 async function confirmDelete(id: string) {
   const target = accounts.value.find((a) => a.id === id);
   const name = target ? target.account_name || target.account_email : '该账号';
-  if (confirm(`确定要彻底删除账号「${name}」吗？此操作无法撤销！`)) {
+  const confirmed = await askConfirm({
+    title: '删除账号',
+    message: `确定要彻底删除账号「${name}」吗？此操作无法撤销！`,
+    confirmText: '确认删除',
+    tone: 'danger',
+  });
+  if (confirmed) {
     try {
       await api.deleteAccount(id);
       deleteSelectedId(id);
@@ -1228,38 +842,7 @@ function isTextEditingElement(el: Element | null): boolean {
 
 function handleGlobalKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape') {
-    if (e.defaultPrevented) return;
-    if (showOAuthModal.value || showLogModal.value) return;
-    if (showGroupManagerModal.value) {
-      e.preventDefault();
-      showGroupManagerModal.value = false;
-      return;
-    }
-    if (showBatchRenameModal.value) {
-      e.preventDefault();
-      showBatchRenameModal.value = false;
-      return;
-    }
-    if (showProxyModal.value) {
-      e.preventDefault();
-      showProxyModal.value = false;
-      return;
-    }
-    if (showExportModal.value) {
-      e.preventDefault();
-      showExportModal.value = false;
-      return;
-    }
-    if (showAccountModal.value) {
-      e.preventDefault();
-      showAccountModal.value = false;
-      return;
-    }
-    if (isSortMenuOpen.value || showAgyMenu.value) {
-      isSortMenuOpen.value = false;
-      showAgyMenu.value = false;
-      return;
-    }
+    if (e.defaultPrevented || isAnyModalOpen.value) return;
     if (
       vaultStatus.is_unlocked &&
       !isTextEditingElement(document.activeElement) &&
@@ -1291,25 +874,11 @@ onMounted(() => {
 
   checkStatus();
 
-  countdownTimer = window.setInterval(() => {
-    const now = Math.floor(Date.now() / 1000);
-    globalCountdown.value = 30 - (now % 30);
-  }, 1000);
-
-  window.addEventListener('pointerdown', handleClickOutside, true);
-  window.addEventListener('click', handleClickOutside, true);
-  window.addEventListener('scroll', handleSortScrollOrResize, true);
-  window.addEventListener('resize', handleSortScrollOrResize);
   window.addEventListener('keydown', handleGlobalKeydown);
 });
 
 onUnmounted(() => {
-  window.removeEventListener('pointerdown', handleClickOutside, true);
-  window.removeEventListener('click', handleClickOutside, true);
-  window.removeEventListener('scroll', handleSortScrollOrResize, true);
-  window.removeEventListener('resize', handleSortScrollOrResize);
   window.removeEventListener('keydown', handleGlobalKeydown);
-  if (countdownTimer !== null) clearInterval(countdownTimer);
   if (toastTimer !== null) clearTimeout(toastTimer);
 });
 </script>
@@ -1335,289 +904,6 @@ onUnmounted(() => {
   min-height: 0;
 }
 
-/* 顶栏 */
-.top-nav {
-  min-height: 64px;
-  background: var(--bg-card, #1e293b);
-  border-bottom: 1px solid var(--border-color, #334155);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 20px;
-  gap: 16px;
-  position: sticky;
-  top: 0;
-  z-index: 50;
-  box-sizing: border-box;
-}
-
-.nav-brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-.nav-logo {
-  font-size: 1.8rem;
-  flex-shrink: 0;
-}
-.brand-title-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  white-space: nowrap;
-}
-
-.brand-title {
-  font-weight: 800;
-  font-size: 0.95rem;
-  letter-spacing: -0.3px;
-  white-space: nowrap;
-  background: linear-gradient(135deg, #38bdf8, #818cf8);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-
-.brand-version-chip {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  white-space: nowrap;
-  font-family: ui-monospace, Consolas, Monaco, monospace;
-  font-size: 11px;
-  font-weight: 700;
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.12);
-  border: 1px solid rgba(56, 189, 248, 0.35);
-  border-radius: 9999px;
-  padding: 1px 7px;
-  line-height: 1.3;
-  letter-spacing: 0.4px;
-  user-select: none;
-  cursor: default;
-  transition: all 0.2s ease;
-}
-
-.brand-version-chip:hover {
-  background: rgba(56, 189, 248, 0.22);
-  border-color: rgba(56, 189, 248, 0.6);
-  box-shadow: 0 0 8px rgba(56, 189, 248, 0.25);
-}
-.vault-info {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.72rem;
-  color: #94a3b8;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 280px;
-}
-.status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #10b981;
-  box-shadow: 0 0 8px #10b981;
-}
-
-/* Agy Studio 联动状态药丸 */
-.agy-status-pill {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 20px;
-  font-size: 0.72rem;
-  color: #94a3b8;
-  cursor: pointer;
-  user-select: none;
-  transition: all 0.2s ease;
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-.agy-status-pill:hover {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: #38bdf8;
-}
-.agy-status-pill.is-running {
-  border-color: rgba(16, 185, 129, 0.4);
-  background: rgba(16, 185, 129, 0.08);
-  color: #34d399;
-}
-.agy-status-pill .pulse-indicator {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #64748b;
-}
-.agy-status-pill.is-running .pulse-indicator {
-  background: #10b981;
-  box-shadow: 0 0 6px #10b981;
-}
-.agy-status-pill .chevron {
-  font-size: 0.65rem;
-  opacity: 0.7;
-}
-
-.agy-dropdown {
-  position: absolute;
-  top: calc(100% + 10px);
-  left: 0;
-  min-width: 380px;
-  max-width: min(440px, 92vw);
-  width: max-content;
-  background: #181825;
-  border: 1px solid rgba(137, 180, 250, 0.25);
-  border-radius: 12px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.05);
-  padding: 16px 18px;
-  z-index: 1000;
-  cursor: default;
-  white-space: normal;
-  word-break: break-word;
-  overflow-wrap: break-word;
-  box-sizing: border-box;
-}
-.dropdown-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 10px;
-  white-space: normal;
-}
-.dd-title {
-  font-weight: 700;
-  font-size: 0.88rem;
-  color: #cdd6f4;
-  white-space: nowrap;
-}
-.dd-status {
-  font-size: 0.74rem;
-  color: #a6adc8;
-  white-space: nowrap;
-  background: rgba(255, 255, 255, 0.05);
-  padding: 2px 8px;
-  border-radius: 6px;
-}
-.dd-desc {
-  font-size: 0.78rem;
-  line-height: 1.6;
-  color: #a6adc8;
-  margin: 0 0 14px;
-  white-space: normal;
-  word-break: break-word;
-  overflow-wrap: break-word;
-}
-.dd-actions {
-  display: flex;
-  gap: 10px;
-}
-.dd-btn {
-  flex: 1;
-  padding: 8px 12px;
-  border-radius: 8px;
-  border: 1px solid #45475a;
-  background: #313244;
-  color: #cdd6f4;
-  font-size: 0.76rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  white-space: nowrap;
-  text-align: center;
-}
-.dd-btn:hover {
-  background: #45475a;
-}
-.dd-btn.primary {
-  background: #38bdf8;
-  border-color: #38bdf8;
-  color: #0f172a;
-  font-weight: 600;
-}
-.dd-btn.primary:hover {
-  background: #0284c7;
-}
-
-/* 搜索栏 */
-.search-bar {
-  flex: 1 1 140px;
-  min-width: 110px;
-  max-width: 420px;
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-.search-icon {
-  position: absolute;
-  left: 12px;
-  font-size: 0.85rem;
-  color: #64748b;
-  pointer-events: none;
-}
-.search-bar input {
-  width: 100%;
-  background: rgba(15, 23, 42, 0.7);
-  border: 1px solid var(--border-color, #334155);
-  border-radius: 20px;
-  padding: 8px 36px 8px 36px;
-  color: #f8fafc;
-  font-size: 0.85rem;
-  transition: all 0.2s;
-}
-.search-bar input:focus {
-  outline: none;
-  border-color: #38bdf8;
-  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
-}
-.clear-search {
-  position: absolute;
-  right: 12px;
-  background: none;
-  border: none;
-  color: #64748b;
-  font-size: 1rem;
-  cursor: pointer;
-}
-
-/* 全局倒计时圈 */
-.global-totp-ring {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: rgba(15, 23, 42, 0.5);
-  border: 1px solid var(--border-color, #334155);
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-size: 0.75rem;
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-.ring-progress {
-  transform: rotate(-90deg);
-  transform-origin: 11px 11px;
-  transition: stroke-dashoffset 0.3s;
-}
-.global-countdown {
-  font-weight: 700;
-  color: #38bdf8;
-}
-
-/* 导航操作 */
-.nav-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-  white-space: nowrap;
-}
 .btn-primary {
   background: #0284c7;
   color: #fff;
@@ -1644,118 +930,6 @@ onUnmounted(() => {
 .btn-secondary:hover {
   background: rgba(255, 255, 255, 0.12);
   color: #fff;
-}
-.btn-logout {
-  background: rgba(244, 63, 94, 0.1) !important;
-  border-color: rgba(244, 63, 94, 0.35) !important;
-  color: #fda4af !important;
-  font-weight: 500;
-}
-.btn-logout:hover {
-  background: rgba(244, 63, 94, 0.22) !important;
-  border-color: #f43f5e !important;
-  color: #fff !important;
-}
-.idle-lock-select {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--border-color, #334155);
-  color: #cbd5e1;
-  border-radius: 8px;
-  padding: 7px 8px;
-  font-size: 0.78rem;
-  cursor: pointer;
-  outline: none;
-  transition: all 0.2s;
-}
-.idle-lock-select:hover,
-.idle-lock-select:focus {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: #38bdf8;
-  color: #fff;
-}
-.idle-lock-select option {
-  background: #1e293b;
-  color: #f8fafc;
-}
-.btn-lock:hover {
-  border-color: #f43f5e;
-  color: #f43f5e;
-}
-
-/* 次级工具栏 */
-.toolbar-sub {
-  background: rgba(15, 23, 42, 0.4);
-  border-bottom: 1px solid var(--border-color, #334155);
-  padding: 8px 16px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 14px;
-  flex-wrap: wrap;
-}
-
-.filter-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.filter-label {
-  font-size: 0.75rem;
-  color: #64748b;
-  font-weight: 600;
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-.chip-group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-.chip-btn {
-  background: none;
-  border: 1px solid transparent;
-  color: #94a3b8;
-  font-size: 0.75rem;
-  padding: 3px 8px;
-  border-radius: 6px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
-}
-.chip-btn.active {
-  background: rgba(56, 189, 248, 0.12);
-  border-color: rgba(56, 189, 248, 0.35);
-  color: #38bdf8;
-  font-weight: 600;
-}
-.chip-oauth.unauth.active {
-  background: rgba(248, 250, 252, 0.12);
-  border-color: rgba(248, 250, 252, 0.4);
-  color: #f8fafc;
-}
-.chip-oauth.authed.active {
-  background: rgba(52, 211, 153, 0.14);
-  border-color: rgba(52, 211, 153, 0.45);
-  color: #34d399;
-}
-.chip-count {
-  font-size: 0.65rem;
-  background: rgba(255, 255, 255, 0.08);
-  padding: 0 4px;
-  border-radius: 999px;
-}
-
-.btn-manage-groups {
-  border: 1px dashed #475569 !important;
-  color: #38bdf8 !important;
-  font-weight: 500;
-}
-.btn-manage-groups:hover {
-  background: rgba(56, 189, 248, 0.15) !important;
-  border-color: #38bdf8 !important;
 }
 
 /* 底部悬浮批量操作栏 */
@@ -1912,30 +1086,6 @@ onUnmounted(() => {
   transform: translate(-50%, 20px);
 }
 
-.view-mode-selector {
-  display: flex;
-  background: rgba(15, 23, 42, 0.7);
-  border: 1px solid var(--border-color, #334155);
-  border-radius: 8px;
-  padding: 2px;
-  gap: 2px;
-}
-.view-btn {
-  background: none;
-  border: none;
-  color: #94a3b8;
-  font-size: 0.75rem;
-  padding: 5px 10px;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.15s;
-}
-.view-btn.active {
-  background: rgba(56, 189, 248, 0.18);
-  color: #38bdf8;
-  font-weight: 600;
-}
-
 /* 主体内容 */
 .main-content {
   flex: 1;
@@ -1958,162 +1108,6 @@ onUnmounted(() => {
 .empty-icon { font-size: 3.5rem; margin-bottom: 12px; }
 .empty-title { font-size: 1.15rem; font-weight: 700; color: #f8fafc; }
 .empty-desc { font-size: 0.85rem; color: #64748b; margin-top: 6px; margin-bottom: 18px; }
-
-/* 排序下拉框 */
-.sort-filter-group {
-  position: relative;
-}
-
-.custom-sort-dropdown {
-  position: relative;
-  display: inline-block;
-}
-
-.sort-trigger-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--border-color, #334155);
-  color: #cbd5e1;
-  padding: 4px 10px;
-  border-radius: 6px;
-  font-size: 0.8rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  white-space: nowrap;
-}
-
-.sort-trigger-btn:hover,
-.sort-trigger-btn.is-open {
-  border-color: #38bdf8;
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.1);
-  box-shadow: 0 0 8px rgba(56, 189, 248, 0.15);
-}
-
-.sort-icon {
-  font-size: 0.82rem;
-}
-
-.sort-caret {
-  font-size: 0.68rem;
-  opacity: 0.7;
-  transition: transform 0.15s ease;
-}
-
-.sort-trigger-btn.is-open .sort-caret {
-  transform: rotate(180deg);
-}
-
-.sort-popover-menu {
-  position: fixed;
-  z-index: 10050;
-  width: 256px;
-  display: flex;
-  flex-direction: column;
-  background: #0f172a;
-  border: 1px solid rgba(56, 189, 248, 0.28);
-  border-radius: 8px;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.75), 0 0 1px rgba(56, 189, 248, 0.4);
-  overflow: hidden;
-  backdrop-filter: blur(8px);
-}
-
-.popover-fade-enter-active,
-.popover-fade-leave-active {
-  transition: opacity 0.15s ease, transform 0.15s ease;
-}
-.popover-fade-enter-from,
-.popover-fade-leave-to {
-  opacity: 0;
-  transform: translateY(-4px);
-}
-
-.sort-popover-header {
-  flex-shrink: 0;
-  padding: 7px 10px;
-  background: rgba(255, 255, 255, 0.03);
-  border-bottom: 1px solid rgba(51, 65, 85, 0.6);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 0.72rem;
-  font-weight: 600;
-  color: #94a3b8;
-}
-
-.btn-popover-close {
-  background: transparent;
-  border: none;
-  color: #94a3b8;
-  font-size: 0.85rem;
-  line-height: 1;
-  padding: 2px 5px;
-  border-radius: 4px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.15s ease;
-}
-
-.btn-popover-close:hover {
-  background: rgba(255, 255, 255, 0.12);
-  color: #f8fafc;
-}
-
-.sort-popover-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 5px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.sort-popover-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
-  border-radius: 6px;
-  font-size: 0.78rem;
-  color: #cbd5e1;
-  cursor: pointer;
-  transition: all 0.12s ease;
-}
-
-.sort-popover-item:hover {
-  background: rgba(56, 189, 248, 0.14);
-  color: #38bdf8;
-}
-
-.sort-popover-item.is-active {
-  background: rgba(56, 189, 248, 0.18);
-  color: #38bdf8;
-  font-weight: 600;
-}
-
-.opt-icon {
-  font-size: 0.82rem;
-  flex-shrink: 0;
-}
-
-.opt-label {
-  flex: 1;
-  white-space: nowrap;
-}
-
-.opt-check {
-  font-size: 0.82rem;
-  font-weight: bold;
-  color: #34d399;
-  margin-left: 6px;
-  flex-shrink: 0;
-}
 
 .accounts-grid {
   display: grid;
@@ -2149,65 +1143,4 @@ onUnmounted(() => {
 .fade-enter-active, .fade-leave-active { transition: opacity 0.25s, transform 0.25s; }
 .fade-enter-from, .fade-leave-to { opacity: 0; transform: translateY(10px); }
 
-/* 等比例自适应响应式适配断点 */
-@media (max-width: 1350px) {
-  .top-nav {
-    padding: 0 14px;
-    gap: 12px;
-  }
-  .search-bar {
-    max-width: 320px;
-  }
-  .nav-actions {
-    gap: 6px;
-  }
-  .btn-primary, .btn-secondary {
-    padding: 7px 11px;
-    font-size: 0.8rem;
-  }
-}
-
-@media (max-width: 1180px) {
-  .top-nav {
-    padding: 0 10px;
-    gap: 8px;
-  }
-  .nav-logo {
-    font-size: 1.5rem;
-  }
-  .brand-title {
-    font-size: 0.88rem;
-  }
-  .vault-info {
-    max-width: 190px;
-  }
-  .search-bar {
-    min-width: 100px;
-    max-width: 220px;
-  }
-  .text-responsive {
-    display: none;
-  }
-  .btn-primary, .btn-secondary {
-    padding: 6px 8px;
-    font-size: 0.76rem;
-  }
-  .agy-status-pill {
-    padding: 3px 8px;
-    font-size: 0.68rem;
-  }
-}
-
-@media (max-width: 980px) {
-  .brand-version-chip {
-    display: none;
-  }
-  .vault-info {
-    max-width: 140px;
-  }
-  .search-bar input {
-    font-size: 0.78rem;
-    padding: 6px 28px;
-  }
-}
 </style>

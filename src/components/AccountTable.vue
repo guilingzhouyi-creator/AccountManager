@@ -170,12 +170,16 @@
 
           <!-- 2FA 动态码 -->
           <td class="col-totp">
-            <div v-if="acc.two_factor_secret" class="totp-badge-table" @click="copyTotp(acc)">
-              <span class="totp-code mono">{{ formatTotp(totpMap[acc.id]?.code) }}</span>
+            <div
+              v-if="acc.two_factor_secret"
+              class="totp-badge-table"
+              @click="copyTotpCode(getTotpCode(acc.two_factor_secret))"
+            >
+              <span class="totp-code mono">{{ formatTotpCode(getTotpCode(acc.two_factor_secret)) }}</span>
               <span
                 class="totp-rem"
-                :class="{ danger: remainingSec <= 5 }"
-              >{{ remainingSec }}s</span>
+                :class="{ danger: remainingSeconds <= 5 }"
+              >{{ remainingSeconds }}s</span>
             </div>
             <span v-else class="text-empty">-</span>
           </td>
@@ -270,13 +274,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue';
-import type { AccountEntity, TotpResult, SortMode } from '../types';
-import { api } from '../api';
+import { ref, reactive, computed, watch } from 'vue';
+import type { AccountEntity, SortMode } from '../types';
 import { maskEmail, maskPassword } from '../utils/mask';
 import { computeUsageInfo } from '../utils/parser';
 import { computeRangeSelection } from '../utils/selection';
-import { copyToClipboard, copySensitiveToClipboard } from '../utils/clipboard';
+import {
+  useTotpRegistry,
+  getTotpCode,
+  formatTotpCode,
+} from '../composables/useTotpRegistry';
+import { useAccountActions } from '../composables/useAccountActions';
 import AccountGroupSelect from './AccountGroupSelect.vue';
 
 const props = defineProps<{
@@ -454,12 +462,16 @@ const isIndeterminate = computed(() => {
 
 const revealedEmails = reactive<Record<string, boolean>>({});
 const revealedPwds = reactive<Record<string, boolean>>({});
-const totpMap = reactive<Record<string, TotpResult>>({});
-const loadedSecrets: Record<string, string> = {};
-const remainingSec = ref(props.countdown ?? 30);
-const toastMessage = ref('');
-let timerId: number | null = null;
-let toastTimer: number | null = null;
+
+const { remainingSeconds } = useTotpRegistry(() =>
+  props.accounts.map((a) => a.two_factor_secret || '').filter(Boolean)
+);
+
+const { toastMessage, copyText, copyTotpCode, launchBrowser } = useAccountActions({
+  onProxyRebound: (accountId, proxyUrl, proxyNode) =>
+    emit('proxy-rebound', accountId, proxyUrl, proxyNode),
+  toastDurationMs: 1600,
+});
 
 function toggleEmail(id: string) {
   revealedEmails[id] = !revealedEmails[id];
@@ -472,146 +484,6 @@ function togglePwd(id: string) {
 function getUsage(acc: AccountEntity) {
   return computeUsageInfo(acc.purchase_date, acc.deactivated_date);
 }
-
-function formatTotp(code?: string) {
-  if (!code || code === '------') return '------';
-  if (code.length === 6) return `${code.slice(0, 3)} ${code.slice(3)}`;
-  return code;
-}
-
-async function refreshAllTotp(force = false) {
-  const now = Math.floor(Date.now() / 1000);
-  if (props.countdown === undefined) {
-    remainingSec.value = 30 - (now % 30);
-  }
-
-  const targets: AccountEntity[] = [];
-  for (const acc of props.accounts) {
-    const secret = acc.two_factor_secret || '';
-    if (!secret) {
-      delete totpMap[acc.id];
-      delete loadedSecrets[acc.id];
-      continue;
-    }
-    if (force || loadedSecrets[acc.id] !== secret || !totpMap[acc.id]) {
-      targets.push(acc);
-    }
-  }
-
-  if (targets.length === 0) return;
-
-  await Promise.all(
-    targets.map(async (acc) => {
-      const secretSnapshot = acc.two_factor_secret;
-      try {
-        const res = await api.getTotp(secretSnapshot);
-        const latest = props.accounts.find((a) => a.id === acc.id);
-        if (!latest || latest.two_factor_secret !== secretSnapshot) return;
-        totpMap[acc.id] = res;
-        loadedSecrets[acc.id] = secretSnapshot;
-      } catch {
-        const latest = props.accounts.find((a) => a.id === acc.id);
-        if (!latest || latest.two_factor_secret !== secretSnapshot) return;
-        totpMap[acc.id] = { code: '------', remaining_seconds: 30, period: 30 };
-        delete loadedSecrets[acc.id];
-      }
-    })
-  );
-}
-
-watch(
-  () => props.countdown,
-  (val) => {
-    if (val === undefined) return;
-    remainingSec.value = val;
-    if (val === 30) {
-      refreshAllTotp(true);
-    }
-  },
-  { immediate: true }
-);
-
-watch(
-  () => props.accounts.map((a) => `${a.id}:${a.two_factor_secret || ''}`).join('|'),
-  () => {
-    refreshAllTotp(false);
-  }
-);
-
-function copyTotp(acc: AccountEntity) {
-  const t = totpMap[acc.id]?.code;
-  if (t && t !== '------') {
-    copyText(t, '2FA 验证码');
-  }
-}
-
-async function launchBrowser(acc: AccountEntity) {
-  try {
-    const res = await api.launchBrowser(acc);
-    if (res.ok) {
-      if (res.proxy_rebound) {
-        emit(
-          'proxy-rebound',
-          acc.id,
-          res.effective_proxy_url || '',
-          res.effective_proxy_node || ''
-        );
-      }
-      if (res.warning) {
-        showToast(res.warning);
-      } else {
-        showToast(`🚀 浏览器已启动 (${res.profile_code})`);
-      }
-    } else {
-      showToast(`❌ 启动失败: ${res.error}`);
-    }
-  } catch (err: unknown) {
-    showToast(`❌ 启动异常: ${err instanceof Error ? err.message : String(err)}`);
-  }
-}
-
-async function copyText(text: string, label: string) {
-  if (!text) return;
-  const isSensitive = label === '密码' || label.includes('2FA') || label.includes('密钥');
-  const ok = isSensitive
-    ? await copySensitiveToClipboard(text)
-    : await copyToClipboard(text);
-  if (!ok) {
-    showToast('复制失败');
-    return;
-  }
-  showToast(isSensitive ? `已复制 ${label}（30s后自动清空）` : `已复制 ${label}`);
-}
-
-function showToast(msg: string) {
-  toastMessage.value = msg;
-  if (toastTimer !== null) clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => {
-    if (toastMessage.value === msg) {
-      toastMessage.value = '';
-    }
-    toastTimer = null;
-  }, 1600);
-}
-
-onMounted(() => {
-  refreshAllTotp(true);
-  if (props.countdown === undefined) {
-    timerId = window.setInterval(() => {
-      const now = Math.floor(Date.now() / 1000);
-      const rem = 30 - (now % 30);
-      remainingSec.value = rem;
-      if (rem === 30) {
-        refreshAllTotp(true);
-      }
-    }, 1000);
-  }
-});
-
-onUnmounted(() => {
-  if (timerId !== null) clearInterval(timerId);
-  if (toastTimer !== null) clearTimeout(toastTimer);
-});
 </script>
 
 <style scoped>
@@ -749,10 +621,9 @@ td {
   padding: 2px 6px;
   border-radius: 4px;
   font-weight: 600;
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
 }
-.type-pill.google { background: rgba(59, 130, 246, 0.2); color: #60a5fa; }
-.type-pill.chatgpt { background: rgba(16, 185, 129, 0.2); color: #34d399; }
-.type-pill.other { background: rgba(148, 163, 184, 0.2); color: #94a3b8; }
 
 .text-muted {
   color: #475569;

@@ -3,6 +3,8 @@ import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue';
 import { api } from '../api';
 import type { LogStats } from '../types';
 import { copyToClipboard } from '../utils/clipboard';
+import BaseModal from './BaseModal.vue';
+import { askConfirm } from '../composables/useConfirmDialog';
 
 const emit = defineEmits<{
   (e: 'close'): void;
@@ -29,6 +31,17 @@ const copiedNotice = ref(false);
 const copiedLineIndex = ref<number | null>(null);
 const maintainingLogs = ref(false);
 const maintenanceNotice = ref('');
+const actionError = ref('');
+let actionErrorTimer: number | null = null;
+
+function showActionError(msg: string) {
+  actionError.value = msg;
+  if (actionErrorTimer !== null) clearTimeout(actionErrorTimer);
+  actionErrorTimer = window.setTimeout(() => {
+    if (actionError.value === msg) actionError.value = '';
+    actionErrorTimer = null;
+  }, 4500);
+}
 let refreshTimer: number | null = null;
 let copiedLineTimer: number | null = null;
 let copiedAllTimer: number | null = null;
@@ -79,17 +92,23 @@ const handleLogLevelChange = async (event: Event) => {
     currentLogLevel.value = newLvl;
     await fetchLogs();
   } catch (err) {
-    alert('设置日志级别失败: ' + err);
+    showActionError('设置日志级别失败: ' + (err instanceof Error ? err.message : String(err)));
   }
 };
 
 const handleClearCrash = async () => {
-  if (!confirm('确定清空崩溃堆栈记录 (crash.log)？')) return;
+  const confirmed = await askConfirm({
+    title: '清空崩溃记录',
+    message: '确定清空崩溃堆栈记录 (crash.log)？此操作不可恢复。',
+    confirmText: '确认清空',
+    tone: 'danger',
+  });
+  if (!confirmed) return;
   try {
     await api.clearCrashLog();
     crashLogContent.value = null;
   } catch (err) {
-    alert('清空崩溃记录失败: ' + err);
+    showActionError('清空崩溃记录失败: ' + (err instanceof Error ? err.message : String(err)));
   }
 };
 
@@ -138,12 +157,18 @@ const handleOpenDir = async () => {
   try {
     await api.openLogsDir();
   } catch (err) {
-    alert('打开日志目录失败: ' + err);
+    showActionError('打开日志目录失败: ' + (err instanceof Error ? err.message : String(err)));
   }
 };
 
 const handleClearLogs = async () => {
-  if (!confirm('确定清空当前日志文件？历史备份与崩溃记录也将被清理。')) {
+  const confirmed = await askConfirm({
+    title: '清空系统日志',
+    message: '确定清空当前日志文件？历史备份与崩溃记录也将一并清理。',
+    confirmText: '全部清空',
+    tone: 'danger',
+  });
+  if (!confirmed) {
     return;
   }
   try {
@@ -151,7 +176,7 @@ const handleClearLogs = async () => {
     crashLogContent.value = null;
     await fetchLogs();
   } catch (err) {
-    alert('清空日志失败: ' + err);
+    showActionError('清空日志失败: ' + (err instanceof Error ? err.message : String(err)));
   }
 };
 
@@ -167,7 +192,7 @@ const handleMaintainLogs = async () => {
       maintenanceNotice.value = '';
     }, 5000);
   } catch (err: unknown) {
-    alert('日志压缩清理失败: ' + (err instanceof Error ? err.message : String(err)));
+    showActionError('日志压缩清理失败: ' + (err instanceof Error ? err.message : String(err)));
   } finally {
     maintainingLogs.value = false;
   }
@@ -186,7 +211,7 @@ const handleCopyAll = async () => {
       copiedAllTimer = null;
     }, 2000);
   } else {
-    alert('复制失败，请手动选中复制');
+    showActionError('复制失败，请手动选中复制');
   }
 };
 
@@ -292,22 +317,13 @@ watch(lineLimit, () => {
   fetchLogs();
 });
 
-const handleKeydown = (e: KeyboardEvent) => {
-  if (e.key === 'Escape' && !e.defaultPrevented) {
-    e.preventDefault();
-    emit('close');
-  }
-};
-
 onMounted(() => {
-  window.addEventListener('keydown', handleKeydown);
   fetchLogs();
   fetchCrashLog();
   fetchLogLevel();
 });
 
 onUnmounted(() => {
-  window.removeEventListener('keydown', handleKeydown);
   if (refreshTimer) {
     clearInterval(refreshTimer);
   }
@@ -317,52 +333,65 @@ onUnmounted(() => {
   if (copiedAllTimer) {
     clearTimeout(copiedAllTimer);
   }
+  if (actionErrorTimer !== null) {
+    clearTimeout(actionErrorTimer);
+  }
 });
 </script>
 
 <template>
-  <div class="log-modal-overlay" @click.self="emit('close')">
-    <div class="log-modal-content">
-      <!-- 头部 -->
-      <div class="modal-header">
-        <div class="header-title">
-          <span class="header-icon">📋</span>
-          <div>
-            <div class="header-title-row">
-              <h3>系统运行与排障日志中心</h3>
-              <!-- 视图切换 Tab -->
-              <div class="tab-switcher">
-                <button
-                  type="button"
-                  class="tab-btn"
-                  :class="{ active: activeTab === 'RUNNING' }"
-                  @click="activeTab = 'RUNNING'"
-                >
-                  📋 运行日志 (app.log)
-                </button>
-                <button
-                  type="button"
-                  class="tab-btn crash-tab"
-                  :class="{ active: activeTab === 'CRASH', 'has-crash': hasCrashLog }"
-                  @click="activeTab = 'CRASH'"
-                >
-                  💥 崩溃记录 (crash.log)
-                  <span v-if="hasCrashLog" class="tab-badge-dot" title="存在未处理的崩溃记录"></span>
-                </button>
-              </div>
+  <BaseModal
+    width="1100px"
+    max-width="96vw"
+    height="88vh"
+    max-height="88vh"
+    :z-index="9999"
+    variant="log"
+    :overflow-hidden="true"
+    aria-label="系统运行与排障日志中心"
+    @close="emit('close')"
+  >
+    <!-- 头部 -->
+    <div class="modal-header">
+      <div class="header-title">
+        <span class="header-icon">📋</span>
+        <div>
+          <div class="header-title-row">
+            <h3>系统运行与排障日志中心</h3>
+            <!-- 视图切换 Tab -->
+            <div class="tab-switcher">
+              <button
+                type="button"
+                class="tab-btn"
+                :class="{ active: activeTab === 'RUNNING' }"
+                @click="activeTab = 'RUNNING'"
+              >
+                📋 运行日志 (app.log)
+              </button>
+              <button
+                type="button"
+                class="tab-btn crash-tab"
+                :class="{ active: activeTab === 'CRASH', 'has-crash': hasCrashLog }"
+                @click="activeTab = 'CRASH'"
+              >
+                💥 崩溃记录 (crash.log)
+                <span v-if="hasCrashLog" class="tab-badge-dot" title="存在未处理的崩溃记录"></span>
+              </button>
             </div>
-            <span class="header-meta" v-if="logStats">
-              主日志: <strong>{{ logStats.size_mb }}</strong>
-              <template v-if="logStats.total_dir_mb"> · 目录总计: <strong>{{ logStats.total_dir_mb }}</strong></template>
-              <template v-if="(logStats.compressed_count ?? 0) > 0"> · 压缩归档: <strong>{{ logStats.compressed_count }}</strong></template>
-              <template v-if="(logStats.suppressed_duplicates ?? 0) > 0"> · 冗余折叠: <strong>{{ logStats.suppressed_duplicates }}</strong></template>
-              <template v-if="maintenanceNotice"> · <span style="color: #34d399;">{{ maintenanceNotice }}</span></template>
-              | 路径: <code>{{ logStats.path }}</code>
-            </span>
           </div>
+          <span class="header-meta" v-if="logStats">
+            主日志: <strong>{{ logStats.size_mb }}</strong>
+            <template v-if="logStats.total_dir_mb"> · 目录总计: <strong>{{ logStats.total_dir_mb }}</strong></template>
+            <template v-if="(logStats.compressed_count ?? 0) > 0"> · 压缩归档: <strong>{{ logStats.compressed_count }}</strong></template>
+            <template v-if="(logStats.suppressed_duplicates ?? 0) > 0"> · 冗余折叠: <strong>{{ logStats.suppressed_duplicates }}</strong></template>
+            <template v-if="maintenanceNotice"> · <span style="color: #34d399;">{{ maintenanceNotice }}</span></template>
+            <template v-if="actionError"> · <span style="color: #fda4af;">{{ actionError }}</span></template>
+            | 路径: <code>{{ logStats.path }}</code>
+          </span>
         </div>
-        <button class="close-btn" @click="emit('close')" title="关闭 (Esc)">✕</button>
       </div>
+      <button class="close-btn" @click="emit('close')" title="关闭 (Esc)">✕</button>
+    </div>
 
       <!-- 运行日志工具栏 -->
       <div v-if="activeTab === 'RUNNING'" class="toolbar">
@@ -575,48 +604,14 @@ onUnmounted(() => {
         </span>
         <button class="btn-primary" @click="emit('close')">关闭</button>
       </div>
-    </div>
-  </div>
+  </BaseModal>
 </template>
 
 <style scoped>
-.log-modal-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 100vh;
-  background: rgba(10, 15, 29, 0.75);
-  backdrop-filter: blur(6px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 9999;
-  padding: 24px;
-  box-sizing: border-box;
-}
-
-.log-modal-content {
-  background: #0d1117;
-  border: 1px solid rgba(51, 65, 85, 0.6);
-  border-radius: 12px;
-  width: 1100px;
-  max-width: 96vw;
-  height: 88vh;
-  display: flex;
-  flex-direction: column;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7);
-  overflow: hidden;
-  color: #c9d1d9;
-}
-
 .modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   padding: 14px 20px;
   background: #161b22;
-  border-bottom: 1px solid #30363d;
+  border-bottom-color: #30363d;
 }
 
 .header-title {
@@ -703,22 +698,6 @@ onUnmounted(() => {
   padding: 2px 6px;
   border-radius: 4px;
   font-family: Consolas, monospace;
-}
-
-.close-btn {
-  background: transparent;
-  border: none;
-  color: #8b949e;
-  font-size: 18px;
-  cursor: pointer;
-  padding: 6px 10px;
-  border-radius: 6px;
-  transition: all 0.2s;
-}
-
-.close-btn:hover {
-  background: #21262d;
-  color: #f0f6fc;
 }
 
 .toolbar {

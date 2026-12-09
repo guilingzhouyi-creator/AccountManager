@@ -1,13 +1,12 @@
 <template>
-  <div class="modal-overlay" @click.self="$emit('close')">
-    <div class="modal-content">
-      <div class="modal-header">
-        <div class="modal-title-group">
-          <h2>🌐 代理环境与节点绑定</h2>
-          <span class="account-pill">{{ account.account_email }}</span>
-        </div>
-        <button class="close-btn" @click="$emit('close')">×</button>
+  <BaseModal max-width="640px" aria-label="代理环境与节点绑定" @close="$emit('close')">
+    <div class="modal-header">
+      <div class="modal-title-group">
+        <h2>🌐 代理环境与节点绑定</h2>
+        <span class="account-pill">{{ account ? account.account_email : '全局代理环境探测' }}</span>
       </div>
+      <button type="button" class="close-btn" @click="$emit('close')">×</button>
+    </div>
 
       <div class="modal-body">
         <!-- 客户端检测状态 -->
@@ -59,7 +58,7 @@
         </div>
 
         <!-- 当前账号节点锁定提示 -->
-        <div v-if="account.node_locked && account.proxy_node" class="lock-notice-box">
+        <div v-if="account && account.node_locked && account.proxy_node" class="lock-notice-box">
           <div class="lock-notice-content">
             <span class="lock-icon">🔒</span>
             <div>
@@ -191,18 +190,25 @@
         </div>
 
         <!-- 锁定选项 -->
-        <div class="lock-toggle-row">
+        <div v-if="account" class="lock-toggle-row">
           <label class="checkbox-label">
             <input type="checkbox" v-model="lockNode" />
             <span class="checkbox-title">为此账号强锁定该节点</span>
           </label>
           <span class="toggle-desc">启动独立指纹浏览器前，自动将 Clash 对应策略组切换映射至此节点</span>
         </div>
+        <div v-else class="lock-toggle-row">
+          <span class="toggle-desc">当前处于全局代理环境探测模式；如需为某个账号单独绑定节点，请从对应账号的代理标签进入。</span>
+        </div>
+        <div v-if="modalError" class="proxy-error-banner">
+          ⚠️ {{ modalError }}
+        </div>
       </div>
 
       <div class="modal-footer">
-        <button type="button" class="btn-cancel" @click="$emit('close')">取消</button>
+        <button type="button" class="btn-cancel" @click="$emit('close')">{{ account ? '取消' : '关闭' }}</button>
         <button
+          v-if="account"
           type="button"
           class="btn-save"
           :disabled="saving"
@@ -211,6 +217,7 @@
           保存绑定
         </button>
         <button
+          v-if="account"
           type="button"
           class="btn-save-launch"
           :disabled="saving"
@@ -219,17 +226,19 @@
           🚀 保存并启动浏览器
         </button>
       </div>
-    </div>
-  </div>
+  </BaseModal>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import type { AccountEntity, ProxyEnvironment } from '../types';
 import { api } from '../api';
+import { isLoopbackProxyUrl } from '../utils/network';
+import BaseModal from './BaseModal.vue';
+import { askConfirm } from '../composables/useConfirmDialog';
 
 const props = defineProps<{
-  account: AccountEntity;
+  account?: AccountEntity | null;
 }>();
 
 const emit = defineEmits<{
@@ -240,12 +249,13 @@ const emit = defineEmits<{
 
 const loading = ref(false);
 const saving = ref(false);
+const modalError = ref('');
 const proxyEnv = ref<ProxyEnvironment | null>(null);
 
-const selectedProxyUrl = ref(props.account.proxy_url || '');
+const selectedProxyUrl = ref(props.account?.proxy_url || '');
 const isCustomUrl = ref(false);
-const selectedNode = ref(props.account.proxy_node || '');
-const lockNode = ref<boolean>(props.account.node_locked ?? true);
+const selectedNode = ref(props.account?.proxy_node || '');
+const lockNode = ref<boolean>(props.account?.node_locked ?? true);
 const searchKeyword = ref('');
 const activeRegionTab = ref('全部');
 
@@ -276,14 +286,10 @@ function getNodeCountByRegion(tab: string): number {
 async function loadEnvironment() {
   loading.value = true;
   try {
-    const env = await api.detectProxyEnvironment(props.account.account_type);
+    const env = await api.detectProxyEnvironment(props.account?.account_type);
     proxyEnv.value = env;
     const saved = (selectedProxyUrl.value || '').trim();
-    const savedHost = saved.replace(/^[a-z0-9+.-]+:\/\//i, '').split('/')[0]?.toLowerCase() || '';
-    const isSavedLoopback =
-      savedHost.startsWith('127.0.0.1') ||
-      savedHost.startsWith('localhost') ||
-      savedHost.startsWith('[::1]');
+    const isSavedLoopback = isLoopbackProxyUrl(saved);
     const savedStillLive = env.ports.some((p) => p.url === saved);
     if (
       env.ports.length > 0 &&
@@ -323,9 +329,15 @@ const filteredNodes = computed(() => {
   return list;
 });
 
-function handleSelectNode(nodeName: string) {
-  if (props.account.node_locked && props.account.proxy_node && props.account.proxy_node !== nodeName) {
-    if (!confirm(`当前账号已锁定节点「${props.account.proxy_node}」，确定要切换为「${nodeName}」吗？`)) {
+async function handleSelectNode(nodeName: string) {
+  if (props.account?.node_locked && props.account?.proxy_node && props.account.proxy_node !== nodeName) {
+    const confirmed = await askConfirm({
+      title: '切换已锁定节点',
+      message: `当前账号已锁定节点「${props.account.proxy_node}」，确定要切换为「${nodeName}」吗？`,
+      confirmText: '确认切换',
+      tone: 'warning',
+    });
+    if (!confirmed) {
       return;
     }
   }
@@ -340,16 +352,20 @@ function getDelayClass(delay?: number | null) {
 }
 
 async function handleUnlockNode() {
+  if (!props.account) return;
+  modalError.value = '';
   try {
     const updated = await api.setAccountNodeLock(props.account.id, false);
     emit('updated', updated);
     lockNode.value = false;
   } catch (err: unknown) {
-    alert(`解除锁定失败: ${err instanceof Error ? err.message : String(err)}`);
+    modalError.value = `解除锁定失败: ${err instanceof Error ? err.message : String(err)}`;
   }
 }
 
 async function handleSave(andLaunch: boolean) {
+  if (!props.account) return;
+  modalError.value = '';
   saving.value = true;
   try {
     const nodeVal = selectedNode.value.trim();
@@ -368,7 +384,7 @@ async function handleSave(andLaunch: boolean) {
     }
     emit('close');
   } catch (err: unknown) {
-    alert(`保存代理绑定失败: ${err instanceof Error ? err.message : String(err)}`);
+    modalError.value = `保存代理绑定失败: ${err instanceof Error ? err.message : String(err)}`;
   } finally {
     saving.value = false;
   }
@@ -380,38 +396,6 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.7);
-  backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  padding: 16px;
-}
-
-.modal-content {
-  background: var(--bg-card, #1e293b);
-  border: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
-  border-radius: 12px;
-  width: 100%;
-  max-width: 640px;
-  max-height: 90vh;
-  display: flex;
-  flex-direction: column;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
-}
-
-.modal-header {
-  padding: 14px 20px;
-  border-bottom: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
 .modal-title-group {
   display: flex;
   align-items: center;
@@ -419,9 +403,6 @@ onMounted(() => {
 }
 .modal-header h2 {
   font-size: 1.05rem;
-  font-weight: 700;
-  color: #f8fafc;
-  margin: 0;
 }
 .account-pill {
   font-size: 0.75rem;
@@ -432,17 +413,14 @@ onMounted(() => {
   font-family: ui-monospace, Consolas, Monaco, monospace;
 }
 
-.close-btn {
-  background: none;
-  border: none;
-  color: #94a3b8;
-  font-size: 1.3rem;
-  cursor: pointer;
-  padding: 2px 6px;
-  border-radius: 6px;
-  line-height: 1;
+.proxy-error-banner {
+  background: rgba(244, 63, 94, 0.14);
+  border: 1px solid rgba(244, 63, 94, 0.4);
+  color: #fda4af;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 0.82rem;
 }
-.close-btn:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
 
 .modal-body {
   padding: 16px 20px;

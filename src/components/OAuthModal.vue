@@ -1,7 +1,15 @@
 <template>
-  <div class="modal-overlay" @click.self="handleClose">
-    <div class="modal-card">
-      <div class="modal-header">
+  <BaseModal
+    width="988px"
+    max-width="96vw"
+    max-height="94vh"
+    :z-index="99999"
+    variant="oauth"
+    :overflow-hidden="true"
+    aria-label="Agy Studio OAuth 认证接管"
+    @close="handleClose"
+  >
+    <div class="modal-header">
         <div class="header-left">
           <div class="header-icon">🛡️</div>
           <div>
@@ -198,14 +206,15 @@
           <span v-else>🚀 一键以独立指纹沙箱启动授权</span>
         </button>
       </div>
-    </div>
-  </div>
+  </BaseModal>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import type { AccountEntity, ProxyNode, ProxyPortInfo } from '../types';
 import { api } from '../api';
+import BaseModal from './BaseModal.vue';
+import { isLoopbackProxyUrl } from '../utils/network';
 
 const props = withDefaults(
   defineProps<{
@@ -238,19 +247,6 @@ const resolvedGeo = ref<{ timezone: string; lang: string }>({
   lang: 'en-US,en;q=0.9',
 });
 let geoPreviewSeq = 0;
-
-function isLoopbackProxyUrl(url: string): boolean {
-  const raw = url.trim().toLowerCase();
-  if (!raw) return false;
-  const hostPart = raw.replace(/^[a-z0-9+.-]+:\/\//, '').split('/')[0] || '';
-  return (
-    hostPart.startsWith('127.0.0.1:') ||
-    hostPart === '127.0.0.1' ||
-    hostPart.startsWith('localhost:') ||
-    hostPart === 'localhost' ||
-    hostPart.startsWith('[::1]')
-  );
-}
 
 const eligibleAccounts = computed(() => {
   return props.accounts.filter((a) => {
@@ -372,13 +368,6 @@ watch(displayAccounts, (newList) => {
   }
 });
 
-function handleKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && !e.defaultPrevented) {
-    e.preventDefault();
-    handleClose();
-  }
-}
-
 watch(
   [activeNode, currentProxyUrl, proxyProbeDone],
   () => {
@@ -388,7 +377,6 @@ watch(
 );
 
 onMounted(async () => {
-  window.addEventListener('keydown', handleKeydown);
   try {
     const env = await api.detectProxyEnvironment('Google');
     detectedPorts.value = env.ports || [];
@@ -409,10 +397,6 @@ onMounted(async () => {
   } finally {
     proxyProbeDone.value = true;
   }
-});
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', handleKeydown);
 });
 
 function selectAccount(acc: AccountEntity) {
@@ -469,39 +453,10 @@ async function confirmLaunch() {
 </script>
 
 <style scoped>
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(10, 10, 15, 0.78);
-  backdrop-filter: blur(8px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 99999;
-  padding: 16px;
-  box-sizing: border-box;
-}
-
-.modal-card {
-  width: 988px;
-  max-width: 96vw;
-  max-height: 94vh;
-  background: #181825;
-  border: 1px solid rgba(51, 65, 85, 0.7);
-  border-radius: 18px;
-  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.8);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-
 .modal-header {
   flex-shrink: 0;
   padding: 18px 28px;
-  border-bottom: 1px solid #313244;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  border-bottom-color: #313244;
   gap: 16px;
 }
 
@@ -578,19 +533,6 @@ async function confirmLaunch() {
 }
 
 .clear-search-btn:hover {
-  color: #f38ba8;
-}
-
-.close-btn {
-  background: transparent;
-  border: none;
-  color: #6c7086;
-  font-size: 28px;
-  cursor: pointer;
-  line-height: 1;
-}
-
-.close-btn:hover {
   color: #f38ba8;
 }
 
@@ -963,11 +905,6 @@ async function confirmLaunch() {
 .loading-spin {
   display: inline-block;
   animation: spin 1s infinite linear;
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
 }
 
 .mono {

@@ -1,7 +1,7 @@
 {
   "version": "1.2.0",
   "granularity": "id",
-  "timestamp": "2026-12-08T12:17:38.030Z",
+  "timestamp": "2026-12-09T05:21:13.571Z",
   "issues": [
     "comments:CMT-WID-001:scripts/build/build-platform.mjs:78",
     "hygiene:HYG-CLN-001:scripts/build/build-platform.mjs:103",
@@ -1065,20 +1065,17 @@
     "comments:CMT-DOC-001:src/composables/useAgyOAuthBridge.ts:10",
     "governance:GOV-TYP-006:src/composables/useAgyOAuthBridge.ts:10",
     "complexity:CPX-NEST-001:src/composables/useAgyOAuthBridge.ts:29",
-    "governance:GOV-DBG-001:src/composables/useAgyOAuthBridge.ts:73",
-    "governance:GOV-DBG-001:src/composables/useAgyOAuthBridge.ts:94",
-    "constants:magic-number:src/composables/useAgyOAuthBridge.ts:190",
-    "governance:GOV-PRF-003:src/composables/useAgyOAuthBridge.ts:190",
-    "constants:magic-number:src/composables/useAgyOAuthBridge.ts:192",
-    "governance:GOV-PRF-003:src/composables/useAgyOAuthBridge.ts:192",
-    "governance:GOV-DBG-001:src/composables/useAgyOAuthBridge.ts:213",
+    "constants:magic-number:src/composables/useAgyOAuthBridge.ts:194",
+    "governance:GOV-PRF-003:src/composables/useAgyOAuthBridge.ts:194",
+    "constants:magic-number:src/composables/useAgyOAuthBridge.ts:196",
+    "governance:GOV-PRF-003:src/composables/useAgyOAuthBridge.ts:196",
     "constants:magic-number:src/composables/useVaultSettings.ts:12",
     "comments:CMT-DOC-001:src/composables/useVaultSettings.ts:14",
     "governance:GOV-TYP-006:src/composables/useVaultSettings.ts:14",
     "constants:magic-number:src/main.ts:39",
     "constants:magic-number:src/main.ts:43",
-    "comments:CMT-DOC-001:src/types.ts:307",
-    "comments:CMT-DOC-001:src/types.ts:324",
+    "comments:CMT-DOC-001:src/types.ts:227",
+    "comments:CMT-DOC-001:src/types.ts:244",
     "governance:GOV-FIL-001:vite.config.ts:1"
   ],
   "severities": {
@@ -4268,25 +4265,16 @@
     "complexity:CPX-NEST-001:src/composables/useAgyOAuthBridge.ts:29": {
       "warning": 1
     },
-    "governance:GOV-DBG-001:src/composables/useAgyOAuthBridge.ts:73": {
+    "constants:magic-number:src/composables/useAgyOAuthBridge.ts:194": {
       "warning": 1
     },
-    "governance:GOV-DBG-001:src/composables/useAgyOAuthBridge.ts:94": {
+    "governance:GOV-PRF-003:src/composables/useAgyOAuthBridge.ts:194": {
       "warning": 1
     },
-    "constants:magic-number:src/composables/useAgyOAuthBridge.ts:190": {
+    "constants:magic-number:src/composables/useAgyOAuthBridge.ts:196": {
       "warning": 1
     },
-    "governance:GOV-PRF-003:src/composables/useAgyOAuthBridge.ts:190": {
-      "warning": 1
-    },
-    "constants:magic-number:src/composables/useAgyOAuthBridge.ts:192": {
-      "warning": 1
-    },
-    "governance:GOV-PRF-003:src/composables/useAgyOAuthBridge.ts:192": {
-      "warning": 1
-    },
-    "governance:GOV-DBG-001:src/composables/useAgyOAuthBridge.ts:213": {
+    "governance:GOV-PRF-003:src/composables/useAgyOAuthBridge.ts:196": {
       "warning": 1
     },
     "constants:magic-number:src/composables/useVaultSettings.ts:12": {
@@ -4304,10 +4292,10 @@
     "constants:magic-number:src/main.ts:43": {
       "warning": 1
     },
-    "comments:CMT-DOC-001:src/types.ts:307": {
+    "comments:CMT-DOC-001:src/types.ts:227": {
       "info": 1
     },
-    "comments:CMT-DOC-001:src/types.ts:324": {
+    "comments:CMT-DOC-001:src/types.ts:244": {
       "info": 1
     },
     "governance:GOV-FIL-001:vite.config.ts:1": {

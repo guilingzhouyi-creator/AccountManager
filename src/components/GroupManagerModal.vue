@@ -1,13 +1,18 @@
 <template>
-  <div class="modal-overlay" @click.self="$emit('close')">
-    <div class="modal-content">
-      <div class="modal-header">
-        <div class="title-with-badge">
-          <h2>🏷️ 自定义分组管理中心</h2>
-          <span class="badge-total">{{ groupsWithCounts.length }} 个活跃分组</span>
-        </div>
-        <button class="close-btn" @click="$emit('close')">×</button>
+  <BaseModal
+    max-width="680px"
+    max-height="85vh"
+    :z-index="1050"
+    aria-label="自定义分组管理中心"
+    @close="$emit('close')"
+  >
+    <div class="modal-header">
+      <div class="title-with-badge">
+        <h2>🏷️ 自定义分组管理中心</h2>
+        <span class="badge-total">{{ groupsWithCounts.length }} 个活跃分组</span>
       </div>
+      <button type="button" class="close-btn" @click="$emit('close')">×</button>
+    </div>
 
       <div class="modal-body">
         <div class="info-banner">
@@ -152,16 +157,17 @@
         <span class="footer-hint">支持对现有金库数据随时自由调整、解散或合并</span>
         <button type="button" class="btn-secondary" @click="$emit('close')">完成 / 关闭</button>
       </div>
-    </div>
-  </div>
+  </BaseModal>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, nextTick, onMounted } from 'vue';
 import type { AccountEntity } from '../types';
 import { api } from '../api';
+import BaseModal from './BaseModal.vue';
 import GroupBadge from './GroupBadge.vue';
 import { normalizeGroupName } from '../utils/group-helper';
+import { askConfirm } from '../composables/useConfirmDialog';
 
 const props = defineProps<{
   accounts: AccountEntity[];
@@ -290,9 +296,13 @@ async function handleConfirmRename(oldName: string) {
 }
 
 async function handleDeleteGroup(groupName: string, count: number) {
-  if (!confirm(`确定要解散分组「${groupName}」吗？\n\n该操作会将组内的 ${count} 个账号变更为「未分组」状态，不会删除账号本身。`)) {
-    return;
-  }
+  const confirmed = await askConfirm({
+    title: `解散分组「${groupName}」`,
+    message: `确定要解散分组「${groupName}」吗？\n\n该操作会将组内的 ${count} 个账号变更为「未分组」状态，不会删除账号本身。`,
+    confirmText: '确认解散',
+    tone: 'danger',
+  });
+  if (!confirmed) return;
 
   saving.value = true;
   try {
@@ -309,38 +319,6 @@ async function handleDeleteGroup(groupName: string, count: number) {
 </script>
 
 <style scoped>
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.7);
-  backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1050;
-  padding: 16px;
-}
-
-.modal-content {
-  background: var(--bg-card, #1e293b);
-  border: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
-  border-radius: 12px;
-  width: 100%;
-  max-width: 680px;
-  max-height: 85vh;
-  display: flex;
-  flex-direction: column;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
-}
-
-.modal-header {
-  padding: 14px 20px;
-  border-bottom: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
 .title-with-badge {
   display: flex;
   align-items: center;
@@ -349,9 +327,6 @@ async function handleDeleteGroup(groupName: string, count: number) {
 
 .modal-header h2 {
   font-size: 1.15rem;
-  font-weight: 700;
-  color: #f8fafc;
-  margin: 0;
 }
 
 .badge-total {
@@ -361,20 +336,6 @@ async function handleDeleteGroup(groupName: string, count: number) {
   background: rgba(56, 189, 248, 0.15);
   color: #38bdf8;
   font-weight: 600;
-}
-
-.close-btn {
-  background: none;
-  border: none;
-  color: #94a3b8;
-  font-size: 1.4rem;
-  cursor: pointer;
-  padding: 2px 8px;
-  border-radius: 6px;
-}
-.close-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
 }
 
 .modal-body {

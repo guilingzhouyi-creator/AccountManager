@@ -47,7 +47,11 @@ export function useAgyOAuthBridge(options: {
           await api.updateAccount(updated);
           options.setAccountAt(idx, updated);
         } catch (saveErr) {
-          console.warn('持久化账号 OAuth 状态失败', saveErr);
+          api.logFromFrontend(
+            'warn',
+            `持久化账号 OAuth 状态失败: ${saveErr instanceof Error ? saveErr.message : String(saveErr)}`,
+            'OAuthBridge'
+          );
         }
       }
       options.showToast(`🎉 [${existing.account_email}] 已完成 Agy Studio OAuth 认证！`);
@@ -69,8 +73,8 @@ export function useAgyOAuthBridge(options: {
           showOAuthModal.value = true;
         }
       }
-    } catch (err) {
-      console.debug('[OAuth] Pending OAuth poll skipped:', err);
+    } catch {
+      // Ignore polling error while locked or offline
     }
   }
 
@@ -90,8 +94,8 @@ export function useAgyOAuthBridge(options: {
         pendingOAuthStartedAt.value = 0;
         await markAccountOAuthCompleted(res.last_finished_account_id || undefined);
       }
-    } catch (err) {
-      console.debug('[Agy] Status probe skipped:', err);
+    } catch {
+      // Ignore transient Agy status probe failures
     }
   }
 
@@ -209,8 +213,8 @@ export function useAgyOAuthBridge(options: {
             void markAccountOAuthCompleted(event.payload?.account_id);
           });
         })
-        .catch((err) => {
-          console.debug('[TauriEvent] Event subscription unavailable in web fallback:', err);
+        .catch(() => {
+          // Tauri event bus unavailable in pure web fallback
         });
     }
   });

@@ -1,19 +1,23 @@
 <template>
-  <div class="modal-overlay" @click.self="$emit('close')">
-    <div class="modal-content batch-rename-modal">
-      <div class="modal-header">
-        <div class="header-title-row">
-          <span class="header-icon">✏️</span>
-          <div>
-            <h3>批量重命名与归组规范化</h3>
-            <p class="subtitle">
-              依据「XXX分组」与「XX1, XX2, XX3...」前缀递增规范，为选中的
-              <strong>{{ selectedAccounts.length }}</strong> 个账号重命名
-            </p>
-          </div>
+  <BaseModal
+    max-width="680px"
+    :overflow-hidden="true"
+    aria-label="批量重命名与归组规范化"
+    @close="$emit('close')"
+  >
+    <div class="modal-header">
+      <div class="header-title-row">
+        <span class="header-icon">✏️</span>
+        <div>
+          <h3>批量重命名与归组规范化</h3>
+          <p class="subtitle">
+            依据「XXX分组」与「XX1, XX2, XX3...」前缀递增规范，为选中的
+            <strong>{{ selectedAccounts.length }}</strong> 个账号重命名
+          </p>
         </div>
-        <button type="button" class="close-btn" @click="$emit('close')">&times;</button>
       </div>
+      <button type="button" class="close-btn" @click="$emit('close')">&times;</button>
+    </div>
 
       <div class="modal-body">
         <!-- 目标分组与前缀配置区 -->
@@ -150,13 +154,13 @@
           <span v-else>确认批量重命名 ({{ selectedAccounts.length }})</span>
         </button>
       </div>
-    </div>
-  </div>
+  </BaseModal>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import type { AccountEntity } from '../types';
+import BaseModal from './BaseModal.vue';
 import {
   normalizeGroupName,
   extractGroupPrefix,
@@ -259,37 +263,9 @@ function handleConfirm() {
 </script>
 
 <style scoped>
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.75);
-  backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  padding: 16px;
-}
-
-.modal-content.batch-rename-modal {
-  background: #0f172a;
-  border: 1px solid #334155;
-  border-radius: 12px;
-  width: 100%;
-  max-width: 680px;
-  max-height: 90vh;
-  display: flex;
-  flex-direction: column;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
-  overflow: hidden;
-}
-
 .modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   padding: 16px 20px;
-  border-bottom: 1px solid #1e293b;
+  border-bottom-color: #1e293b;
   background: #111e38;
 }
 
@@ -304,7 +280,6 @@ function handleConfirm() {
 }
 
 .modal-header h3 {
-  margin: 0;
   font-size: 16px;
   font-weight: 600;
   color: #f1f5f9;
@@ -314,18 +289,6 @@ function handleConfirm() {
   margin: 2px 0 0;
   font-size: 12px;
   color: #94a3b8;
-}
-
-.close-btn {
-  background: transparent;
-  border: none;
-  font-size: 22px;
-  color: #64748b;
-  cursor: pointer;
-  line-height: 1;
-}
-.close-btn:hover {
-  color: #f1f5f9;
 }
 
 .modal-body {

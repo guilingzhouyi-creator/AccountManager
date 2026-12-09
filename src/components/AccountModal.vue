@@ -1,12 +1,11 @@
 <template>
-  <div class="modal-overlay" @click.self="$emit('close')">
-    <div class="modal-content">
-      <div class="modal-header">
-        <div class="modal-title-row">
-          <h2>{{ isEdit ? '编辑账号信息' : '新增 / 智能导入账号' }}</h2>
-        </div>
-        <button class="close-btn" @click="$emit('close')">×</button>
+  <BaseModal max-width="660px" aria-label="账号编辑弹窗" @close="$emit('close')">
+    <div class="modal-header">
+      <div class="modal-title-row">
+        <h2>{{ isEdit ? '编辑账号信息' : '新增 / 智能导入账号' }}</h2>
       </div>
+      <button type="button" class="close-btn" @click="$emit('close')">×</button>
+    </div>
 
       <!-- 智能快递式粘贴框 (新增模式下置顶，编辑模式下折叠) -->
       <div v-if="!isEdit" class="smart-paste-section">
@@ -316,8 +315,7 @@ user@example.com----pwd123----recovery@example.com----JBSWY3DPEHPK3PXP
           </button>
         </div>
       </form>
-    </div>
-  </div>
+  </BaseModal>
 </template>
 
 <script setup lang="ts">
@@ -325,6 +323,7 @@ import { ref, reactive, computed, onMounted } from 'vue';
 import type { AccountEntity, TotpResult } from '../types';
 import { api } from '../api';
 import { parseAccountText } from '../utils/parser';
+import BaseModal from './BaseModal.vue';
 import AccountGroupSelect from './AccountGroupSelect.vue';
 import {
   normalizeGroupName,
@@ -548,55 +547,6 @@ function handleSave() {
 </script>
 
 <style scoped>
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.7);
-  backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  padding: 16px;
-}
-
-.modal-content {
-  background: var(--bg-card, #1e293b);
-  border: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
-  border-radius: 12px;
-  width: 100%;
-  max-width: 660px;
-  max-height: 90vh;
-  overflow-y: auto;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
-  display: flex;
-  flex-direction: column;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
-}
-
-.modal-content::-webkit-scrollbar {
-  width: 6px;
-}
-.modal-content::-webkit-scrollbar-track {
-  background: transparent;
-}
-.modal-content::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.25);
-  border-radius: 9999px;
-}
-.modal-content::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.45);
-}
-
-.modal-header {
-  padding: 14px 20px;
-  border-bottom: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
 .modal-title-row {
   display: flex;
   align-items: center;
@@ -605,34 +555,6 @@ function handleSave() {
 
 .modal-header h2 {
   font-size: 1.05rem;
-  font-weight: 700;
-  color: var(--text-main, #f8fafc);
-  margin: 0;
-}
-
-.type-pill {
-  font-size: 0.72rem;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-weight: 600;
-}
-.type-pill.google { background: rgba(59, 130, 246, 0.2); color: #60a5fa; }
-.type-pill.chatgpt { background: rgba(16, 185, 129, 0.2); color: #34d399; }
-.type-pill.other { background: rgba(148, 163, 184, 0.2); color: #94a3b8; }
-
-.close-btn {
-  background: none;
-  border: none;
-  color: var(--text-muted, #94a3b8);
-  font-size: 1.3rem;
-  cursor: pointer;
-  padding: 2px 6px;
-  border-radius: 6px;
-  line-height: 1;
-}
-.close-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
 }
 
 /* 智能粘贴 */

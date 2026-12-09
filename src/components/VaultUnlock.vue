@@ -50,57 +50,14 @@
 
       <form @submit.prevent="handleSubmit" novalidate class="form-body">
         <!-- 解锁模式：多密码箱快捷发现与切换中心 -->
-        <div v-if="mode === 'unlock'" class="vault-switcher-block">
-          <div class="section-label-row">
-            <label class="section-title">
-              🗄️ 切换登录密码箱
-              <span class="vault-count-badge" v-if="allAvailableVaults.length > 0">
-                ({{ allAvailableVaults.length }} 个可用)
-              </span>
-            </label>
-            <button
-              type="button"
-              class="btn-rescan-vaults"
-              @click="refreshDiscoveredVaults"
-              :disabled="isScanningVaults"
-              title="重新扫描用户数据目录中的所有密码箱"
-            >
-              <span :class="{ 'spin-icon': isScanningVaults }">🔄</span>
-              <span>{{ isScanningVaults ? '扫描中...' : '重新扫描' }}</span>
-            </button>
-          </div>
-
-          <!-- 已发现的密码箱卡片切换列表 -->
-          <div v-if="allAvailableVaults.length > 0" class="discovered-vault-list">
-            <div
-              v-for="v in allAvailableVaults"
-              :key="v.absolute_path"
-              class="discovered-vault-item"
-              :class="{ active: isCurrentPath(v.absolute_path) }"
-              @click="selectVault(v.absolute_path)"
-              :title="'点击切换至此密码箱: ' + v.absolute_path"
-            >
-              <div class="vault-item-left">
-                <span class="vault-item-icon">{{ isCurrentPath(v.absolute_path) ? '🔓' : '🔒' }}</span>
-                <div class="vault-item-details">
-                  <div class="vault-item-name-row">
-                    <span class="vault-item-name">{{ v.file_name }}</span>
-                    <span v-if="isCurrentPath(v.absolute_path)" class="vault-item-badge">当前已选</span>
-                  </div>
-                  <div class="vault-item-meta">
-                    <span class="vault-item-size">{{ v.formatted_size }}</span>
-                    <span class="vault-item-sep" v-if="v.modified_at">·</span>
-                    <span class="vault-item-time" v-if="v.modified_at">{{ v.modified_at }}</span>
-                  </div>
-                </div>
-              </div>
-              <div class="vault-item-right">
-                <span v-if="isCurrentPath(v.absolute_path)" class="vault-item-check">✓</span>
-                <span v-else class="vault-item-switch-btn">切换 ➜</span>
-              </div>
-            </div>
-          </div>
-        </div>
+        <VaultDiscoveryList
+          v-if="mode === 'unlock'"
+          :vaults="allAvailableVaults"
+          :current-path="vaultPath"
+          :scanning="isScanningVaults"
+          @select="selectVault"
+          @rescan="refreshDiscoveredVaults"
+        />
 
         <!-- 保险箱持久化文件路径管理区 -->
         <div class="form-group">
@@ -226,111 +183,113 @@
       </div>
     </div>
 
-    <!-- 新建保险箱安全警告确认浮窗 (使用 Teleport 直挂全局 Body，杜绝层级与溢出遮挡) -->
-    <Teleport to="body">
-      <transition name="warning-modal-fade">
-        <div
-          v-if="showCreateWarningModal"
-          class="warning-modal-backdrop"
-          @click.self="showCreateWarningModal = false"
+    <!-- 新建保险箱安全警告确认浮窗 -->
+    <BaseModal
+      v-if="showCreateWarningModal"
+      max-width="520px"
+      :z-index="99999"
+      variant="warning"
+      :overflow-hidden="true"
+      :close-on-esc="!loading"
+      :close-on-backdrop="!loading"
+      aria-label="安全创建确认：请牢记主密码"
+      @close="showCreateWarningModal = false"
+    >
+      <div class="warning-card-header">
+        <div class="warning-badge-icon">⚠️</div>
+        <div class="warning-header-text">
+          <h3>安全创建确认：请牢记主密码</h3>
+          <p>零网络外联 · 本地高抗暴力 Argon2id 离线加密</p>
+        </div>
+        <button
+          type="button"
+          class="warning-close-btn"
+          @click="showCreateWarningModal = false"
+          title="关闭并返回修改"
         >
-          <div class="warning-modal-card" role="dialog" aria-modal="true">
-            <div class="warning-card-header">
-              <div class="warning-badge-icon">⚠️</div>
-              <div class="warning-header-text">
-                <h3>安全创建确认：请牢记主密码</h3>
-                <p>零网络外联 · 本地高抗暴力 Argon2id 离线加密</p>
-              </div>
+          ×
+        </button>
+      </div>
+
+      <div class="warning-card-body">
+        <!-- 核心警示红框 (严格遵循要求包含核心文案) -->
+        <div class="critical-warning-box">
+          <div class="critical-warning-title">
+            ⚠️ 忘记密码将导致保险箱无法打开，请牢记或妥善保管！
+          </div>
+          <p class="critical-warning-desc">
+            本系统为 100% 本地离线高强认证加密，绝不向任何云端上传密码或哈希，无任何后门与找回机制。若遗失密码，所有数据将永久损毁且无法找回。
+          </p>
+        </div>
+
+        <!-- 目标已存在覆盖提示 (如有) -->
+        <div v-if="metadata && metadata.exists" class="overwrite-warning-box">
+          ⚠️ 警示：目标文件「{{ metadata.file_name }}」已存在！继续确认创建将完全覆盖并重置原有保险箱数据！
+        </div>
+
+        <!-- 参数核对 -->
+        <div class="warning-param-list">
+          <div class="param-row">
+            <span class="param-label">保存目标路径:</span>
+            <span class="param-value mono" :title="vaultPath.trim()">{{ vaultPath.trim() }}</span>
+          </div>
+          <div class="param-row">
+            <span class="param-label">设定主密码:</span>
+            <div class="param-password-group">
+              <span class="param-password mono">
+                {{ showModalPassword ? password : '●'.repeat(Math.min(password.length, 16)) }}
+              </span>
               <button
                 type="button"
-                class="warning-close-btn"
-                @click="showCreateWarningModal = false"
-                title="关闭并返回修改"
+                class="btn-toggle-modal-pwd"
+                @click="showModalPassword = !showModalPassword"
               >
-                ×
-              </button>
-            </div>
-
-            <div class="warning-card-body">
-              <!-- 核心警示红框 (严格遵循要求包含核心文案) -->
-              <div class="critical-warning-box">
-                <div class="critical-warning-title">
-                  ⚠️ 忘记密码将导致保险箱无法打开，请牢记或妥善保管！
-                </div>
-                <p class="critical-warning-desc">
-                  本系统为 100% 本地离线高强认证加密，绝不向任何云端上传密码或哈希，无任何后门与找回机制。若遗失密码，所有数据将永久损毁且无法找回。
-                </p>
-              </div>
-
-              <!-- 目标已存在覆盖提示 (如有) -->
-              <div v-if="metadata && metadata.exists" class="overwrite-warning-box">
-                ⚠️ 警示：目标文件「{{ metadata.file_name }}」已存在！继续确认创建将完全覆盖并重置原有保险箱数据！
-              </div>
-
-              <!-- 参数核对 -->
-              <div class="warning-param-list">
-                <div class="param-row">
-                  <span class="param-label">保存目标路径:</span>
-                  <span class="param-value mono" :title="vaultPath.trim()">{{ vaultPath.trim() }}</span>
-                </div>
-                <div class="param-row">
-                  <span class="param-label">设定主密码:</span>
-                  <div class="param-password-group">
-                    <span class="param-password mono">
-                      {{ showModalPassword ? password : '●'.repeat(Math.min(password.length, 16)) }}
-                    </span>
-                    <button
-                      type="button"
-                      class="btn-toggle-modal-pwd"
-                      @click="showModalPassword = !showModalPassword"
-                    >
-                      {{ showModalPassword ? '隐藏明文' : '查看明文核对' }}
-                    </button>
-                  </div>
-                </div>
-                <div class="param-tip">
-                  💡 提示：请核对字符及大小写，并建议将密码备份于离线安全介质中。
-                </div>
-              </div>
-
-              <!-- 强制确认勾选 -->
-              <div class="acknowledge-row">
-                <label class="checkbox-label">
-                  <input type="checkbox" v-model="hasAcknowledgedRisk" />
-                  <span>我已知晓忘记密码将导致保险箱无法找回，已妥善记录/牢记此密码</span>
-                </label>
-              </div>
-            </div>
-
-            <div class="warning-card-footer">
-              <button
-                type="button"
-                class="btn-secondary"
-                @click="showCreateWarningModal = false"
-              >
-                返回修改
-              </button>
-              <button
-                type="button"
-                class="btn-danger-confirm"
-                :disabled="!hasAcknowledgedRisk || loading"
-                @click="executeCreateVault"
-              >
-                {{ loading ? '正在初始化加密保险箱...' : '我已牢记，确认创建' }}
+                {{ showModalPassword ? '隐藏明文' : '查看明文核对' }}
               </button>
             </div>
           </div>
+          <div class="param-tip">
+            💡 提示：请核对字符及大小写，并建议将密码备份于离线安全介质中。
+          </div>
         </div>
-      </transition>
-    </Teleport>
+
+        <!-- 强制确认勾选 -->
+        <div class="acknowledge-row">
+          <label class="checkbox-label">
+            <input type="checkbox" v-model="hasAcknowledgedRisk" />
+            <span>我已知晓忘记密码将导致保险箱无法找回，已妥善记录/牢记此密码</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="warning-card-footer">
+        <button
+          type="button"
+          class="btn-secondary"
+          @click="showCreateWarningModal = false"
+        >
+          返回修改
+        </button>
+        <button
+          type="button"
+          class="btn-danger-confirm"
+          :disabled="!hasAcknowledgedRisk || loading"
+          @click="executeCreateVault"
+        >
+          {{ loading ? '正在初始化加密保险箱...' : '我已牢记，确认创建' }}
+        </button>
+      </div>
+    </BaseModal>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { api } from '../api';
 import { STORAGE_KEYS } from '../constants';
 import type { VaultFileMetadata, AppVersionInfo } from '../types';
+import BaseModal from './BaseModal.vue';
+import VaultDiscoveryList from './VaultDiscoveryList.vue';
 import {
   normalizePath,
   arePathsEqual,
@@ -366,15 +325,7 @@ const showModalPassword = ref(false);
 const passwordInputRef = ref<HTMLInputElement | null>(null);
 let metaSeq = 0;
 
-function handleVaultKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && showCreateWarningModal.value && !loading.value) {
-    e.preventDefault();
-    showCreateWarningModal.value = false;
-  }
-}
-
 onMounted(async () => {
-  window.addEventListener('keydown', handleVaultKeydown);
   // 0. 读取版本管理内核元数据
   try {
     appVersion.value = await api.getAppVersionInfo();
@@ -425,10 +376,6 @@ onMounted(async () => {
     vaultPath.value = validVault.absolute_path;
     await updateMetadata();
   }
-});
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', handleVaultKeydown);
 });
 
 // 扫描所有发现的密码箱
@@ -510,14 +457,9 @@ const isDefaultPath = computed(() => {
   return arePathsEqual(vaultPath.value, defaultVaultPath.value);
 });
 
-function isCurrentPath(p: string): boolean {
-  if (!vaultPath.value) return false;
-  return arePathsEqual(p, vaultPath.value);
-}
-
 // 用户在多密码箱切换栏中点击某个密码箱
 function selectVault(absPath: string) {
-  if (isCurrentPath(absPath)) return;
+  if (arePathsEqual(absPath, vaultPath.value)) return;
   vaultPath.value = absPath;
   password.value = '';
   errorMessage.value = '';
@@ -830,173 +772,6 @@ async function executeCreateVault() {
   display: flex;
   flex-direction: column;
   gap: 14px;
-}
-
-/* 密码箱快捷发现与切换中心 */
-.vault-switcher-block {
-  background: rgba(15, 23, 42, 0.5);
-  border: 1px solid rgba(51, 65, 85, 0.6);
-  border-radius: 10px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.btn-rescan-vaults {
-  background: transparent;
-  border: none;
-  color: #38bdf8;
-  font-size: 11px;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  cursor: pointer;
-  padding: 2px 6px;
-  border-radius: 4px;
-  transition: all 0.15s ease;
-}
-.btn-rescan-vaults:hover:not(:disabled) {
-  background: rgba(56, 189, 248, 0.12);
-}
-.btn-rescan-vaults:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.spin-icon {
-  display: inline-block;
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-.vault-count-badge {
-  font-size: 11px;
-  color: #94a3b8;
-  font-weight: normal;
-  margin-left: 4px;
-}
-
-.discovered-vault-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 165px;
-  overflow-y: auto;
-  padding-right: 4px;
-}
-
-.discovered-vault-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 7px 10px;
-  background: rgba(30, 41, 59, 0.45);
-  border: 1px solid rgba(51, 65, 85, 0.5);
-  border-radius: 8px;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.discovered-vault-item:hover {
-  background: rgba(56, 189, 248, 0.08);
-  border-color: rgba(56, 189, 248, 0.4);
-}
-
-.discovered-vault-item.active {
-  background: rgba(56, 189, 248, 0.14);
-  border-color: #38bdf8;
-  box-shadow: 0 0 10px rgba(56, 189, 248, 0.15);
-}
-
-.vault-item-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  overflow: hidden;
-}
-
-.vault-item-icon {
-  font-size: 16px;
-  flex-shrink: 0;
-}
-
-.vault-item-details {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  overflow: hidden;
-}
-
-.vault-item-name-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.vault-item-name {
-  font-size: 13px;
-  font-weight: 600;
-  color: #f1f5f9;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.vault-item-badge {
-  font-size: 10px;
-  background: #38bdf8;
-  color: #0f172a;
-  font-weight: 700;
-  padding: 1px 6px;
-  border-radius: 4px;
-  white-space: nowrap;
-}
-
-.vault-item-meta {
-  font-size: 11px;
-  color: #94a3b8;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.vault-item-size {
-  color: #cbd5e1;
-}
-
-.vault-item-sep {
-  color: #475569;
-}
-
-.vault-item-right {
-  flex-shrink: 0;
-  margin-left: 8px;
-}
-
-.vault-item-check {
-  font-size: 14px;
-  font-weight: bold;
-  color: #34d399;
-}
-
-.vault-item-switch-btn {
-  font-size: 11px;
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.1);
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-weight: 500;
-  transition: all 0.15s ease;
-}
-
-.discovered-vault-item:hover .vault-item-switch-btn {
-  background: #38bdf8;
-  color: #0f172a;
 }
 
 /* 路径设置区 */
@@ -1349,31 +1124,6 @@ async function executeCreateVault() {
   background: rgba(137, 180, 250, 0.1);
 }
 
-/* 安全警告确认浮窗样式：全局置顶 99999 */
-.warning-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.82);
-  backdrop-filter: blur(8px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 99999;
-  padding: 20px;
-}
-
-.warning-modal-card {
-  background: #0f172a;
-  border: 1px solid rgba(245, 158, 11, 0.55);
-  border-radius: 16px;
-  width: 100%;
-  max-width: 520px;
-  box-shadow: 0 25px 50px rgba(0, 0, 0, 0.9), 0 0 30px rgba(245, 158, 11, 0.25);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-
 .warning-card-header {
   padding: 18px 22px;
   background: rgba(245, 158, 11, 0.1);
@@ -1577,16 +1327,6 @@ async function executeCreateVault() {
   cursor: not-allowed;
   transform: none;
   box-shadow: none;
-}
-
-.warning-modal-fade-enter-active,
-.warning-modal-fade-leave-active {
-  transition: opacity 0.2s ease;
-}
-
-.warning-modal-fade-enter-from,
-.warning-modal-fade-leave-to {
-  opacity: 0;
 }
 
 .mono {

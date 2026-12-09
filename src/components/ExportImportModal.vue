@@ -1,10 +1,9 @@
 <template>
-  <div class="modal-overlay" @click.self="$emit('close')">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h2>📦 账号数据导出与导入</h2>
-        <button class="close-btn" @click="$emit('close')">×</button>
-      </div>
+  <BaseModal max-width="600px" aria-label="账号数据导出与导入" @close="$emit('close')">
+    <div class="modal-header">
+      <h2>📦 账号数据导出与导入</h2>
+      <button type="button" class="close-btn" @click="$emit('close')">×</button>
+    </div>
 
       <div class="tabs">
         <button
@@ -32,13 +31,6 @@
             <input type="radio" v-model="exportFormat" value="json" @change="refreshExport" />
             <span>🗄️ 完整 JSON 数据</span>
           </label>
-        </div>
-
-        <div v-if="exportFormat === 'text'" class="filter-row">
-          <span class="filter-label">导出账号范围:</span>
-          <select v-model="exportPlatform" @change="refreshExport" class="platform-select">
-            <option value="">全部账号</option>
-          </select>
         </div>
 
         <div class="warning-banner">
@@ -111,13 +103,13 @@ user2@example.com----pwd456----recovery2@example.com----HXDMVJECJJWSRB3H
           </button>
         </div>
       </div>
-    </div>
-  </div>
+  </BaseModal>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
 import { api } from '../api';
+import BaseModal from './BaseModal.vue';
 import { parseAccountText } from '../utils/parser';
 import { copyToClipboard } from '../utils/clipboard';
 import type { AccountEntity } from '../types';
@@ -135,7 +127,6 @@ const emit = defineEmits(['close', 'toast', 'refresh']);
 
 const activeTab = ref<'export' | 'import'>('export');
 const exportFormat = ref<'text' | 'json'>('text');
-const exportPlatform = ref<string>('');
 const exportData = ref('');
 
 const importContent = ref('');
@@ -150,7 +141,7 @@ async function refreshExport() {
     if (exportFormat.value === 'json') {
       exportData.value = await api.exportAccountsJson();
     } else {
-      exportData.value = await api.exportAccountsText(exportPlatform.value);
+      exportData.value = await api.exportAccountsText('');
     }
   } catch (err: unknown) {
     exportData.value = `导出失败: ${err instanceof Error ? err.message : String(err)}`;
@@ -276,48 +267,8 @@ async function handleImport() {
   outline: none;
   border-color: #38bdf8;
 }
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.75);
-  backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  padding: 16px;
-}
-
-.modal-content {
-  background: var(--bg-card, #1e293b);
-  border: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
-  border-radius: 12px;
-  width: 100%;
-  max-width: 600px;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
-  display: flex;
-  flex-direction: column;
-}
-
-.modal-header {
-  padding: 14px 20px;
-  border-bottom: 1px solid var(--border-color, rgba(51, 65, 85, 0.6));
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
 .modal-header h2 {
   font-size: 1.15rem;
-  font-weight: 700;
-  color: #f8fafc;
-  margin: 0;
-}
-.close-btn {
-  background: none;
-  border: none;
-  color: #94a3b8;
-  font-size: 1.4rem;
-  cursor: pointer;
 }
 
 .tabs {

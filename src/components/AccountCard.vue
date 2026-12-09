@@ -43,7 +43,7 @@
         <button
           class="btn-launch"
           :disabled="launching"
-          @click="handleLaunchBrowser"
+          @click="launchBrowser(account)"
           title="启动具有独立指纹和自动登录的隔离浏览器"
         >
           <span v-if="launching">启动中...</span>
@@ -222,12 +222,16 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
+import { ref, computed } from 'vue';
 import type { AccountEntity, ViewMode } from '../types';
-import { api } from '../api';
 import { maskEmail, maskPassword } from '../utils/mask';
 import { computeUsageInfo } from '../utils/parser';
-import { copyToClipboard, copySensitiveToClipboard } from '../utils/clipboard';
+import {
+  useTotpRegistry,
+  getTotpCode,
+  formatTotpCode,
+} from '../composables/useTotpRegistry';
+import { useAccountActions } from '../composables/useAccountActions';
 import AccountGroupSelect from './AccountGroupSelect.vue';
 
 const props = withDefaults(
@@ -259,12 +263,15 @@ const emit = defineEmits<{
 
 const showPassword = ref(false);
 const revealEmail = ref(false);
-const launching = ref(false);
 
-const currentTotpCode = ref('------');
-const remainingSeconds = ref(props.countdown ?? 30);
-const toastMessage = ref('');
-let toastTimer: number | null = null;
+const { remainingSeconds } = useTotpRegistry(() =>
+  props.account.two_factor_secret ? [props.account.two_factor_secret] : []
+);
+
+const { toastMessage, launching, copyText, launchBrowser } = useAccountActions({
+  onProxyRebound: (accountId, proxyUrl, proxyNode) =>
+    emit('proxy-rebound', accountId, proxyUrl, proxyNode),
+});
 
 const displayEmail = computed(() => {
   if (revealEmail.value) return props.account.account_email;
@@ -279,13 +286,9 @@ const usageInfo = computed(() => {
   return computeUsageInfo(props.account.purchase_date, props.account.deactivated_date);
 });
 
-const formattedTotpCode = computed(() => {
-  const code = currentTotpCode.value;
-  if (code.length === 6) {
-    return `${code.slice(0, 3)} ${code.slice(3)}`;
-  }
-  return code;
-});
+const currentTotpCode = computed(() => getTotpCode(props.account.two_factor_secret));
+
+const formattedTotpCode = computed(() => formatTotpCode(currentTotpCode.value));
 
 const circleRadius = 6.5;
 const circleCircumference = 2 * Math.PI * circleRadius;
@@ -293,101 +296,6 @@ const strokeDasharray = `${circleCircumference} ${circleCircumference}`;
 const strokeDashoffset = computed(() => {
   const progress = (30 - remainingSeconds.value) / 30;
   return circleCircumference * progress;
-});
-
-async function refreshTotp() {
-  const secret = props.account.two_factor_secret;
-  if (!secret) return;
-  try {
-    const res = await api.getTotp(secret);
-    if (props.account.two_factor_secret !== secret) return;
-    currentTotpCode.value = res.code;
-    remainingSeconds.value = res.remaining_seconds;
-  } catch (e) {
-    console.warn('TOTP calculation failed', e);
-  }
-}
-
-// 监听中央统一定时器，彻底消除每张卡片的并发独立计时器与 IPC 争用
-watch(() => props.countdown, (val) => {
-  if (val !== undefined) {
-    remainingSeconds.value = val;
-    if (val === 30 || currentTotpCode.value === '------') {
-      if (props.account.two_factor_secret) {
-        refreshTotp();
-      }
-    }
-  }
-});
-
-watch(() => props.account.two_factor_secret, () => {
-  if (props.account.two_factor_secret) {
-    refreshTotp();
-  } else {
-    currentTotpCode.value = '------';
-  }
-});
-
-onMounted(() => {
-  if (props.account.two_factor_secret) {
-    refreshTotp();
-  }
-});
-
-async function handleLaunchBrowser() {
-  launching.value = true;
-  try {
-    const res = await api.launchBrowser(props.account);
-    if (res.ok) {
-      if (res.proxy_rebound) {
-        emit(
-          'proxy-rebound',
-          props.account.id,
-          res.effective_proxy_url || '',
-          res.effective_proxy_node || ''
-        );
-      }
-      if (res.warning) {
-        showToast(res.warning);
-      } else {
-        showToast(`🚀 指纹浏览器已启动 (${res.profile_code})`);
-      }
-    } else {
-      showToast(`❌ 启动失败: ${res.error || '未知错误'}`);
-    }
-  } catch (e: unknown) {
-    showToast(`❌ 启动失败: ${e instanceof Error ? e.message : String(e)}`);
-  } finally {
-    launching.value = false;
-  }
-}
-
-async function copyText(text: string, label: string) {
-  if (!text) return;
-  const isSensitive = label === '密码' || label.includes('2FA') || label.includes('密钥');
-  const ok = isSensitive
-    ? await copySensitiveToClipboard(text)
-    : await copyToClipboard(text);
-  if (!ok) {
-    showToast('复制失败');
-    return;
-  }
-  showToast(isSensitive ? `已复制 ${label}（30s后自动清空）` : `已复制 ${label}`);
-}
-
-function showToast(msg: string) {
-  toastMessage.value = msg;
-  if (toastTimer !== null) clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => {
-    if (toastMessage.value === msg) {
-      toastMessage.value = '';
-    }
-    toastTimer = null;
-  }, 1800);
-}
-
-onUnmounted(() => {
-  if (toastTimer !== null) clearTimeout(toastTimer);
 });
 </script>
 
@@ -409,13 +317,6 @@ onUnmounted(() => {
   transform: translateY(-2px);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   border-color: rgba(56, 189, 248, 0.4);
-}
-
-.account-card.chatgpt {
-  border-left: 3px solid #10b981;
-}
-.account-card.google {
-  border-left: 3px solid #3b82f6;
 }
 
 .account-card.is-selected {
@@ -582,16 +483,8 @@ onUnmounted(() => {
   font-weight: 800;
   font-size: 1.1rem;
   color: #fff;
-  flex-shrink: 0;
-}
-.type-avatar.google {
   background: linear-gradient(135deg, #4285f4, #1a73e8);
-}
-.type-avatar.chatgpt {
-  background: linear-gradient(135deg, #10a37f, #059669);
-}
-.type-avatar.other {
-  background: linear-gradient(135deg, #64748b, #475569);
+  flex-shrink: 0;
 }
 
 .title-details {
@@ -615,16 +508,6 @@ onUnmounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
-.type-badge {
-  font-size: 0.68rem;
-  padding: 1px 6px;
-  border-radius: 4px;
-  font-weight: 600;
-}
-.type-badge.google { background: rgba(59, 130, 246, 0.2); color: #60a5fa; }
-.type-badge.chatgpt { background: rgba(16, 185, 129, 0.2); color: #34d399; }
-.type-badge.other { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; }
 
 .account-email {
   display: flex;

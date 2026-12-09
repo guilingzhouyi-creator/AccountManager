@@ -54,10 +54,7 @@ const emit = defineEmits<{
   (e: 'click', event: MouseEvent): void;
 }>();
 
-const displayName = computed(() => {
-  if (props.isUngrouped) return props.name || '未分组';
-  return props.name || '未分组';
-});
+const displayName = computed(() => props.name || '未分组');
 
 const badgeStyle = computed(() => {
   return getGroupBadgeStyle(props.isUngrouped ? '' : props.name, props.active);

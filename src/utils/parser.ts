@@ -23,6 +23,9 @@
 
 import { normalizeSecret } from './mask.ts';
 import { TIME_CONSTANTS, DATE_BOUNDS, DELIMITERS, ACCOUNT_TYPES } from '../constants/index.ts';
+import type { UsageInfo } from '../types.ts';
+
+export type { UsageInfo };
 
 const TYPE_GOOGLE = ACCOUNT_TYPES.GOOGLE;
 const TYPE_CHATGPT = ACCOUNT_TYPES.CHATGPT;
@@ -63,18 +66,6 @@ export interface ParsedRecord {
   node_locked?: boolean;
   created_at?: number;
   updated_at?: number;
-}
-
-/**
- * Account usage lifecycle metrics (active days, deactivation duration).
- */
-export interface UsageInfo {
-  status: 'active' | 'deactivated';
-  statusLabel: string;
-  status_label: string;
-  color: string;
-  days: number | null;
-  durationText: string;
 }
 
 /**
