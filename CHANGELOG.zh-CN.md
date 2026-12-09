@@ -10,6 +10,22 @@ _暂无未发布变更。_
 
 ---
 
+## [0.3.1] - 2026-12-09
+
+### 架构与重构（Changed）
+- **Vue 3 上层前端深度精简与模块化拆分（`src/` 总行数 `18,100` → `16,672`）**：
+  - 将巨型 [`src/App.vue`](src/App.vue)（`2,213` → `1,047` 行）拆分为 [`WorkspaceNavbar.vue`](src/components/WorkspaceNavbar.vue) 与 [`FilterToolbar.vue`](src/components/FilterToolbar.vue)，并将 [`VaultUnlock.vue`](src/components/VaultUnlock.vue)（`1,666` → `1,275` 行）中的密码箱列表抽离为 [`VaultDiscoveryList.vue`](src/components/VaultDiscoveryList.vue)。
+  - 将 `App.vue` 内 7 个重量级业务弹窗全部改造为 `defineAsyncComponent` 异步按需分包加载，降低首屏解库包体积。
+- **统一基础弹窗壳体与深色非阻塞确认弹窗**：
+  - 将通用 `.modal-overlay` / `.modal-content` / `.modal-header` / `.close-btn` 与 `@keyframes spin` 统一收口至 [`src/styles.css`](src/styles.css)，新增 [`BaseModal.vue`](src/components/BaseModal.vue) 提供弹窗堆栈式 `Esc` 响应与背景滚动锁定；引入 Promise 驱动的 [`useConfirmDialog.ts`](src/composables/useConfirmDialog.ts) 与 [`ConfirmDialogModal.vue`](src/components/ConfirmDialogModal.vue)，彻底替代全项目 13 处原生阻塞式 `window.confirm()` / `alert()` 白框。
+  - 抽离全局单例 [`useTotpRegistry.ts`](src/composables/useTotpRegistry.ts)（共享单一定时器 + 按密钥去重及在途请求合流）、[`useAccountActions.ts`](src/composables/useAccountActions.ts) 以及 [`src/utils/network.ts`](src/utils/network.ts)（`isLoopbackProxyUrl` 回环地址检测，附带 [`tests/network.test.ts`](tests/network.test.ts) 单测）。
+
+### 清理与退役（Removed）
+- **无效类型契约、虚假探测占位体与过期样式清理**：
+  - 删除 [`src/types.ts`](src/types.ts) 中未使用的 `DiagnosticAnomaly` 与 `AgentDiagnosticReport` 接口并将 `UsageInfo` 与 [`src/utils/parser.ts`](src/utils/parser.ts) 统一；移除 `openProxyEnvModal()` 内伪造的 24 字段 `AccountEntity` 并使 `ProxyNodeModal.vue` 原生支持空账号只读探测模式；移除 `ExportImportModal.vue` 空 `exportPlatform` 下拉框、清理 `GroupBadge.vue` 冗余分支与 `useAgyOAuthBridge.ts` 噪声调试输出，清除卡片/表格内残留的 `.google` / `.chatgpt` / `.other` 样式规则。
+
+---
+
 ## [0.3.0] - 2026-12-08
 
 > **不可逆向前存储架构换代说明**：从旧版本升级至 `v0.3.0`（`AMVT v2` 容器 + `Schema v3`）后将**单向固化且严禁退回旧版本**，所有 `<= v0.2.4` 旧版程序均无法识别或读取新版 `.vault` 存储文件；升迁任何旧版 `GACV v1` 保险箱前系统都会自动生成冷备份快照 `<vault>.v02_archive.bak`。

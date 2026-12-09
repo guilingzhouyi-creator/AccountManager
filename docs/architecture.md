@@ -29,9 +29,10 @@ sequenceDiagram
 ```
 
 - **Frontend Modularity (`src/`)**:
-  - `src/App.vue`: Main workspace layout and modal orchestration.
-  - `src/composables/`: Reusable reactive state engines (`useVaultSettings`, `useAccountSelection`, `useAgyOAuthBridge`).
-  - `src/utils/`: Deterministic pure helpers (`parser`, `mask`, `sort`, `selection`, `popover`, `path`, `group-helper`, `group-color`, `clipboard`).
+  - `src/App.vue`: Root workspace orchestrator with lazy-loaded (`defineAsyncComponent`) modal views.
+  - `src/components/`: UI views (`VaultUnlock`, `WorkspaceNavbar`, `FilterToolbar`, `VaultDiscoveryList`, `AccountCard`, `AccountTable`, `AccountGroupSelect`, `GroupBadge`) and unified modals (`BaseModal`, `ConfirmDialogModal`, plus 7 domain modals).
+  - `src/composables/`: Reusable reactive state engines (`useVaultSettings`, `useAccountSelection`, `useAgyOAuthBridge`, `useTotpRegistry`, `useAccountActions`, `useConfirmDialog`).
+  - `src/utils/`: Deterministic pure helpers (`parser`, `mask`, `sort`, `selection`, `popover`, `path`, `group-helper`, `group-color`, `clipboard`, `network`).
   - `src/assets/cdp/`: Isolated Chrome extension scripts (`inject.js`, `autologin.js`).
 
 ---

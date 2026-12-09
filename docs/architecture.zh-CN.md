@@ -29,9 +29,10 @@ sequenceDiagram
 ```
 
 - **前端分层（`src/`）**：
-  - `src/App.vue`：主工作区排版、筛选渲染与弹窗编排。
-  - `src/composables/`：领域状态组合层（`useVaultSettings`、`useAccountSelection`、`useAgyOAuthBridge`）。
-  - `src/utils/`：纯函数工具域（`parser`、`mask`、`sort`、`selection`、`popover`、`path`、`group-helper`、`group-color`、`clipboard`）。
+  - `src/App.vue`：顶层工作区编排，并将 7 个重量级业务弹窗通过 `defineAsyncComponent` 异步分包按需加载。
+  - `src/components/`：核心视图组件（`VaultUnlock`、`WorkspaceNavbar`、`FilterToolbar`、`VaultDiscoveryList`、`AccountCard`、`AccountTable`、`AccountGroupSelect`、`GroupBadge`）及统一弹窗体系（`BaseModal`、`ConfirmDialogModal` 与各领域弹窗）。
+  - `src/composables/`：领域状态与行为组合层（`useVaultSettings`、`useAccountSelection`、`useAgyOAuthBridge`、`useTotpRegistry`、`useAccountActions`、`useConfirmDialog`）。
+  - `src/utils/`：纯函数工具域（`parser`、`mask`、`sort`、`selection`、`popover`、`path`、`group-helper`、`group-color`、`clipboard`、`network`）。
   - `src/assets/cdp/`：注入至独立沙箱扩展的防关联与辅助填入脚本（`inject.js`、`autologin.js`）。
 
 ---

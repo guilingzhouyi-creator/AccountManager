@@ -11,6 +11,22 @@ _No unreleased changes yet._
 
 ---
 
+## [0.3.1] - 2026-12-09
+
+### Changed
+- **Modular Vue 3 Frontend Decoupling (`18,100` -> `16,672` LOC in `src/`)**:
+  - Split [`src/App.vue`](src/App.vue) (`2,213` -> `1,047` lines) by extracting [`WorkspaceNavbar.vue`](src/components/WorkspaceNavbar.vue) and [`FilterToolbar.vue`](src/components/FilterToolbar.vue), and split [`VaultUnlock.vue`](src/components/VaultUnlock.vue) (`1,666` -> `1,275` lines) by extracting [`VaultDiscoveryList.vue`](src/components/VaultDiscoveryList.vue).
+  - Converted all 7 heavy workspace modals in `App.vue` (`AccountModal`, `ProxyNodeModal`, `ExportImportModal`, `OAuthModal`, `LogViewerModal`, `GroupManagerModal`, `BatchRenameModal`) to `defineAsyncComponent` lazy-loaded chunks.
+- **Unified Dark Non-Blocking Modals & Shared Composables**:
+  - Consolidated shared modal/spin styles into [`src/styles.css`](src/styles.css), introduced [`BaseModal.vue`](src/components/BaseModal.vue) (stacked `Esc` key handling + scroll locking), and replaced all 13 blocking native `window.confirm()` / `alert()` dialogs across `App.vue`, `GroupManagerModal.vue`, `ProxyNodeModal.vue`, and `LogViewerModal.vue` with [`useConfirmDialog.ts`](src/composables/useConfirmDialog.ts) + [`ConfirmDialogModal.vue`](src/components/ConfirmDialogModal.vue) and inline error banners.
+  - Extracted singleton [`useTotpRegistry.ts`](src/composables/useTotpRegistry.ts) (single shared 30-second countdown ticker + per-secret deduplicated cache), [`useAccountActions.ts`](src/composables/useAccountActions.ts), and [`src/utils/network.ts`](src/utils/network.ts) (`isLoopbackProxyUrl`) with unit coverage in [`tests/network.test.ts`](tests/network.test.ts).
+
+### Removed
+- **Dead Contracts, Mock Probe Object & Obsolete CSS**:
+  - Dropped unused `DiagnosticAnomaly` and `AgentDiagnosticReport` types from [`src/types.ts`](src/types.ts), unified `UsageInfo` with [`src/utils/parser.ts`](src/utils/parser.ts), replaced `openProxyEnvModal()`'s fake 24-field `AccountEntity` placeholder with nullable `ProxyNodeModal` global probe support, removed the dead `exportPlatform` empty `<select>` in `ExportImportModal.vue`, simplified `GroupBadge.vue`, removed noisy `console.debug` logs from `useAgyOAuthBridge.ts`, and deleted obsolete `.google`/`.chatgpt`/`.other` card/table styles.
+
+---
+
 ## [0.3.0] - 2026-12-08
 
 > **Breaking Forward-Only Storage Cutover**: Upgrading an existing vault to `v0.3.0` (`AMVT v2` / `Schema v3`) is **one-way and non-downgradable**. Older releases (`<= v0.2.4`) cannot read or write upgraded `AMVT` vaults. An encrypted cold snapshot (`<vault>.v02_archive.bak`) is saved automatically before promoting any `GACV v1` vault.

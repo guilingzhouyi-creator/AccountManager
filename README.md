@@ -2,7 +2,7 @@
 
 > **Offline-First, Zero-Knowledge Encrypted Account Vault, Live RFC 6238 TOTP Engine, Isolated Fingerprint Browser Launcher & Proxy Orchestrator.**
 >
-> Last Verified: 2026-12-08 (`v0.3.0`)
+> Last Verified: 2026-12-09 (`v0.3.1`)
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [Docs Hub](docs/README.md) · [Changelog (EN)](CHANGELOG.md) · [更新日志 (中文)](CHANGELOG.zh-CN.md) · [For AI Agents](AGENTS.md) · [Architecture](docs/architecture.md) · [Security & Cryptography](docs/security-and-cryptography.md) · [Release & Packaging](docs/release-and-packaging.md)
 
@@ -12,7 +12,7 @@
 [![Release](https://github.com/guilingzhouyi-creator/AccountManager/actions/workflows/release.yml/badge.svg)](https://github.com/guilingzhouyi-creator/AccountManager/actions/workflows/release.yml)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS%20Universal%202-0078D6?style=flat-square)
 ![Stack](https://img.shields.io/badge/stack-Vue%203%20%2B%20Tauri%202.13%20%2B%20Rust-DEA584?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-172%20passed%20(59%20TS%20%2B%20113%20Rust)-2EA043?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-174%20passed%20(61%20TS%20%2B%20113%20Rust)-2EA043?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)
 
 ---
@@ -50,25 +50,25 @@ flowchart LR
 ```
 
 - **Desktop GUI (`AccountManager-w` / `AccountManager-m`)**: Tauri v2 WebView2/WKWebView desktop shell (`default = ["desktop", "mimalloc-alloc"]`), stripped PE32+ binaries (`DebugDirectory == 0`, zero COFF symbols, zero `diagnostics`/`testing` code in release).
-- **Standalone Portable Bootstrapper (`Account-Manager-w` / `Account-Manager-m`)**: Dedicated `am-launcher` workspace crate (`src-tauri/launcher/`) using pure-Rust `ruzstd` Zstd decompression (`--version` prints `v0.3.0w` / `v0.3.0m`).
+- **Standalone Portable Bootstrapper (`Account-Manager-w` / `Account-Manager-m`)**: Dedicated `am-launcher` workspace crate (`src-tauri/launcher/`) using pure-Rust `ruzstd` Zstd decompression (`--version` prints `v0.3.1w` / `v0.3.1m`).
 
 ---
 
 ## Quick Start
 
-### Option A — Download & Install Prebuilt Releases (`v0.3.0`)
+### Option A — Download & Install Prebuilt Releases (`v0.3.1`)
 
 - **All Releases (Latest Redirect)**: https://github.com/guilingzhouyi-creator/AccountManager/releases/latest
-- **Release `v0.3.0` Dossier & Checksums**: https://github.com/guilingzhouyi-creator/AccountManager/releases/tag/v0.3.0 · [`docs/releases/v0.3.0.md`](docs/releases/v0.3.0.md)
+- **Release `v0.3.1` Dossier & Checksums**: https://github.com/guilingzhouyi-creator/AccountManager/releases/tag/v0.3.1 · [`docs/releases/v0.3.1.md`](docs/releases/v0.3.1.md)
 
-| Platform | Artifact | Direct Download (`v0.3.0`) | Install & Adaptation Notes |
+| Platform | Artifact | Direct Download (`v0.3.1`) | Install & Adaptation Notes |
 | :--- | :--- | :--- | :--- |
-| **Windows x64** | **NSIS Installer** *(Recommended)* | [`Account-Manager-v0.3.0-windows-x64-setup.exe`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.3.0/Account-Manager-v0.3.0-windows-x64-setup.exe) | Per-user install (`%LOCALAPPDATA%\Programs\Account Manager`, no UAC, supports `/S` silent upgrade & automatic WebView2 Evergreen fallback) |
-| **Windows x64** | **Portable ZIP** | [`Account-Manager-v0.3.0-windows-x64.zip`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.3.0/Account-Manager-v0.3.0-windows-x64.zip) | Extract and run `AccountManager-w.exe` directly, or run `快捷方式创建助手.bat` (`/silent` supported) |
-| **Windows x64** | **Single-File Launcher** | [`Account-Manager-w.exe`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.3.0/Account-Manager-w.exe) | Self-contained Zstd bootstrapper with post-exit hijack recovery |
-| **macOS Universal 2** | **Tarball + Installer Script** | [`Account-Manager-m.tar.gz`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.3.0/Account-Manager-m.tar.gz) | Includes `AccountManager-m.app`, CLI binaries & `./install-macos.sh` (clears Gatekeeper quarantine + installs to `/Applications`) |
-| **macOS Universal 2** | **Native `.app` Zip** | [`AccountManager-m-macOS.zip`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.3.0/AccountManager-m-macOS.zip) | Drag `AccountManager-m.app` to `/Applications`; if Gatekeeper warns, run `xattr -cr /Applications/AccountManager-m.app` |
-| **Verification** | **SHA-256 Checksums** | [`SHA256SUMS.txt`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.3.0/SHA256SUMS.txt) | Windows: `Get-FileHash <file> -Algorithm SHA256` · macOS: `shasum -a 256 -c SHA256SUMS.txt` |
+| **Windows x64** | **NSIS Installer** *(Recommended)* | [`Account-Manager-v0.3.1-windows-x64-setup.exe`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.3.1/Account-Manager-v0.3.1-windows-x64-setup.exe) | Per-user install (`%LOCALAPPDATA%\Programs\Account Manager`, no UAC, supports `/S` silent upgrade & automatic WebView2 Evergreen fallback) |
+| **Windows x64** | **Portable ZIP** | [`Account-Manager-v0.3.1-windows-x64.zip`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.3.1/Account-Manager-v0.3.1-windows-x64.zip) | Extract and run `AccountManager-w.exe` directly, or run `快捷方式创建助手.bat` (`/silent` supported) |
+| **Windows x64** | **Single-File Launcher** | [`Account-Manager-w.exe`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.3.1/Account-Manager-w.exe) | Self-contained Zstd bootstrapper with post-exit hijack recovery |
+| **macOS Universal 2** | **Tarball + Installer Script** | [`Account-Manager-m.tar.gz`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.3.1/Account-Manager-m.tar.gz) | Includes `AccountManager-m.app`, CLI binaries & `./install-macos.sh` (clears Gatekeeper quarantine + installs to `/Applications`) |
+| **macOS Universal 2** | **Native `.app` Zip** | [`AccountManager-m-macOS.zip`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.3.1/AccountManager-m-macOS.zip) | Drag `AccountManager-m.app` to `/Applications`; if Gatekeeper warns, run `xattr -cr /Applications/AccountManager-m.app` |
+| **Verification** | **SHA-256 Checksums** | [`SHA256SUMS.txt`](https://github.com/guilingzhouyi-creator/AccountManager/releases/download/v0.3.1/SHA256SUMS.txt) | Windows: `Get-FileHash <file> -Algorithm SHA256` · macOS: `shasum -a 256 -c SHA256SUMS.txt` |
 
 See [`docs/release-and-packaging.md`](docs/release-and-packaging.md) and [`CHANGELOG.md`](CHANGELOG.md) for CycloneDX SBOM files and SLSA provenance verification.
 
@@ -106,7 +106,7 @@ npm run shortcut:update
 | `scripts/` | Organized build, ops & QA tooling (`build/`, `ops/`, `qa/`, `lib/`, `assets/`) |
 | `tests/` | Node.js native TS test suites (`npm test`) |
 | [`docs/README.md`](docs/README.md) · [`docs/README.zh-CN.md`](docs/README.zh-CN.md) | **Unified Bilingual Documentation Hub & Reading Map** |
-| [`CHANGELOG.md`](CHANGELOG.md) · [`CHANGELOG.zh-CN.md`](CHANGELOG.zh-CN.md) | **Bilingual Release Notes & Version History (`v0.1.0` .. `v0.3.0`)** |
+| [`CHANGELOG.md`](CHANGELOG.md) · [`CHANGELOG.zh-CN.md`](CHANGELOG.zh-CN.md) | **Bilingual Release Notes & Version History (`v0.1.0` .. `v0.3.1`)** |
 | [`AGENTS.md`](AGENTS.md) · [`docs/agent-guide.md`](docs/agent-guide.md) | **AI Agent Orientation & Diagnostic Contract** ([中文版](docs/agent-guide.zh-CN.md)) |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`SECURITY.md`](SECURITY.md) · [`SUPPORT.md`](SUPPORT.md) | **Contributor Guardrails, Security Boundaries & Support Routing** |
 
