@@ -29,8 +29,19 @@ allow = [
     "Unicode-3.0",
     "Unlicense",
     "Zlib",
+    "LicenseRef-MITNC-1.0",
 ]
 
+
+[[licenses.clarify]]
+name = "account-manager-core"
+expression = "LicenseRef-MITNC-1.0"
+license-files = [{ path = "../LICENSE", hash = 0xe2698297 }]
+
+[[licenses.clarify]]
+name = "am-launcher"
+expression = "LicenseRef-MITNC-1.0"
+license-files = [{ path = "../../LICENSE", hash = 0xe2698297 }]
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
