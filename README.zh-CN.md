@@ -13,7 +13,7 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS%20Universal%202-0078D6?style=flat-square)
 ![Stack](https://img.shields.io/badge/stack-Vue%203%20%2B%20Tauri%202.13%20%2B%20Rust-DEA584?style=flat-square)
 ![Tests](https://img.shields.io/badge/tests-174%20passed%20(61%20TS%20%2B%20113%20Rust)-2EA043?style=flat-square)
-![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)
+[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-red?style=flat-square)](LICENSE)
 
 ---
 
@@ -114,4 +114,4 @@ npm run shortcut:update
 
 ## 开源协议
 
-本项目基于 [MIT License](LICENSE) 开源。
+本项目采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)（`LicenseRef-MITNC-1.0`）协议发布（非 OSI 开源，禁止 Anthropic 及其关联方使用）。

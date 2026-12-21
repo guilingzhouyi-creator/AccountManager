@@ -177,6 +177,7 @@ function sliceForWindows(outDir) {
     'vite.config.ts',
     'tsconfig.json',
     'tsconfig.node.json',
+    'LICENSE',
     'package-lock.json',
   ];
 
@@ -209,6 +210,7 @@ function sliceForWindows(outDir) {
   const winPkgJson = {
     name: "account-manager-ui-windows",
     private: true,
+    license: "SEE LICENSE IN LICENSE",
     version: appVersion,
     type: "module",
     scripts: {
@@ -235,7 +237,7 @@ resolver = "2"
 name = "account-manager-windows"
 version = "${appVersion}"
 edition = "2021"
-license = "MIT"
+license-file = "../LICENSE"
 default-run = "AccountManager-w"
 
 [lib]
@@ -387,6 +389,7 @@ function sliceForMacOS(outDir) {
     'vite.config.ts',
     'tsconfig.json',
     'tsconfig.node.json',
+    'LICENSE',
     'package-lock.json',
   ];
 
@@ -419,6 +422,7 @@ function sliceForMacOS(outDir) {
   const macPkgJson = {
     name: "account-manager-ui-macos",
     private: true,
+    license: "SEE LICENSE IN LICENSE",
     version: appVersion,
     type: "module",
     scripts: {
@@ -453,7 +457,7 @@ resolver = "2"
 name = "account-manager-macos"
 version = "${appVersion}"
 edition = "2021"
-license = "MIT"
+license-file = "../LICENSE"
 default-run = "AccountManager-m"
 
 [lib]

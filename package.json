@@ -1,6 +1,7 @@
 {
   "name": "account-manager-ui",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "version": "0.3.1",
   "type": "module",
   "scripts": {
